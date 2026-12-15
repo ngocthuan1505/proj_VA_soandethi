@@ -93,6 +93,7 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
             )
     app.state.workspaces = workspaces = {}
     active_requests: dict[str, int] = {}
+    workspace_roles: dict[str, tuple[str, str]] = {}
     active_ai_slots = 0
     max_workspaces = max(2, int(os.environ.get("MACH_TEAM_MAX_WORKSPACES", "32")))
     start_lock = asyncio.Lock()
@@ -123,6 +124,13 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
 
     def workspace(current, *, preserve=None):
         user_id = current["id"]
+        role_sig = (
+            str(current.get("role") or ""),
+            str(current.get("rbacRole") or ""),
+        )
+        if user_id in workspaces and workspace_roles.get(user_id) != role_sig:
+            del workspaces[user_id]
+            workspace_roles.pop(user_id, None)
         if user_id not in workspaces:
             if len(workspaces) >= max_workspaces:
                 admin = accounts.administrator()
@@ -140,11 +148,13 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
                 if victim is None:
                     raise HTTPException(503, "Máy chủ đang bận. Hãy thử lại sau ít phút.")
                 del workspaces[victim]
+                workspace_roles.pop(victim, None)
             workspaces[user_id] = create_app(
                 directory / "users" / user_id,
                 agent_call=agent_call,
                 account_info=account_info(current),
             )
+            workspace_roles[user_id] = role_sig
         return workspaces[user_id]
 
     def user(request):
@@ -338,9 +348,12 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
     @app.post("/api/account/logout")
     def logout(request: Request):
         accounts.logout(request.cookies.get(COOKIE))
+        secure = os.environ.get("MACH_TEAM_HTTPS", "0") == "1"
         response = JSONResponse({"ok": True})
-        response.delete_cookie(COOKIE, httponly=True, samesite="strict", path="/")
-        response.delete_cookie(CSRF_COOKIE, httponly=False, samesite="strict", path="/")
+        response.delete_cookie(COOKIE, httponly=True, samesite="strict", secure=secure, path="/")
+        response.delete_cookie(
+            CSRF_COOKIE, httponly=False, samesite="strict", secure=secure, path="/"
+        )
         return response
 
     install_auth_rbac_routes(

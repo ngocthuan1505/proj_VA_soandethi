@@ -805,7 +805,11 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
     app.state.provider = provider
     if isinstance(provider, AgentGeneration):
         provider.team_mode = bool((account_info or {}).get("teamMode"))
-        install_poc_connections(app, provider)
+        install_poc_connections(
+            app,
+            provider,
+            mask_gateway_url=bool(account_info is not None and not account_info.get("admin")),
+        )
         if store.get("workspace-ai-consent")["value"] is True:
             provider.workspace_ai_consent = True
     app.state.runner = runner = PatchJobRunner(
@@ -937,14 +941,28 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                 {field: item[field] for field in ("loc", "msg", "type")} for item in error.errors()
             ]
             return JSONResponse({"detail": details}, status_code=422)
-        errors_payload = jsonable_encoder(error.errors())
+        raw_errors = jsonable_encoder(error.errors())
+        sanitized_errors = [
+            {k: v for k, v in item.items() if k != "input"} if isinstance(item, dict) else item
+            for item in raw_errors
+        ]
         return JSONResponse(
             {
                 "code": "validation_error",
-                "error": format_pydantic_errors_vi(errors_payload),
-                "detail": errors_payload,
+                "error": format_pydantic_errors_vi(sanitized_errors),
+                "detail": sanitized_errors,
             },
             status_code=422,
+        )
+
+    @app.exception_handler(Exception)
+    async def unexpected_error(_request, _error):
+        return JSONResponse(
+            {
+                "code": "internal_error",
+                "error": "Hệ thống gặp sự cố tạm thời. Vui lòng thử lại sau.",
+            },
+            status_code=500,
         )
 
     auth_store: AuthRBACStore | None = None
@@ -3401,7 +3419,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
     def exported(name: str):
         if (
             re.fullmatch(
-                r"(?:De_thi|Phieu_OMR)_[A-Za-z0-9_-]{6,130}\.(html|pdf|docx|json|zip)",
+                r"(?:De_thi|Phieu_OMR)_[A-Za-z0-9_-]{6,130}\.(html|pdf|docx|json|zip|csv)",
                 name,
             )
             is None
@@ -3411,7 +3429,12 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         target = (exports_root / name).resolve()
         if target.parent != exports_root or not target.is_file():
             raise HTTPException(404)
-        return FileResponse(target, filename=name if target.suffix != ".html" else None)
+        media_type = "text/csv; charset=utf-8" if target.suffix == ".csv" else None
+        return FileResponse(
+            target,
+            filename=name if target.suffix != ".html" else None,
+            media_type=media_type,
+        )
 
     @app.get("/api/kv", response_model=WorkspaceSnapshot)
     def get_value(

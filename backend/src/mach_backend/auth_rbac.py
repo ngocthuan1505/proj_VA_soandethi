@@ -929,10 +929,8 @@ class AuthRBACStore:
             if decision == "approve":
                 if current_status != "PENDING":
                     raise HTTPException(409, "Chỉ có thể phê duyệt yêu cầu đang chờ duyệt.")
-                expires_at: int | None = None
-                if duration_hours is not None:
-                    hours = max(1, min(720, int(duration_hours)))
-                    expires_at = now + hours * 3600
+                hours = max(1, min(168, int(duration_hours if duration_hours is not None else 24)))
+                expires_at = now + hours * 3600
                 db.execute(
                     """
                     UPDATE access_requests
@@ -945,7 +943,7 @@ class AuthRBACStore:
                 action_name = "ADMIN_APPROVE_ACCESS"
                 meta = {
                     "devUserId": row["dev_user_id"],
-                    "durationHours": duration_hours,
+                    "durationHours": hours,
                     "expiresAt": expires_at,
                     "note": cleaned_note,
                 }
@@ -1031,6 +1029,18 @@ class AuthRBACStore:
                 (actor["id"], now),
             ).fetchone()
             if not grant:
+                self._record_audit(
+                    db,
+                    actor_id=actor["id"],
+                    actor_email=actor["email"],
+                    actor_role="DEV",
+                    action="DEV_VIEW_USERS_DENIED",
+                    target_type="users_directory",
+                    target_id="directory",
+                    metadata={"reason": "no_active_grant"},
+                    ip_address=ip_address,
+                )
+                db.commit()
                 raise HTTPException(
                     403,
                     "Bạn chưa được quản trị viên cấp quyền xem dữ liệu tài khoản "

@@ -458,6 +458,9 @@ export function moveMatrixCell(m, from, to, options = {}) {
         if (anchorDstRow === srcRow && srcWillBeEmpty && !existingSameTopicType) {
             // Chuyển toàn bộ câu duy nhất của dòng sang dạng khác trên cùng dòng -> đổi dạng tại chỗ, không nhân bản dòng!
             srcRow.type = check.dstType;
+            delete srcRow.pointsQ4;
+            delete srcRow.pointsByLevel;
+            delete srcRow.pointsByLevelQ4;
             srcRow.points = defaultPointsForType(m, check.dstType);
             srcRow.targets = [0, 0, 0, 0];
             srcRow.targets[to.level] = moveCount;
@@ -470,6 +473,9 @@ export function moveMatrixCell(m, from, to, options = {}) {
             } else if (anchorDstRow !== srcRow && anchorDstRow.targets.every(n => num(n) === 0)) {
                 // Dòng đích đang trống hoàn toàn -> đổi dạng tại chỗ thay vì sinh thêm dòng trùng
                 anchorDstRow.type = check.dstType;
+                delete anchorDstRow.pointsQ4;
+                delete anchorDstRow.pointsByLevel;
+                delete anchorDstRow.pointsByLevelQ4;
                 anchorDstRow.points = defaultPointsForType(m, check.dstType);
                 dstRow = anchorDstRow;
                 convertedInPlace = true;
@@ -1121,13 +1127,20 @@ export function mountTeachingPage(context) {
             const partKey = n.dataset.part;
             if (m.structure === 'graduation' && !allowedTypesForMatrix(m).includes(partKey)) return;
             const kind = n.dataset.kind;
-            m.parts[partKey][kind === 'count' ? 'count' : 'points'] = kind === 'statement-points' ? num(n.value) * 4 : num(n.value);
+            const rawVal = num(n.value);
+            if (kind === 'count') {
+                m.parts[partKey].count = Math.max(0, Math.min(60, Math.floor(rawVal)));
+            } else if (kind === 'statement-points') {
+                m.parts[partKey].points = Math.round(Math.max(0.05, Math.min(2.5, rawVal)) * 4 * 100) / 100;
+            } else {
+                m.parts[partKey].points = Math.round(Math.max(0.05, Math.min(10, rawVal)) * 100) / 100;
+            }
             if (m.structure !== 'free') m.structure = 'custom';
             refreshStructureUI(m);
         }
         const row = m.rows[Number(n.dataset.row)];
         if (row && n.dataset.level != null) {
-            row.targets[Number(n.dataset.level)] = Math.max(0, Math.min(100, Math.floor(num(n.value))));
+            row.targets[Number(n.dataset.level)] = Math.max(0, Math.min(60, Math.floor(num(n.value))));
             if (m.structure === 'free') {
                 syncFreeModeParts(m);
                 refreshStructureUI(m);
@@ -1140,17 +1153,48 @@ export function mountTeachingPage(context) {
     });
     root?.addEventListener('change', async event => {
         const n = event.target, m = selected(boundId); if (!m || n.matches('[data-requirement-draft]')) return; try {
-            if (n.dataset.tmField) { const key = n.dataset.tmField; if (key.startsWith('ratio-')) { m.ratio[Number(key.slice(-1))] = n.value === '' ? '' : Number(n.value); refreshRatioUI(m); } else m[key] = n.type === 'number' ? num(n.value) : n.value; }
+            if (n.dataset.tmField) {
+                const key = n.dataset.tmField;
+                if (key.startsWith('ratio-')) { m.ratio[Number(key.slice(-1))] = n.value === '' ? '' : Math.max(0, Math.min(100, Number(n.value))); refreshRatioUI(m); }
+                else if (key === 'minutes') { m[key] = Math.max(5, Math.min(300, Math.round(num(n.value) || 45))); n.value = String(m[key]); }
+                else if (key === 'grade') { m[key] = Math.max(1, Math.min(12, Math.round(num(n.value) || 10))); n.value = String(m[key]); }
+                else m[key] = n.type === 'number' ? Math.max(0, num(n.value)) : n.value;
+            }
             else if (n.dataset.part && n.dataset.kind) {
                 const partKey = n.dataset.part;
                 if (m.structure === 'graduation' && !allowedTypesForMatrix(m).includes(partKey)) return;
                 const kind = n.dataset.kind, value = num(n.value);
-                m.parts[partKey][kind === 'count' ? 'count' : 'points'] = kind === 'count' ? Math.max(0, Math.min(100, Math.floor(value))) : kind === 'statement-points' ? Math.max(.05, value) * 4 : Math.max(.05, value);
-                n.value = kind === 'count' ? m.parts[partKey].count : kind === 'statement-points' ? m.parts[partKey].points / 4 : m.parts[partKey].points;
+                m.parts[partKey][kind === 'count' ? 'count' : 'points'] = kind === 'count'
+                    ? Math.max(0, Math.min(60, Math.floor(value)))
+                    : kind === 'statement-points'
+                        ? Math.round(Math.max(0.05, Math.min(2.5, value)) * 4 * 100) / 100
+                        : Math.round(Math.max(0.05, Math.min(10, value)) * 100) / 100;
+                n.value = kind === 'count' ? m.parts[partKey].count : kind === 'statement-points' ? Math.round((m.parts[partKey].points / 4) * 100) / 100 : m.parts[partKey].points;
                 if (m.structure !== 'free') m.structure = 'custom';
                 refreshStructureUI(m);
             }
-            else if (n.dataset.row != null) { const r = m.rows[Number(n.dataset.row)]; if (!r) return; if (n.dataset.level != null) { r.targets[Number(n.dataset.level)] = Math.max(0, Math.min(100, Math.floor(num(n.value)))); if (m.structure === 'free') { syncFreeModeParts(m); refreshStructureUI(m); } refreshMatrixAfterInput(root, m); } else if (n.dataset.requirement != null) { r.requirements ||= ['', '', '']; r.requirements[Number(n.dataset.requirement)] = n.value; } else if (n.dataset.tmRowField) { r[n.dataset.tmRowField] = n.type === 'number' ? Math.max(.05, num(n.value)) : n.value; if (m.structure === 'free' && n.dataset.tmRowField === 'points') { syncFreeModeParts(m); refreshStructureUI(m); } refreshMatrixAfterInput(root, m); } }
+            else if (n.dataset.row != null) {
+                const r = m.rows[Number(n.dataset.row)]; if (!r) return;
+                if (n.dataset.level != null) {
+                    r.targets[Number(n.dataset.level)] = Math.max(0, Math.min(60, Math.floor(num(n.value))));
+                    n.value = String(r.targets[Number(n.dataset.level)]);
+                    if (m.structure === 'free') { syncFreeModeParts(m); refreshStructureUI(m); }
+                    refreshMatrixAfterInput(root, m);
+                } else if (n.dataset.requirement != null) {
+                    r.requirements ||= ['', '', '']; r.requirements[Number(n.dataset.requirement)] = n.value;
+                } else if (n.dataset.tmRowField) {
+                    if (n.type === 'number') {
+                        const clampedPts = Math.round(Math.max(0.05, Math.min(10, num(n.value))) * 100) / 100;
+                        delete r.pointsQ4; delete r.pointsByLevel; delete r.pointsByLevelQ4;
+                        r[n.dataset.tmRowField] = clampedPts;
+                        n.value = String(clampedPts);
+                    } else {
+                        r[n.dataset.tmRowField] = n.value;
+                    }
+                    if (m.structure === 'free' && n.dataset.tmRowField === 'points') { syncFreeModeParts(m); refreshStructureUI(m); }
+                    refreshMatrixAfterInput(root, m);
+                }
+            }
             const isInlineTableEdit = n.dataset.row != null && (n.dataset.level != null || n.dataset.tmRowField === 'points');
             if (await save(boundId)) { if (dragSource || pointerDrag?.active || isInlineTableEdit || n.tagName === 'TEXTAREA' || n.closest('.tm-pop') || n.dataset.tmField === 'title') return; ctx.render(); }
         } catch (e) { ctx.toast(e.message); }

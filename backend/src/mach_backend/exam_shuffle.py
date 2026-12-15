@@ -118,18 +118,22 @@ _OPTION_COMPOSITE_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     ),
     (
         re.compile(
-            r"(?:cả\s+)?\b[A-F]\b\s*(?:và|&|,|hay|hoặc)\s*\b[A-F]\b"
-            r"(?:\s*(?:và|&|,)\s*\b[A-F]\b)?(?:\s*(?:đều|cùng|là|đúng|sai|trên))?"
+            r"(?:(?:cả|đáp\s+án|phương\s+án|ý|chọn)\s+\(?[A-Fa-f]\)?\s*(?:và|&|,|hay|hoặc)\s*"
+            r"\(?[A-Fa-f]\)?(?:\s*(?:và|&|,)\s*\(?[A-Fa-f]\)?)?|"
+            r"(?:^|\s)\(?[A-F]\)?\s*(?:và|&|,|hay|hoặc)\s*\(?[A-F]\)?"
+            r"(?:\s*(?:và|&|,)\s*\(?[A-F]\)?)?\s*(?:đều|cùng|là|đúng|sai|trên))",
+            re.IGNORECASE,
         ),
         'Phương án tham chiếu chữ cái (VD: "Cả A và B…")',
     ),
     (
         re.compile(
             r"(?:tất\s+cả|mọi)\s+(?:các\s+)?(?:đáp\s+án|phương\s+án|lựa\s+chọn|ý|câu|nhận\s+định)?"
-            r"\s*(?:trên|sau|dưới|đều\s+(?:đúng|sai)|là\s+(?:đúng|sai))",
+            r"\s*(?:trên|sau|dưới|(?:đều|là)?\s*(?:đúng|sai))"
+            r"|(?:đáp\s+án|phương\s+án|ý\s+kiến)\s+khác\b",
             re.IGNORECASE,
         ),
-        'Phương án "Tất cả đều đúng/sai"',
+        'Phương án "Tất cả đều đúng/sai" hoặc "Đáp án khác"',
     ),
     (
         re.compile(
@@ -673,11 +677,19 @@ def shuffle_question_options(
             q_copy["truthValues"] = [
                 orig_tv[old_i] if old_i < len(orig_tv) else None for old_i in order
             ]
-        orig_ans_list = question.get("answer")
-        if isinstance(orig_ans_list, list) and orig_ans_list:
+        orig_ans_val = question.get("answer")
+        if isinstance(orig_ans_val, list) and orig_ans_val:
             q_copy["answer"] = [
-                orig_ans_list[old_i] if old_i < len(orig_ans_list) else None for old_i in order
+                orig_ans_val[old_i] if old_i < len(orig_ans_val) else None for old_i in order
             ]
+        elif (
+            isinstance(orig_ans_val, str)
+            and orig_ans_val.strip()
+            and isinstance(q_copy.get("truthValues"), list)
+        ):
+            q_copy["answer"] = "".join(
+                "Đ" if v is True else ("S" if v is False else "?") for v in q_copy["truthValues"]
+            )
     else:
         orig_correct = extract_mcq_correct_indices(question)
         if q_copy.get("answerKnown") is not False and orig_correct:
@@ -765,7 +777,48 @@ def _shuffle_section_units(
     return result
 
 
-def _update_moved_passage_ranges(reordered: list[dict[str, Any]], raw_passages: Any) -> Any:
+def _compute_display_numbers(
+    questions: list[Any], layout: dict[str, Any] | None
+) -> tuple[list[int], list[str], bool]:
+    per_part = isinstance(layout, dict) and layout.get("partNumbering") == "per_part"
+    if not per_part:
+        nums = [i + 1 for i in range(len(questions))]
+        labels = []
+        for i, q in enumerate(questions):
+            is_essay = isinstance(q, dict) and _canonical_qtype(q.get("type")) == "essay"
+            labels.append(f"{'Bài' if is_essay else 'Câu'} {i + 1}")
+        return nums, labels, False
+
+    roman = ("I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X")
+    nums: list[int] = []
+    labels: list[str] = []
+    part_idx = -1
+    prev_key: tuple[str, str] | None = None
+    in_part = 0
+    for q in questions:
+        q_dict = q if isinstance(q, dict) else {}
+        qtype = _canonical_qtype(q_dict.get("type"))
+        cat = resolve_question_category(q_dict)
+        grp = str(q_dict.get("choiceGroup") or "").strip().casefold()
+        key = (grp, cat)
+        if key != prev_key:
+            part_idx += 1
+            prev_key = key
+            in_part = 0
+        in_part += 1
+        nums.append(in_part)
+        part_tag = roman[part_idx] if part_idx < len(roman) else str(part_idx + 1)
+        prefix = "Bài" if qtype == "essay" else "Câu"
+        labels.append(f"P.{part_tag} · {prefix} {in_part}")
+    return nums, labels, True
+
+
+def _update_moved_passage_ranges(
+    reordered: list[dict[str, Any]],
+    raw_passages: Any,
+    layout: dict[str, Any] | None = None,
+) -> Any:
+    display_nums, _, _ = _compute_display_numbers(reordered, layout)
     block_map: dict[Any, list[int]] = {}
     for idx, q in enumerate(reordered):
         key = _block_identity(q)
@@ -775,7 +828,8 @@ def _update_moved_passage_ranges(reordered: list[dict[str, Any]], raw_passages: 
     for indices in block_map.values():
         if not indices:
             continue
-        start_num, end_num = indices[0] + 1, indices[-1] + 1
+        start_num = display_nums[indices[0]]
+        end_num = display_nums[indices[-1]]
         for q_idx in indices:
             q_item = reordered[q_idx]
             for field in (
@@ -802,7 +856,7 @@ def _update_moved_passage_ranges(reordered: list[dict[str, Any]], raw_passages: 
             for i, q in enumerate(reordered)
             if q.get("passageId") is not None and str(q.get("passageId")).strip() in candidates
         ]
-        return (matched[0] + 1, matched[-1] + 1) if matched else None
+        return (display_nums[matched[0]], display_nums[matched[-1]]) if matched else None
 
     fields = (
         "title",
@@ -864,6 +918,8 @@ def build_answer_key_matrix(
 ) -> dict[str, Any]:
     raw_src = original_exam.get("questions")
     src_questions: list[Any] = raw_src if isinstance(raw_src, list) else []
+    layout = original_exam.get("layout") if isinstance(original_exam.get("layout"), dict) else None
+    src_disp_nums, src_disp_labels, per_part = _compute_display_numbers(src_questions, layout)
     codes = [str(v.get("code") or f"{101 + idx}") for idx, v in enumerate(variants)]
     rows = []
     for i in range(len(src_questions)):
@@ -882,6 +938,7 @@ def build_answer_key_matrix(
                         "code": codes[v_idx],
                         "answer": format_question_answer(q_obj),
                         "originalNumber": i + 1,
+                        "originalDisplayLabel": src_disp_labels[i],
                         "originalAnswer": format_question_answer(src_questions[i]),
                         "type": _canonical_qtype(q_obj.get("type")),
                         "optionsShuffled": False,
@@ -890,11 +947,19 @@ def build_answer_key_matrix(
                     }
                 )
             else:
+                orig_num = int(m.get("originalNumber") or (i + 1))
+                orig_idx = orig_num - 1
+                orig_disp = (
+                    src_disp_labels[orig_idx]
+                    if 0 <= orig_idx < len(src_disp_labels)
+                    else str(orig_num)
+                )
                 cells.append(
                     {
                         "code": codes[v_idx],
                         "answer": str(m.get("variantAnswer") or "—"),
-                        "originalNumber": int(m.get("originalNumber") or (i + 1)),
+                        "originalNumber": orig_num,
+                        "originalDisplayLabel": orig_disp,
                         "originalAnswer": str(m.get("originalAnswer") or "—"),
                         "type": _canonical_qtype(m.get("type")),
                         "optionsShuffled": bool(m.get("optionsShuffled")),
@@ -905,13 +970,21 @@ def build_answer_key_matrix(
         rows.append(
             {
                 "questionNumber": i + 1,
+                "displayNumber": src_disp_nums[i],
+                "displayLabel": src_disp_labels[i],
+                "perPart": per_part,
                 "type": cells[0]["type"]
                 if cells
                 else _canonical_qtype(src_questions[i].get("type")),
                 "cells": cells,
             }
         )
-    return {"codes": codes, "questionCount": len(src_questions), "rows": rows}
+    return {
+        "codes": codes,
+        "questionCount": len(src_questions),
+        "perPart": per_part,
+        "rows": rows,
+    }
 
 
 def shuffle_exam_variants(exam: Any, config: Any = None) -> dict[str, Any]:
@@ -1013,10 +1086,13 @@ def shuffle_exam_variants(exam: Any, config: Any = None) -> dict[str, Any]:
 
             v_exam = copy.deepcopy(original)
             v_exam["questions"] = next_questions
+            updated_passages = _update_moved_passage_ranges(
+                next_questions,
+                v_exam.get("passages"),
+                v_exam.get("layout") if isinstance(v_exam.get("layout"), dict) else None,
+            )
             if "passages" in v_exam:
-                v_exam["passages"] = _update_moved_passage_ranges(
-                    next_questions, v_exam["passages"]
-                )
+                v_exam["passages"] = updated_passages
             v_exam["variantCode"] = code
             v_exam["examCode"] = code
             v_exam["title"] = f"{base_title} · Mã đề {code}"
@@ -1101,10 +1177,16 @@ def build_answer_key_csv(matrix: dict[str, Any]) -> str:
     writer = csv.writer(buf)
     codes = matrix.get("codes") or []
     writer.writerow(["Câu", *[f"Mã {c}" for c in codes]])
+    use_display = bool(matrix.get("perPart"))
     for row in matrix.get("rows") or []:
+        row_lbl = (
+            str(row.get("displayLabel") or row.get("questionNumber", ""))
+            if use_display
+            else str(row.get("questionNumber", ""))
+        )
         writer.writerow(
             [
-                str(row.get("questionNumber", "")),
+                row_lbl,
                 *[_safe_csv_cell(cell.get("answer", "")) for cell in (row.get("cells") or [])],
             ]
         )
@@ -1123,35 +1205,57 @@ def build_answer_key_html(
     grade = html.escape(str(exam.get("grade") or ""))
     codes = matrix.get("codes") or []
     headings = "".join(f"<th scope='col'>Mã {html.escape(str(c))}</th>" for c in codes)
+    use_per_part = bool(matrix.get("perPart"))
 
     rows_html = []
     for row in matrix.get("rows") or []:
         q_num = row.get("questionNumber")
         q_prefix = "Bài" if row.get("type") == "essay" else "Câu"
+        row_head = (
+            html.escape(str(row.get("displayLabel") or f"{q_prefix} {q_num}"))
+            if use_per_part
+            else f"{q_prefix} {q_num}"
+        )
         cells_html = []
         for cell in row.get("cells") or []:
             ans = html.escape(str(cell.get("answer") or "—"))
-            orig_num = cell.get("originalNumber")
-            cell_body = f"<strong>{ans}</strong> <small>(gốc: {orig_num})</small>"
+            orig_lbl = (
+                html.escape(str(cell.get("originalDisplayLabel") or cell.get("originalNumber")))
+                if use_per_part
+                else str(cell.get("originalNumber"))
+            )
+            cell_body = f"<strong>{ans}</strong> <small>(gốc: {orig_lbl})</small>"
             if cell.get("optionsShuffled") and isinstance(cell.get("optionMapping"), dict):
                 pairs = ", ".join(f"{o}→{n}" for o, n in cell["optionMapping"].items())
                 cell_body += f"<br><small class='map'>{html.escape(pairs)}</small>"
             cells_html.append(f"<td>{cell_body}</td>")
-        rows_html.append(f"<tr><th scope='row'>{q_prefix} {q_num}</th>{''.join(cells_html)}</tr>")
+        rows_html.append(f"<tr><th scope='row'>{row_head}</th>{''.join(cells_html)}</tr>")
 
     raw_orig_qs = exam.get("questions")
     orig_questions: list[Any] = raw_orig_qs if isinstance(raw_orig_qs, list) else []
+    exam_layout = exam.get("layout") if isinstance(exam.get("layout"), dict) else None
+    _, orig_disp_labels, _ = _compute_display_numbers(orig_questions, exam_layout)
     per_code_sections = []
     for v in variants:
         code = html.escape(str(v.get("code") or ""))
         mappings = v.get("questionMappings") or []
+        v_exam_obj = v.get("exam")
+        v_exam_qs = v_exam_obj.get("questions") if isinstance(v_exam_obj, dict) else []
+        _, v_disp_labels, _ = _compute_display_numbers(
+            v_exam_qs if isinstance(v_exam_qs, list) else [], exam_layout
+        )
         detail_rows = []
-        for m in mappings:
+        for m_idx, m in enumerate(mappings):
             pairs = describe_mapping_permutation(m)
             cat_key = str(m.get("category") or m.get("type") or "mcq")
             type_lbl = html.escape(SHORT_TYPE_LABELS.get(cat_key, cat_key))
             orig_ans_html = html.escape(str(m.get("originalAnswer") or "—"))
             m_prefix = "Bài" if m.get("type") == "essay" else "Câu"
+            m_label = (
+                html.escape(v_disp_labels[m_idx])
+                if use_per_part and m_idx < len(v_disp_labels)
+                else f"{m_prefix} {m.get('questionNumber')}"
+            )
             orig_num = m.get("originalNumber")
             orig_idx = (orig_num - 1) if isinstance(orig_num, int) and orig_num >= 1 else -1
             orig_type = (
@@ -1161,10 +1265,15 @@ def build_answer_key_html(
                 else m.get("type")
             )
             orig_prefix = "Bài" if orig_type == "essay" else "Câu"
+            orig_col = (
+                html.escape(orig_disp_labels[orig_idx])
+                if use_per_part and 0 <= orig_idx < len(orig_disp_labels)
+                else f"{orig_prefix} {orig_num}"
+            )
             detail_rows.append(
-                f"<tr><td>{m_prefix} {m.get('questionNumber')}</td>"
+                f"<tr><td>{m_label}</td>"
                 f"<td><strong>{html.escape(str(m.get('variantAnswer') or '—'))}</strong></td>"
-                f"<td>{orig_prefix} {orig_num} ({orig_ans_html})</td>"
+                f"<td>{orig_col} ({orig_ans_html})</td>"
                 f"<td>{type_lbl}</td>"
                 f"<td style='text-align:left'>{html.escape(pairs)}</td></tr>"
             )
@@ -1301,21 +1410,32 @@ def build_answer_key_docx_bytes(
             p.alignment = WD_ALIGN_PARAGRAPH.CENTER
         _set_cell_font_pt(cell, table_pt, bold=True)
 
+    use_per_part = bool(matrix.get("perPart"))
     for r_idx, row in enumerate(rows, 1):
         r_cells = table.rows[r_idx].cells
         r_prefix = "Bài" if row.get("type") == "essay" else "Câu"
-        r_cells[0].text = f"{r_prefix} {row.get('questionNumber', r_idx)}"
+        r_cells[0].text = (
+            str(row.get("displayLabel") or f"{r_prefix} {row.get('questionNumber', r_idx)}")
+            if use_per_part
+            else f"{r_prefix} {row.get('questionNumber', r_idx)}"
+        )
         r_cells[0].paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
         _set_cell_font_pt(r_cells[0], table_pt, bold=True)
         for c_idx, cell_data in enumerate(row.get("cells") or [], 1):
             ans = str(cell_data.get("answer") or "—")
-            orig = cell_data.get("originalNumber")
+            orig = (
+                cell_data.get("originalDisplayLabel")
+                if use_per_part and cell_data.get("originalDisplayLabel")
+                else cell_data.get("originalNumber")
+            )
             r_cells[c_idx].text = f"{ans}\n(Gốc {orig})" if is_landscape else f"{ans} (Gốc {orig})"
             r_cells[c_idx].paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
             _set_cell_font_pt(r_cells[c_idx], table_pt)
 
     raw_orig_qs = exam.get("questions")
     orig_questions: list[Any] = raw_orig_qs if isinstance(raw_orig_qs, list) else []
+    exam_layout = exam.get("layout") if isinstance(exam.get("layout"), dict) else None
+    _, orig_disp_labels, _ = _compute_display_numbers(orig_questions, exam_layout)
     for v in variants:
         code = str(v.get("code") or "")
         doc.add_paragraph()
@@ -1324,6 +1444,11 @@ def build_answer_key_docx_bytes(
         vh_run.bold = True
         vh_run.font.size = Pt(12.5)
         mappings = v.get("questionMappings") or []
+        v_exam_obj = v.get("exam")
+        v_exam_qs = v_exam_obj.get("questions") if isinstance(v_exam_obj, dict) else []
+        _, v_disp_labels, _ = _compute_display_numbers(
+            v_exam_qs if isinstance(v_exam_qs, list) else [], exam_layout
+        )
         vt = doc.add_table(rows=1 + len(mappings), cols=5)
         vt.style = "Table Grid"
         vt.alignment = WD_TABLE_ALIGNMENT.CENTER
@@ -1337,6 +1462,11 @@ def build_answer_key_docx_bytes(
         for ri, m in enumerate(mappings, 1):
             cat_key = str(m.get("category") or m.get("type") or "mcq")
             m_prefix = "Bài" if m.get("type") == "essay" else "Câu"
+            m_label = (
+                v_disp_labels[ri - 1]
+                if use_per_part and (ri - 1) < len(v_disp_labels)
+                else f"{m_prefix} {m.get('questionNumber', ri)}"
+            )
             orig_num = m.get("originalNumber", ri)
             orig_idx = (orig_num - 1) if isinstance(orig_num, int) and orig_num >= 1 else -1
             orig_type = (
@@ -1346,10 +1476,15 @@ def build_answer_key_docx_bytes(
                 else m.get("type")
             )
             orig_prefix = "Bài" if orig_type == "essay" else "Câu"
+            orig_col = (
+                orig_disp_labels[orig_idx]
+                if use_per_part and 0 <= orig_idx < len(orig_disp_labels)
+                else f"{orig_prefix} {orig_num}"
+            )
             vals = (
-                f"{m_prefix} {m.get('questionNumber', ri)}",
+                m_label,
                 str(m.get("variantAnswer") or "—"),
-                f"{orig_prefix} {orig_num} ({m.get('originalAnswer') or '—'})",
+                f"{orig_col} ({m.get('originalAnswer') or '—'})",
                 SHORT_TYPE_LABELS.get(cat_key, cat_key),
                 describe_mapping_permutation(m),
             )
@@ -1491,7 +1626,8 @@ def _normalize_incoming_variants(
 
 
 def _safe_code_slug(code: str) -> str:
-    nfd = unicodedata.normalize("NFD", str(code or ""))
+    raw = str(code or "").replace("đ", "d").replace("Đ", "D")
+    nfd = unicodedata.normalize("NFD", raw)
     no_marks = "".join(ch for ch in nfd if unicodedata.category(ch) != "Mn")
     cleaned = re.sub(r"[^A-Za-z0-9_-]+", "_", no_marks).strip("_")
     return cleaned[:24] or "Ma"
@@ -1601,9 +1737,16 @@ def export_custom_variant_pack(
         staging = Path(temp)
         bundle = staging / name
         with zipfile.ZipFile(bundle, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            used_slugs: set[str] = set()
             for i, (v, sv) in enumerate(zip(variants, student_variants, strict=True)):
                 code = str(v["code"])
-                slug = _safe_code_slug(code)
+                base_slug = _safe_code_slug(code)
+                slug = base_slug
+                suffix = 2
+                while slug.lower() in used_slugs:
+                    slug = f"{base_slug[:20]}_{suffix}"
+                    suffix += 1
+                used_slugs.add(slug.lower())
                 hc = {**base_hc, "variantCode": code}
                 s_rendered = (
                     {

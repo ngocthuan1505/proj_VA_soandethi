@@ -421,3 +421,67 @@ def test_legacy_admin_session_without_csrf_auto_heals_on_account_and_profile(tmp
         )
         assert upd2.status_code == 200, upd2.text
         assert upd2.json()["user"]["bio"] == "Tổ trưởng chuyên môn"
+
+
+def test_wave3_validation_422_strips_password_and_dev_denial_audited(tmp_path, monkeypatch):
+    """422 trên 4182 không trả mật khẩu thô; duyệt DEV phải có hạn; DEV bị chặn được ghi log."""
+    monkeypatch.setenv("MACH_ENV", "development")
+    app = create_app(tmp_path)
+    with TestClient(app, headers=ORIGIN) as client:
+        secret_short = "Secr3t!"
+        bad_reg = client.post(
+            "/api/account/register",
+            json={"email": "test422@example.test", "password": secret_short, "name": "GV"},
+        )
+        assert bad_reg.status_code == 422
+        assert secret_short not in bad_reg.text
+
+        # Đăng ký ADMIN + DEV
+        adm = _register(client, "adm3@example.test", "Admin")
+        assert adm.status_code == 201
+        adm_csrf = adm.json()["csrfToken"]
+        adm_cookie = dict(client.cookies)
+
+        client.cookies.clear()
+        dev = _register(client, "dev3@example.test", "Dev")
+        assert dev.status_code == 201
+        dev_id = dev.json()["user"]["id"]
+        dev_csrf = dev.json()["csrfToken"]
+        dev_cookie = dict(client.cookies)
+
+        # ADMIN nâng dev3 -> DEV
+        client.cookies.clear()
+        client.cookies.update(adm_cookie)
+        up = client.patch(
+            f"/api/admin/users/{dev_id}/role",
+            json={"role": "DEV"},
+            headers={"X-CSRF-Token": adm_csrf},
+        )
+        assert up.status_code == 200
+
+        # DEV cố đọc directory khi chưa được duyệt -> 403 + ghi DEV_VIEW_USERS_DENIED
+        client.cookies.clear()
+        client.cookies.update(dev_cookie)
+        denied = client.get("/api/directory/users")
+        assert denied.status_code == 403
+
+        # DEV gửi yêu cầu, ADMIN thử duyệt với durationHours=None -> bị chặn 422
+        req = client.post(
+            "/api/access-requests",
+            json={"reason": "Kiểm tra sự cố đăng nhập của giáo viên."},
+            headers={"X-CSRF-Token": dev_csrf},
+        )
+        assert req.status_code == 201
+        req_id = req.json()["request"]["id"]
+
+        client.cookies.clear()
+        client.cookies.update(adm_cookie)
+        bad_approve = client.post(
+            f"/api/admin/access-requests/{req_id}/approve",
+            json={"durationHours": None, "note": "Thử không giới hạn"},
+            headers={"X-CSRF-Token": adm_csrf},
+        )
+        assert bad_approve.status_code == 422
+
+        logs = client.get("/api/admin/audit-logs").json()["logs"]
+        assert any(item["action"] == "DEV_VIEW_USERS_DENIED" for item in logs)

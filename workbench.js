@@ -427,7 +427,9 @@ function applyTimePreset(preset) {
     c.exam().aiTimePreset = meta[0];
     syncTimePresetSelect();
     void c.persist();
-    void api('/api/config', { fixedRouter: { enabled: true, timePreset: meta[0], timeoutSeconds: meta[2] } }).catch(() => { });
+    if (!accountInfo?.teamMode || accountInfo?.admin === true) {
+        void api('/api/config', { fixedRouter: { enabled: true, timePreset: meta[0], timeoutSeconds: meta[2] } }).catch(() => { });
+    }
 }
 export function isTeacherOwnedDoc(d) {
     if (!d || typeof d !== 'object') return false;

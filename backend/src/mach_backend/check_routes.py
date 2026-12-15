@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Depends, HTTPException, Response
 
 from mach_backend.ai_contract import AIError, Revision, SourceFragment
-from mach_backend.ai_questions import Answer, BlindQuestion, CheckJob, CheckReport
+from mach_backend.ai_questions import BlindQuestion, CheckJob, CheckReport, SavedAnswer
 from mach_backend.ai_service import Provider, check_question
 from mach_backend.ai_sources import (
     SourceKey,
@@ -32,7 +32,7 @@ class CheckInputs:
     exam_id: UUID
     base_revision: int
     question: BlindQuestion
-    saved_answer: Answer
+    saved_answer: SavedAnswer
     sources: tuple[SourceFragment, ...] = ()
 
 

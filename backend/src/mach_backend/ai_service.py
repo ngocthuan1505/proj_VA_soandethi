@@ -21,12 +21,12 @@ from mach_backend.ai_contract import (
 )
 from mach_backend.ai_questions import (
     SOLUTION_GUIDANCE,
-    Answer,
     CheckJob,
     CheckProposal,
     CheckReport,
     GenerateJob,
     GenerateProposal,
+    SavedAnswer,
     validate_answer,
     validate_check,
     validate_generation,
@@ -291,7 +291,7 @@ async def check_question(
     provider: Provider[CheckJob] | None,
     snapshot_is_current: SnapshotCheck[CheckJob],
     *,
-    saved_answer: Answer,
+    saved_answer: SavedAnswer,
     timeout_seconds: float,
 ) -> CheckReport:
     validate_ai_text(job.question.stem)

@@ -92,6 +92,7 @@ CurriculumMode = Literal["gdpt2018", "custom_source"]
 Choice = Annotated[int, Field(ge=0, le=3)]
 ShortAnswer = Annotated[str, Field(min_length=1, max_length=1000)]
 type Answer = Choice | ShortAnswer | tuple[bool, bool, bool, bool] | None
+type SavedAnswer = int | tuple[int, ...] | str | tuple[bool, ...] | None
 PointsQ4 = Annotated[int, Field(ge=1, le=40)]
 EvidenceList = Annotated[tuple[Evidence, ...], Field(max_length=12)]
 
@@ -1132,14 +1133,20 @@ def validate_options(question_type: QuestionType, options: tuple[str, ...]) -> N
 
 def validate_answer(
     question_type: QuestionType,
-    answer: Answer,
+    answer: SavedAnswer,
     option_count: int | None = None,
 ) -> None:
     max_mcq = 4 if option_count is None else max(4, min(option_count, 8))
+    expected_tf = option_count if (option_count is not None and 2 <= option_count <= 6) else 4
+    mcq_valid = (type(answer) is int and 0 <= answer < max_mcq) or (
+        isinstance(answer, tuple)
+        and 1 <= len(answer) <= max_mcq
+        and all(type(v) is int and 0 <= v < max_mcq for v in answer)
+    )
     valid = {
-        "mcq": type(answer) is int and 0 <= answer < max_mcq,
+        "mcq": mcq_valid,
         "truefalse": isinstance(answer, tuple)
-        and len(answer) == 4
+        and len(answer) == expected_tf
         and all(type(value) is bool for value in answer),
         "short": isinstance(answer, str) and bool(answer.strip()),
         "essay": answer is None,
@@ -1150,11 +1157,53 @@ def validate_answer(
         validate_ai_text(answer)
 
 
-def saved_answer(question: dict) -> Answer:
-    kind = normalize_question_type(question.get("type", "mcq"))
+def _parse_mcq_indices(raw: Any, max_mcq: int) -> list[int]:
+    letters = "ABCDEFGH"[:max_mcq]
+    indices: list[int] = []
+    if type(raw) is int and 0 <= raw < max_mcq:
+        return [raw]
+    if isinstance(raw, (list, tuple)):
+        for item in raw:
+            if type(item) is int and 0 <= item < max_mcq:
+                if item not in indices:
+                    indices.append(item)
+            elif isinstance(item, str):
+                tok = item.strip().upper()
+                if len(tok) == 1 and tok in letters:
+                    idx = letters.index(tok)
+                    if idx not in indices:
+                        indices.append(idx)
+                elif tok.isdigit():
+                    idx = int(tok)
+                    if 0 <= idx < max_mcq and idx not in indices:
+                        indices.append(idx)
+        return sorted(indices)
+    if isinstance(raw, str):
+        s = raw.strip()
+        if not s:
+            return []
+        upper = s.upper()
+        if len(upper) == 1 and upper in letters:
+            return [letters.index(upper)]
+        parts = [p.strip().upper() for p in re.split(r"[,;/+&]|\bvà\b", s, flags=re.I) if p.strip()]
+        if parts and all(len(p) == 1 and p in letters for p in parts):
+            for p in parts:
+                idx = letters.index(p)
+                if idx not in indices:
+                    indices.append(idx)
+            return sorted(indices)
+    return []
+
+
+def saved_answer(question: dict) -> SavedAnswer:
+    raw_type = str(question.get("type", "mcq") or "mcq").strip().lower()
+    kind = normalize_question_type(raw_type)
     if kind == "essay" or question.get("answerKnown") is False:
         return None
-    answer = question.get("answer")
+    options = question.get("options")
+    option_count = len(options) if isinstance(options, (list, tuple)) else None
+    max_mcq = 4 if option_count is None else max(4, min(option_count, 8))
+    answer: Any = question.get("answer")
     if kind == "short":
         answer_text = question.get("answerText")
         if isinstance(answer_text, str) and answer_text.strip():
@@ -1177,29 +1226,52 @@ def saved_answer(question: dict) -> Answer:
             if not is_legacy_zero:
                 answer = str(answer)
     elif kind == "truefalse":
+        expected_tf = option_count if (option_count is not None and 2 <= option_count <= 6) else 4
         truth_values = question.get("truthValues")
         raw_truth = truth_values if truth_values is not None else answer
         if (
             isinstance(raw_truth, (list, tuple))
-            and len(raw_truth) == 4
+            and len(raw_truth) == expected_tf
             and all(v is None or type(v) is bool for v in raw_truth)
         ):
             if any(v is None for v in raw_truth):
                 return None
             answer = tuple(raw_truth)
+        elif (
+            isinstance(raw_truth, str)
+            and len(raw_truth.strip()) == expected_tf
+            and all(ch in "ĐSđsTFtf" for ch in raw_truth.strip())
+        ):
+            answer = tuple(ch in "ĐđTt" for ch in raw_truth.strip())
         else:
             answer = raw_truth
             if isinstance(answer, list):
                 answer = tuple(answer)
-    elif kind == "mcq" and isinstance(answer, str):
-        letter = answer.strip().upper()
-        if len(letter) == 1 and letter in "ABCDEFGH":
-            answer = "ABCDEFGH".index(letter)
+    elif kind == "mcq":
+        is_multi = (
+            question.get("multiSelect") is True
+            or raw_type in {"multi", "mcq_multi", "multiple", "multi_select"}
+            or isinstance(question.get("answers"), list)
+            or isinstance(question.get("correctAnswers"), list)
+            or isinstance(answer, list)
+        )
+        multi_indices: list[int] = []
+        if is_multi:
+            for field_name in ("answers", "correctAnswers", "answer"):
+                multi_indices = _parse_mcq_indices(question.get(field_name), max_mcq)
+                if multi_indices:
+                    break
+        if multi_indices and (len(multi_indices) > 1 or is_multi):
+            answer = tuple(multi_indices) if len(multi_indices) > 1 else multi_indices[0]
+        elif isinstance(answer, str):
+            parsed = _parse_mcq_indices(answer, max_mcq)
+            if len(parsed) == 1:
+                answer = parsed[0]
+            elif len(parsed) > 1:
+                answer = tuple(parsed)
     if answer is not None:
         if kind not in {"mcq", "short", "truefalse"}:
             raise AIError("invalid_answer", "Dạng câu hỏi đang lưu chưa hợp lệ.")
-        options = question.get("options")
-        option_count = len(options) if isinstance(options, (list, tuple)) else None
         validate_answer(kind, answer, option_count=option_count)
     return answer
 
@@ -1211,6 +1283,8 @@ def saved_answer_label(question: dict) -> str:
     if type(answer) is int:
         return chr(65 + answer)
     if isinstance(answer, tuple):
+        if answer and all(type(v) is int for v in answer):
+            return ", ".join(chr(65 + int(v)) for v in answer)
         return " · ".join(f"{i}. {'Đúng' if value else 'Sai'}" for i, value in enumerate(answer, 1))
     return str(answer)
 
@@ -1309,7 +1383,7 @@ def validate_generation(job: GenerateJob, raw: str) -> GenerateProposal:
     return proposal
 
 
-def validate_check(job: CheckJob, raw: str, saved_answer: Answer) -> CheckReport:
+def validate_check(job: CheckJob, raw: str, saved_answer: SavedAnswer) -> CheckReport:
     proposal = read_result(job, raw, CheckProposal)
     question = job.question
     if (proposal.questionId, proposal.questionVersion) != (

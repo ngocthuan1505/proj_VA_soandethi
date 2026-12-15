@@ -16,8 +16,24 @@ const ACTION_LABELS = {
   ADMIN_REJECT_ACCESS: 'ADMIN từ chối yêu cầu DEV',
   ADMIN_REVOKE_ACCESS: 'ADMIN thu hồi quyền DEV',
   DEV_VIEW_USERS: 'DEV xem danh sách tài khoản',
+  DEV_VIEW_USERS_DENIED: 'DEV bị chặn xem (chưa có quyền hiệu lực)',
   ADMIN_CHANGE_ROLE: 'ADMIN thay đổi vai trò',
 };
+
+function formatAuditMetadata(log) {
+  const meta = log?.metadata && typeof log.metadata === 'object' ? log.metadata : {};
+  const parts = [];
+  if (meta.oldRole && meta.newRole) parts.push(`Vai trò: ${meta.oldRole} → ${meta.newRole}`);
+  else if (meta.role) parts.push(`Vai trò: ${meta.role}`);
+  if (meta.durationHours) parts.push(`Thời hạn: ${meta.durationHours} giờ`);
+  if (meta.expiresAt) parts.push(`Hết hạn: ${formatEpoch(meta.expiresAt)}`);
+  if (typeof meta.resultCount === 'number') parts.push(`Đã xem ${meta.resultCount} tài khoản`);
+  if (meta.note) parts.push(`Ghi chú: ${meta.note}`);
+  if (meta.reason && meta.reason !== 'no_active_grant') parts.push(`Lý do: ${meta.reason}`);
+  else if (meta.reason === 'no_active_grant') parts.push('Chưa có quyền xem đang hiệu lực');
+  if (meta.email) parts.push(`Email: ${meta.email}`);
+  return parts.length ? parts.join(' · ') : '—';
+}
 
 const STATUS_LABELS = {
   PENDING: 'Chờ duyệt',
@@ -602,7 +618,7 @@ function openAccountConsoleModal(ctx, { accountInfo, onAuthChange } = {}) {
                         <td>${esc(log.actorEmail || log.actorId || 'Hệ thống')}</td>
                         <td><span class="auth-role-badge" data-role="${esc(log.actorRole)}">${esc(log.actorRole)}</span></td>
                         <td><b>${esc(ACTION_LABELS[log.action] || log.action)}</b></td>
-                        <td><small>${esc(JSON.stringify(log.metadata || {}))}</small></td>
+                        <td><small>${esc(formatAuditMetadata(log))}</small></td>
                       </tr>`
                     )
                     .join('')}</tbody>
