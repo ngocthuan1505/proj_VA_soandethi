@@ -221,6 +221,13 @@ def ensure_auth_schema(db: sqlite3.Connection) -> None:
         ("bio", "TEXT NOT NULL DEFAULT ''"),
         ("created_at", "INTEGER NOT NULL DEFAULT 0"),
         ("updated_at", "INTEGER NOT NULL DEFAULT 0"),
+        ("is_active", "INTEGER NOT NULL DEFAULT 1"),
+        ("disabled_reason", "TEXT NOT NULL DEFAULT ''"),
+        ("disabled_at", "INTEGER NOT NULL DEFAULT 0"),
+        ("last_login_at", "INTEGER NOT NULL DEFAULT 0"),
+        ("last_login_ip", "TEXT NOT NULL DEFAULT ''"),
+        ("failed_login_count", "INTEGER NOT NULL DEFAULT 0"),
+        ("last_failed_login_at", "INTEGER NOT NULL DEFAULT 0"),
     ]
     added_rbac = False
     for col, spec in user_migrations:
@@ -260,6 +267,19 @@ def public_user_from_row(row: sqlite3.Row, *, legacy_team_role: bool = False) ->
     raw_rbac = row["rbac_role"] if "rbac_role" in keys and row["rbac_role"] else row["role"]
     rbac_role = normalize_rbac_role(raw_rbac)
     role_value = legacy_role_for_rbac(rbac_role) if legacy_team_role else rbac_role
+    is_active = (
+        bool(int(row["is_active"]))
+        if "is_active" in keys and row["is_active"] is not None
+        else True
+    )
+    failed_count = int(row["failed_login_count"] or 0) if "failed_login_count" in keys else 0
+    active_sessions = int(row["active_sessions"] or 0) if "active_sessions" in keys else 0
+    if not is_active:
+        risk_level = "disabled"
+    elif failed_count >= 3 or active_sessions >= 4:
+        risk_level = "warning"
+    else:
+        risk_level = "normal"
     return {
         "id": row["id"],
         "email": row["email"],
@@ -271,6 +291,17 @@ def public_user_from_row(row: sqlite3.Row, *, legacy_team_role: bool = False) ->
         "bio": row["bio"] if "bio" in keys else "",
         "createdAt": int(row["created_at"] or 0) if "created_at" in keys else 0,
         "updatedAt": int(row["updated_at"] or 0) if "updated_at" in keys else 0,
+        "isActive": is_active,
+        "disabledReason": str(row["disabled_reason"] or "") if "disabled_reason" in keys else "",
+        "disabledAt": int(row["disabled_at"] or 0) if "disabled_at" in keys else 0,
+        "lastLoginAt": int(row["last_login_at"] or 0) if "last_login_at" in keys else 0,
+        "lastLoginIp": str(row["last_login_ip"] or "") if "last_login_ip" in keys else "",
+        "failedLoginCount": failed_count,
+        "lastFailedLoginAt": (
+            int(row["last_failed_login_at"] or 0) if "last_failed_login_at" in keys else 0
+        ),
+        "activeSessions": active_sessions,
+        "riskLevel": risk_level,
     }
 
 
@@ -561,6 +592,38 @@ class AuthRBACStore:
             legacy_password=row["password"] if row else None,
         )
         if not row or not matched:
+            if row:
+                fail_now = int(self.clock())
+                with self.connect() as db:
+                    db.execute("BEGIN IMMEDIATE")
+                    db.execute(
+                        """
+                        UPDATE users
+                        SET failed_login_count = COALESCE(failed_login_count, 0) + 1,
+                            last_failed_login_at = ?
+                        WHERE id = ?
+                        """,
+                        (fail_now, row["id"]),
+                    )
+                    updated_fail = db.execute(
+                        "SELECT failed_login_count, email, rbac_role, role FROM users WHERE id = ?",
+                        (row["id"],),
+                    ).fetchone()
+                    new_count = int(updated_fail["failed_login_count"] or 0) if updated_fail else 0
+                    if updated_fail and new_count >= 3:
+                        self._record_audit(
+                            db,
+                            actor_id=row["id"],
+                            actor_email=updated_fail["email"],
+                            actor_role=normalize_rbac_role(
+                                updated_fail["rbac_role"] or updated_fail["role"]
+                            ),
+                            action="LOGIN_FAILED_ALERT",
+                            target_type="user",
+                            target_id=row["id"],
+                            metadata={"failedCount": new_count},
+                            ip_address=ip_address,
+                        )
             kind = "Email" if "@" in normalized_email else "Tên tài khoản"
             raise HTTPException(401, f"{kind} hoặc mật khẩu chưa đúng.")
 
@@ -570,6 +633,12 @@ class AuthRBACStore:
             latest = db.execute("SELECT * FROM users WHERE id=?", (row["id"],)).fetchone()
             if not latest:
                 raise HTTPException(401, "Tài khoản không còn tồn tại.")
+            if int(latest["is_active"] if latest["is_active"] is not None else 1) == 0:
+                raise HTTPException(
+                    403,
+                    "Tài khoản này đang bị quản trị viên tạm khóa. "
+                    "Vui lòng liên hệ quản trị viên để được hỗ trợ.",
+                )
             # Chặn race condition nếu mật khẩu vừa đổi trong lúc băm
             if (latest["password_hash"] != row["password_hash"]) or (
                 bytes(latest["password"]) != bytes(row["password"])
@@ -597,7 +666,16 @@ class AuthRBACStore:
                     metadata={"from": row["password_algo"] or "scrypt", "to": "argon2id"},
                     ip_address=ip_address,
                 )
-                latest = db.execute("SELECT * FROM users WHERE id=?", (latest["id"],)).fetchone()
+            db.execute(
+                """
+                UPDATE users
+                SET last_login_at = ?, last_login_ip = ?,
+                    failed_login_count = 0, last_failed_login_at = 0
+                WHERE id = ?
+                """,
+                (now, sanitize_text(ip_address, 80), latest["id"]),
+            )
+            latest = db.execute("SELECT * FROM users WHERE id=?", (latest["id"],)).fetchone()
             self._clear_rate_limit(db, f"login:id:{ip_address}\0{normalized_email}")
             token, csrf_token = self._new_session(db, latest["id"])
             public = self._public(latest)
@@ -614,7 +692,10 @@ class AuthRBACStore:
                 SELECT users.*, sessions.csrf_token_hash AS session_csrf_hash
                 FROM users
                 JOIN sessions ON users.id = sessions.user_id
-                WHERE sessions.token = ? AND sessions.expires > ? AND sessions.revoked = 0
+                WHERE sessions.token = ?
+                  AND sessions.expires > ?
+                  AND sessions.revoked = 0
+                  AND COALESCE(users.is_active, 1) = 1
                 """,
                 (digest(token), int(self.clock())),
             ).fetchone()
@@ -1047,8 +1128,18 @@ class AuthRBACStore:
                     "hoặc quyền đã hết hạn / bị thu hồi.",
                 )
             rows = db.execute(
-                "SELECT id, email, name, role, rbac_role, school, subject, bio, "
-                "created_at, updated_at FROM users ORDER BY created_at DESC, email ASC"
+                """
+                SELECT u.id, u.email, u.name, u.role, u.rbac_role, u.school, u.subject, u.bio,
+                       u.created_at, u.updated_at, u.is_active, u.disabled_reason, u.disabled_at,
+                       u.last_login_at, u.last_login_ip, u.failed_login_count,
+                       u.last_failed_login_at,
+                       (SELECT COUNT(*) FROM sessions s
+                        WHERE s.user_id = u.id AND s.revoked = 0 AND s.expires > ?)
+                       AS active_sessions
+                FROM users u
+                ORDER BY u.created_at DESC, u.email ASC
+                """,
+                (now,),
             ).fetchall()
             users = [public_user_from_row(r, legacy_team_role=False) for r in rows]
             self._record_audit(
@@ -1071,12 +1162,189 @@ class AuthRBACStore:
     def list_users_for_admin(self, actor: dict[str, Any]) -> list[dict[str, Any]]:
         if actor["rbacRole"] != "ADMIN":
             raise HTTPException(403, "Chỉ quản trị viên mới có quyền quản lý danh sách tài khoản.")
+        now = int(self.clock())
         with self.connect() as db:
             rows = db.execute(
-                "SELECT id, email, name, role, rbac_role, school, subject, bio, "
-                "created_at, updated_at FROM users ORDER BY created_at DESC, email ASC"
+                """
+                SELECT u.id, u.email, u.name, u.role, u.rbac_role, u.school, u.subject, u.bio,
+                       u.created_at, u.updated_at, u.is_active, u.disabled_reason, u.disabled_at,
+                       u.last_login_at, u.last_login_ip, u.failed_login_count,
+                       u.last_failed_login_at,
+                       (SELECT COUNT(*) FROM sessions s
+                        WHERE s.user_id = u.id AND s.revoked = 0 AND s.expires > ?)
+                       AS active_sessions
+                FROM users u
+                ORDER BY u.created_at DESC, u.email ASC
+                """,
+                (now,),
             ).fetchall()
             return [public_user_from_row(r, legacy_team_role=False) for r in rows]
+
+    def list_users_for_admin_paginated(
+        self,
+        actor: dict[str, Any],
+        *,
+        q: str = "",
+        role: str = "",
+        status: str = "",
+        page: int = 1,
+        page_size: int = 10,
+    ) -> dict[str, Any]:
+        """Danh sách tài khoản có tìm kiếm, lọc, phân trang và chỉ số tổng quan."""
+        if actor["rbacRole"] != "ADMIN":
+            raise HTTPException(403, "Chỉ quản trị viên mới có quyền quản lý danh sách tài khoản.")
+        now = int(self.clock())
+        safe_page = max(1, int(page))
+        safe_size = max(1, min(100, int(page_size)))
+        q_clean = sanitize_text(q, 120).lower()
+        role_clean = str(role or "").strip().upper()
+        if role_clean not in VALID_RBAC_ROLES:
+            role_clean = ""
+        status_clean = str(status or "").strip().lower()
+        if status_clean not in {"active", "disabled", "warning"}:
+            status_clean = ""
+
+        with self.connect() as db:
+            self._expire_stale_requests(db, now)
+            all_rows = db.execute(
+                """
+                SELECT u.id, u.email, u.name, u.role, u.rbac_role, u.school, u.subject, u.bio,
+                       u.created_at, u.updated_at, u.is_active, u.disabled_reason, u.disabled_at,
+                       u.last_login_at, u.last_login_ip, u.failed_login_count,
+                       u.last_failed_login_at,
+                       (SELECT COUNT(*) FROM sessions s
+                        WHERE s.user_id = u.id AND s.revoked = 0 AND s.expires > ?)
+                       AS active_sessions
+                FROM users u
+                ORDER BY u.created_at DESC, u.email ASC
+                """,
+                (now,),
+            ).fetchall()
+            pending_devs = int(
+                db.execute(
+                    "SELECT COUNT(*) FROM access_requests WHERE status = 'PENDING'"
+                ).fetchone()[0]
+            )
+
+        all_users = [public_user_from_row(r, legacy_team_role=False) for r in all_rows]
+        summary = {
+            "total": len(all_users),
+            "active": sum(1 for u in all_users if u["isActive"]),
+            "disabled": sum(1 for u in all_users if not u["isActive"]),
+            "admins": sum(1 for u in all_users if u["rbacRole"] == "ADMIN"),
+            "devs": sum(1 for u in all_users if u["rbacRole"] == "DEV"),
+            "users": sum(1 for u in all_users if u["rbacRole"] == "USER"),
+            "atRisk": sum(1 for u in all_users if u["riskLevel"] == "warning"),
+            "activeSessions": sum(int(u["activeSessions"] or 0) for u in all_users),
+            "pendingDevRequests": pending_devs,
+        }
+
+        filtered: list[dict[str, Any]] = []
+        for u in all_users:
+            if role_clean and u["rbacRole"] != role_clean:
+                continue
+            if status_clean == "active" and not u["isActive"]:
+                continue
+            if status_clean == "disabled" and u["isActive"]:
+                continue
+            if status_clean == "warning" and u["riskLevel"] != "warning":
+                continue
+            if q_clean:
+                haystack = " ".join(
+                    [
+                        u["name"],
+                        u["email"],
+                        u["school"],
+                        u["subject"],
+                        u["disabledReason"],
+                    ]
+                ).lower()
+                if q_clean not in haystack:
+                    continue
+            filtered.append(u)
+
+        if status_clean == "warning":
+            filtered.sort(
+                key=lambda item: (item["failedLoginCount"], item["activeSessions"]), reverse=True
+            )
+
+        total_filtered = len(filtered)
+        total_pages = max(1, (total_filtered + safe_size - 1) // safe_size)
+        clamped_page = min(safe_page, total_pages)
+        start = (clamped_page - 1) * safe_size
+        page_users = filtered[start : start + safe_size]
+
+        return {
+            "users": page_users,
+            "pagination": {
+                "page": clamped_page,
+                "pageSize": safe_size,
+                "total": total_filtered,
+                "totalPages": total_pages,
+            },
+            "summary": summary,
+        }
+
+    def get_user_detail_for_admin(
+        self,
+        actor: dict[str, Any],
+        target_user_id: str,
+    ) -> dict[str, Any]:
+        """Xem hồ sơ chi tiết + chỉ số bảo mật và 10 sự kiện kiểm toán gần nhất của 1 tài khoản."""
+        if actor["rbacRole"] != "ADMIN":
+            raise HTTPException(403, "Chỉ quản trị viên mới có quyền xem chi tiết tài khoản.")
+        now = int(self.clock())
+        with self.connect() as db:
+            row = db.execute(
+                """
+                SELECT u.id, u.email, u.name, u.role, u.rbac_role, u.school, u.subject, u.bio,
+                       u.created_at, u.updated_at, u.is_active, u.disabled_reason, u.disabled_at,
+                       u.last_login_at, u.last_login_ip, u.failed_login_count,
+                       u.last_failed_login_at,
+                       (SELECT COUNT(*) FROM sessions s
+                        WHERE s.user_id = u.id AND s.revoked = 0 AND s.expires > ?)
+                       AS active_sessions
+                FROM users u
+                WHERE u.id = ?
+                """,
+                (now, target_user_id),
+            ).fetchone()
+            if not row:
+                raise HTTPException(404, "Không tìm thấy tài khoản.")
+            log_rows = db.execute(
+                """
+                SELECT * FROM audit_logs
+                WHERE actor_id = ? OR target_id = ?
+                ORDER BY created_at DESC, rowid DESC
+                LIMIT 10
+                """,
+                (target_user_id, target_user_id),
+            ).fetchall()
+
+        recent_logs = []
+        for lr in log_rows:
+            try:
+                meta = json.loads(lr["metadata_json"] or "{}")
+            except json.JSONDecodeError:
+                meta = {}
+            recent_logs.append(
+                {
+                    "id": lr["id"],
+                    "actorId": lr["actor_id"],
+                    "actorEmail": lr["actor_email"],
+                    "actorRole": lr["actor_role"],
+                    "action": lr["action"],
+                    "targetType": lr["target_type"],
+                    "targetId": lr["target_id"],
+                    "metadata": meta,
+                    "ipAddress": lr["ip_address"],
+                    "createdAt": int(lr["created_at"] or 0),
+                }
+            )
+        return {
+            "user": public_user_from_row(row, legacy_team_role=False),
+            "recentLogs": recent_logs,
+        }
 
     def update_user_role(
         self,
@@ -1087,6 +1355,8 @@ class AuthRBACStore:
     ) -> dict[str, Any]:
         if actor["rbacRole"] != "ADMIN":
             raise HTTPException(403, "Chỉ quản trị viên mới có quyền thay đổi vai trò.")
+        if target_user_id == actor["id"]:
+            raise HTTPException(409, "Bạn không thể tự thay đổi vai trò của chính mình.")
         normalized = str(new_role or "").strip().upper()
         if normalized not in VALID_RBAC_ROLES:
             raise HTTPException(400, "Vai trò phải thuộc một trong ba giá trị: USER, DEV, ADMIN.")
@@ -1099,7 +1369,8 @@ class AuthRBACStore:
             old_rbac = normalize_rbac_role(target["rbac_role"] or target["role"])
             if old_rbac == "ADMIN" and normalized != "ADMIN":
                 admin_count = db.execute(
-                    "SELECT COUNT(*) FROM users WHERE UPPER(rbac_role)='ADMIN'"
+                    "SELECT COUNT(*) FROM users "
+                    "WHERE UPPER(rbac_role)='ADMIN' AND COALESCE(is_active, 1)=1"
                 ).fetchone()[0]
                 if admin_count <= 1:
                     raise HTTPException(
@@ -1130,13 +1401,202 @@ class AuthRBACStore:
                 target_id=target_user_id,
                 metadata={
                     "targetEmail": target["email"],
-                    "fromRole": old_rbac,
-                    "toRole": normalized,
+                    "oldRole": old_rbac,
+                    "newRole": normalized,
                 },
                 ip_address=ip_address,
             )
             updated = db.execute("SELECT * FROM users WHERE id=?", (target_user_id,)).fetchone()
             return public_user_from_row(updated, legacy_team_role=False)
+
+    def set_user_status(
+        self,
+        actor: dict[str, Any],
+        target_user_id: str,
+        *,
+        is_active: bool,
+        reason: str = "",
+        ip_address: str = "",
+    ) -> dict[str, Any]:
+        """Khóa hoặc mở khóa tài khoản; khi khóa sẽ thu hồi sạch mọi phiên & quyền DEV đang mở."""
+        if actor["rbacRole"] != "ADMIN":
+            raise HTTPException(403, "Chỉ quản trị viên mới có quyền khóa hoặc mở khóa tài khoản.")
+        if target_user_id == actor["id"]:
+            raise HTTPException(409, "Bạn không thể tự khóa tài khoản của chính mình.")
+        cleaned_reason = sanitize_text(reason, 300)
+        if not is_active and len(cleaned_reason) < 5:
+            raise HTTPException(400, "Vui lòng ghi rõ lý do khóa tài khoản (tối thiểu 5 ký tự).")
+        now = int(self.clock())
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            target = db.execute("SELECT * FROM users WHERE id=?", (target_user_id,)).fetchone()
+            if not target:
+                raise HTTPException(404, "Không tìm thấy tài khoản.")
+            target_role = normalize_rbac_role(target["rbac_role"] or target["role"])
+            if not is_active and target_role == "ADMIN":
+                active_admins = db.execute(
+                    "SELECT COUNT(*) FROM users "
+                    "WHERE UPPER(rbac_role)='ADMIN' AND COALESCE(is_active, 1)=1"
+                ).fetchone()[0]
+                if active_admins <= 1:
+                    raise HTTPException(
+                        409, "Không thể khóa quản trị viên hoạt động cuối cùng của hệ thống."
+                    )
+            revoked_sessions = 0
+            if not is_active:
+                cur = db.execute(
+                    "UPDATE sessions SET revoked=1 WHERE user_id=? AND revoked=0",
+                    (target_user_id,),
+                )
+                revoked_sessions = int(cur.rowcount or 0)
+                db.execute(
+                    """
+                    UPDATE access_requests
+                    SET status='REVOKED', revoked_at=?,
+                        review_note='Tự động thu hồi do tài khoản bị khóa'
+                    WHERE dev_user_id=? AND status='APPROVED'
+                    """,
+                    (now, target_user_id),
+                )
+                db.execute(
+                    """
+                    UPDATE users
+                    SET is_active=0, disabled_reason=?, disabled_at=?, updated_at=?
+                    WHERE id=?
+                    """,
+                    (cleaned_reason, now, now, target_user_id),
+                )
+            else:
+                db.execute(
+                    """
+                    UPDATE users
+                    SET is_active=1, disabled_reason='', disabled_at=0,
+                        failed_login_count=0, last_failed_login_at=0, updated_at=?
+                    WHERE id=?
+                    """,
+                    (now, target_user_id),
+                )
+            self._record_audit(
+                db,
+                actor_id=actor["id"],
+                actor_email=actor["email"],
+                actor_role="ADMIN",
+                action="ADMIN_ENABLE_USER" if is_active else "ADMIN_DISABLE_USER",
+                target_type="user",
+                target_id=target_user_id,
+                metadata={
+                    "targetEmail": target["email"],
+                    "reason": cleaned_reason,
+                    "revokedSessions": revoked_sessions,
+                },
+                ip_address=ip_address,
+            )
+            updated = db.execute(
+                """
+                SELECT u.*, (SELECT COUNT(*) FROM sessions s
+                             WHERE s.user_id = u.id AND s.revoked = 0 AND s.expires > ?)
+                            AS active_sessions
+                FROM users u WHERE u.id = ?
+                """,
+                (now, target_user_id),
+            ).fetchone()
+            return public_user_from_row(updated, legacy_team_role=False)
+
+    def revoke_user_sessions(
+        self,
+        actor: dict[str, Any],
+        target_user_id: str,
+        *,
+        ip_address: str = "",
+    ) -> dict[str, Any]:
+        """Buộc đăng xuất toàn bộ thiết bị đang mở của 1 tài khoản (không khóa tài khoản)."""
+        if actor["rbacRole"] != "ADMIN":
+            raise HTTPException(403, "Chỉ quản trị viên mới có quyền thu hồi phiên đăng nhập.")
+        if target_user_id == actor["id"]:
+            raise HTTPException(
+                409, "Hãy dùng nút Đăng xuất để thoát khỏi phiên làm việc của chính bạn."
+            )
+        now = int(self.clock())
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            target = db.execute("SELECT * FROM users WHERE id=?", (target_user_id,)).fetchone()
+            if not target:
+                raise HTTPException(404, "Không tìm thấy tài khoản.")
+            cur = db.execute(
+                "UPDATE sessions SET revoked=1 WHERE user_id=? AND revoked=0 AND expires > ?",
+                (target_user_id, now),
+            )
+            revoked_count = int(cur.rowcount or 0)
+            self._record_audit(
+                db,
+                actor_id=actor["id"],
+                actor_email=actor["email"],
+                actor_role="ADMIN",
+                action="ADMIN_REVOKE_SESSIONS",
+                target_type="user",
+                target_id=target_user_id,
+                metadata={"targetEmail": target["email"], "revokedSessions": revoked_count},
+                ip_address=ip_address,
+            )
+            return {"ok": True, "revokedSessions": revoked_count}
+
+    def reset_user_password_by_admin(
+        self,
+        actor: dict[str, Any],
+        target_user_id: str,
+        *,
+        ip_address: str = "",
+    ) -> dict[str, Any]:
+        """Cấp mật khẩu tạm 1 lần khi giáo viên quên mật khẩu (Argon2id, thu hồi phiên cũ)."""
+        if actor["rbacRole"] != "ADMIN":
+            raise HTTPException(403, "Chỉ quản trị viên mới có quyền đặt lại mật khẩu tài khoản.")
+        if target_user_id == actor["id"]:
+            raise HTTPException(
+                409, "Hãy dùng mục Đổi mật khẩu trong Hồ sơ cá nhân cho tài khoản của bạn."
+            )
+        alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
+        temp_password = (
+            "Exa"
+            + "".join(secrets.choice(alphabet) for _ in range(9))
+            + str(secrets.randbelow(90) + 10)
+        )
+        new_hash = hash_password_argon2id(temp_password)
+        now = int(self.clock())
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            target = db.execute("SELECT * FROM users WHERE id=?", (target_user_id,)).fetchone()
+            if not target:
+                raise HTTPException(404, "Không tìm thấy tài khoản.")
+            db.execute(
+                """
+                UPDATE users
+                SET password_hash=?, password_algo='argon2id', salt=X'', password=X'',
+                    failed_login_count=0, last_failed_login_at=0, updated_at=?
+                WHERE id=?
+                """,
+                (new_hash, now, target_user_id),
+            )
+            cur = db.execute(
+                "UPDATE sessions SET revoked=1 WHERE user_id=? AND revoked=0",
+                (target_user_id,),
+            )
+            revoked_count = int(cur.rowcount or 0)
+            self._record_audit(
+                db,
+                actor_id=actor["id"],
+                actor_email=actor["email"],
+                actor_role="ADMIN",
+                action="ADMIN_RESET_PASSWORD",
+                target_type="user",
+                target_id=target_user_id,
+                metadata={"targetEmail": target["email"], "revokedSessions": revoked_count},
+                ip_address=ip_address,
+            )
+            return {
+                "ok": True,
+                "temporaryPassword": temp_password,
+                "revokedSessions": revoked_count,
+            }
 
     def list_audit_logs(
         self,
