@@ -1,3 +1,14 @@
+## 15/12/2026 — Gọn thanh menu Công cụ & sửa lỗi hiển thị dải Chèn (`codex/tich-hop-notebooklm-main` trên nền `803a25e`)
+- **Gọn thanh menu trên & dải Công cụ ([mvp.js](../../mvp.js), [menu-icons.js](../../menu-icons.js)):**
+  - Gỡ 2 nút lặp `Chia mã đề` (`.document-variant-btn`) và `Phân tích` (`.document-analytics-btn`) trên hàng menu chính để giữ gọn 5 mục `Tệp · Chỉnh sửa · Xem · Chèn · Công cụ`.
+  - Chuyển biểu tượng lưới (`grid`) của `Chia mã đề` xuống mục trong dải `Công cụ`, rút gọn nhãn từ `Chia mã đề (Trộn đề thi)` thành `Chia mã đề`, và gỡ 4 mục thừa bên phải (`Đối chiếu đoạn trích`, `Rút trích đề thi`, `Cách ra đề của thầy cô`, `Kết nối AI & tìm nguồn`), giữ đúng 6 công cụ cốt lõi.
+- **Sửa lỗi dải Chèn bị rỗng/cắt thanh công cụ & dọn mục trong Chèn ([studio.js](../../studio.js), [assets/components.css](../../assets/components.css)):**
+  - Gỡ đoạn lọc xóa nút trùng `[data-adaptive-insert]` trong `insertMenu()` vốn xóa sạch mọi nút khi màn hình rộng, gây thanh rỗng đè cắt đôi `.editor-toolbar`; đồng bộ căn icon `.studio-menu-icon` và phím tắt `<kbd>` trong dải ngang desktop.
+  - Bỏ nút `Rút trích đề thi` khỏi `Chèn` (và nút adaptive tương ứng trên toolbar); gỡ mũi tên `›` cùng menu bay ra `figureMenu` khi rê chuột vào `Hình minh họa SVG`.
+- **Bằng chứng kiểm thử:**
+  - `node --check` (`menu-icons.js`, `mvp.js`, `studio.js`) + `git diff --check` đạt `0` lỗi; kiểm thử ảnh trực tiếp trên trình duyệt chế độ tối cho cả dải `Công cụ` và `Chèn`.
+  - `node --test tests/function-graph.test.mjs tests/exam-shuffle.test.mjs tests/toolbar-overflow-visibility.test.mjs tests/studio.test.mjs`: **29/29 đạt**, kèm các assertion mới cho menu `Chèn` và `Công cụ` trong `function-graph.test.mjs`. Chưa push.
+
 ## 15/12/2026 — Chú giải toán và thao tác đồ thị
 - Graph function_graph_renderfunctiongraphsvg/formatmathsvgmarkup định vị legend; thêm bố cục phân số SVG gốc (tử/mẫu + thanh phân số), không foreignObject, tự tăng khung chú giải thay vì cắt biểu thức. Đã xem ảnh chú giải phân số (2x−1)/(x+3).
 - Kéo caption geometry-figure lên 10px so với trước (margin 6→−4). Nút sửa/xóa chỉ hiện khi figure được chọn bằng chuột/bàn phím; bỏ chọn khi tương tác chỗ khác/Escape. CSS print luôn ẩn thao tác, giữ caption.
