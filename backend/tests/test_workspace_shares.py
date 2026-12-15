@@ -291,7 +291,10 @@ def test_team_owner_guest_and_other_owner_permissions(tmp_path, exam):
         assert second.get("/api/share", params={"examId": exam["id"]}).json()["shares"] == []
         assert second.get("/api/community-exams").json()["exams"] == []
         assert guest.get("/api/community-exams").status_code == 401
-        assert create(first, exam, community=True, answers=True).status_code == 409
+        assert (
+            create(first, exam, community=True, answers=True, consentPublic=False).status_code
+            == 400
+        )
         listed = create(first, exam, community=True, allowCopy=True).raise_for_status().json()
         assert listed["community"]
         public_token = listed["token"]
@@ -716,3 +719,73 @@ def test_share_reads_single_exam_without_deserializing_full_workspace_state(
         with pytest.raises(AIError) as missing_err:
             app.state.store.read_single_exam(str(uuid4()))
         assert missing_err.value.code == "exam_not_found"
+
+
+@pytest.mark.parametrize("allow_copy", [True, False])
+def test_shared_preview_without_copy_permission(tmp_path, monkeypatch, exam, allow_copy):
+    from mach_backend import workspace_shares
+
+    def export_stub(body, directory, base):
+        (directory / "view.html").write_text("<body>Đề thử</body>", encoding="utf-8")
+        return {"filename": "view.html"}
+
+    monkeypatch.setattr(workspace_shares, "export_file", export_stub)
+    with TestClient(create_app(tmp_path), headers=ORIGIN) as client:
+        seed(client, exam)
+        shared = (
+            create(
+                client, exam, community=True, consentPublic=True, allowCopy=allow_copy, answers=True
+            )
+            .raise_for_status()
+            .json()
+        )
+        token = shared["token"]
+        preview = client.get(f"/api/share/preview/{token}").raise_for_status().json()["exam"]
+        assert preview["title"] == exam["title"]
+        assert len(preview["questions"]) == min(4, len(exam["questions"]))
+        assert all(set(q) <= {"id", "stem", "options"} for q in preview["questions"])
+        if not allow_copy:
+            assert "exam" not in client.get(f"/api/share/read/{token}").json()
+        assert client.get(f"/api/share/stats/{token}").json() == {"views": 0, "uses": 0}
+        client.get(f"/s/{token}").raise_for_status()
+        assert client.get(f"/api/share/stats/{token}").json()["views"] == 1
+        if allow_copy:
+            client.post(f"/api/community-exams/{token}/clone", json={}).raise_for_status()
+            assert client.get(f"/api/share/stats/{token}").json()["uses"] == 1
+        client.post("/api/share/revoke", json={"token": token}).raise_for_status()
+        assert client.get(f"/api/share/preview/{token}").status_code == 404
+
+
+def test_shared_student_teacher_modes_and_student_cache(tmp_path, monkeypatch, exam):
+    from mach_backend import workspace_shares
+
+    exported = []
+
+    def export_stub(body, directory, base):
+        exported.append(body)
+        text = "TEACHER_CONTENT" if body["teacher"] else "STUDENT_CONTENT"
+        (directory / "view.html").write_text("<body>" + text + "</body>", encoding="utf-8")
+        return {"filename": "view.html"}
+
+    monkeypatch.setattr(workspace_shares, "export_file", export_stub)
+    with TestClient(create_app(tmp_path), headers=ORIGIN) as client:
+        seed(client, exam)
+        shared = create(client, exam, community=True, answers=True, consentPublic=True).json()
+        token = shared["token"]
+        assert "TEACHER_CONTENT" in client.get(f"/s/{token}?mode=teacher").text
+        student = client.get(f"/s/{token}?mode=student").raise_for_status().text
+        assert "STUDENT_CONTENT" in student and "TEACHER_CONTENT" not in student
+        assert exported[-1]["teacher"] is False
+        assert exported[-1]["exam"]["questions"][0]["stem"] == exam["questions"][0]["stem"]
+        for q in exported[-1]["exam"]["questions"]:
+            assert q["answer"] is None and q["answerKnown"] is False
+            assert not q["explanation"] and not q["solutionSteps"] and not q["rubric"]
+        listing = client.get("/api/community-exams").json()["exams"]
+        assert next(e for e in listing if e["token"] == token)["answers"] is True
+        calls = len(exported)
+        client.get(f"/s/{token}?mode=student").raise_for_status()
+        assert len(exported) == calls
+        plain = create(client, exam, answers=False).json()["token"]
+        assert "TEACHER_CONTENT" not in client.get(f"/s/{plain}?mode=teacher").text
+        client.post("/api/share/revoke", json={"token": token}).raise_for_status()
+        assert client.get(f"/s/{token}?mode=student").status_code == 404

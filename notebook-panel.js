@@ -360,7 +360,7 @@ export function renderSourceRowHTML(doc,selected,exam=null,editingId=null){
    <p class="notebook-page-error" data-source-page-error role="alert" hidden></p>
   </form>`
   :'';
- return `<div class="notebook-source-row${['queued','processing','paused'].includes(doc.autoRead?.status)?' is-reading-source':''}" aria-busy="${['queued','processing','paused'].includes(doc.autoRead?.status)}" data-source-row="${escape(doc.id)}" data-source-version="${Number(doc.version)||1}" data-source-role="${escape(role.roleKey)}">
+ return `<div class="notebook-source-row${['queued','processing','paused'].includes(doc.autoRead?.status)?' is-reading-source':''}" aria-busy="${['queued','processing','paused'].includes(doc.autoRead?.status)}" data-source-row="${escape(doc.id)}" data-source-version="${Number(doc.version)||1}" title="${escape(automaticReadLabel(doc.autoRead))}" data-source-role="${escape(role.roleKey)}">
   <div class="notebook-source-top">
    <label class="notebook-checkbox-hitbox"><input type="checkbox" data-note-source="${escape(doc.id)}" aria-label="Dùng làm nguồn cho trợ lý: ${escape(doc.name)}${escape(hint)}" ${selected.has(doc.id)?'checked':''} ${selectable?'':'disabled'}></label>
    ${open}

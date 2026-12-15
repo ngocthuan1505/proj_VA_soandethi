@@ -3779,3 +3779,82 @@ Thuận thực hiện lượt đo và sửa lỗi khi review. Ca Toán lớp 5 t
 - Màn >1100px mở sẵn trợ lý, bot chỉ hiện khi đã tắt; mục lục ẩn ở mọi lần vào và khi bấm Soạn đề (bỏ đoạn gỡ class `outline-collapsed` sau render).
 - Sửa test cho khớp: `openWorkspaceAssistant`, mở mục lục trước khi thao tác trong cột trái. `chat-composer-recovery` và `qa-round10-fixes` đạt; `function-graph` đạt khi chạy riêng.
 - Còn thiếu: lúc đẩy, `npm test` toàn bộ chưa chạy xong; chưa đối chiếu lỗi mới với nhánh đích, chưa deploy.
+
+## 15/12/2026 — Kho cộng đồng: bố cục và bản xem trước
+- Đưa chuyển thẻ/danh sách lên cùng hàng bộ lọc, bên phải; bỏ trạng thái Trang N / số đề khi tải thành công, giữ trạng thái tải và lỗi.
+- Bản xem trước trước đây dùng share/read vốn không trả exam khi allowCopy=false. Thêm share/preview dùng cùng kiểm tra quyền/thu hồi, chỉ trả thông tin đầu đề và thân/phương án 4 câu đầu bản học sinh; không trả lời giải, đáp án hay tệp đính kèm. Quyền sao chép giữ nguyên.
+- 27 test chia sẻ backend, 34 test storage/frontend đạt; trình duyệt đã xác nhận thẻ hiện nội dung. Chưa push.
+
+## 15/12/2026 — Thẻ cộng đồng gọn và cuộn trang
+- Tên đề một dòng có tooltip, thông tin gọn; thao tác chuyển icon có title/aria-label, nút 30px desktop và 40px thiết bị cảm ứng.
+- Trang cộng đồng bỏ max-height/overflow của kết quả, dùng #library-page làm vùng cuộn và gốc quan sát preview/tải tiếp. Modal chọn nguồn vẫn giữ vùng cuộn riêng.
+- Trình duyệt: tiêu đề cao 22px, phần thông tin 92px, kết quả overflow visible/max-height none; preview hiện. 34 test storage/frontend đạt; chưa push.
+
+## 15/12/2026 — Xem chi tiết đề cộng đồng và chỉnh sửa bản sao
+- Bấm thẻ/tên/Xem đề mở cửa sổ trong trang: tên, người đăng, ngày đăng, bản đề đầy đủ, sao chép liên kết, in và tải HTML; có nút đóng.
+- Chỉnh sửa đề này gọi luồng clone hiện hữu, cấp bản sao riêng và chuyển workspace từ mọi trang (trước đây chỉ chuyển nếu đang home). Đề tắt quyền sao chép hiện lý do thay nút sửa.
+- 34 test storage/frontend và 1 test trình duyệt mới đạt: mở iframe đúng token, clone lưu 2 đề/UUID khác, workspace mở bản sao, bản chia sẻ giữ ID gốc. Chưa push.
+
+## 15/12/2026 — Chân cửa sổ cộng đồng
+- Bỏ đường kẻ footer, thống kê icon mắt/bản sao bên trái, Đóng và Chỉnh sửa bên phải, thông báo không cho sao chép ở dòng riêng dưới cùng.
+- shared_view_counts ghi số lần tải thành công bản /s (không phải người xem duy nhất; bắt đầu từ cập nhật này). Số lượt sử dụng đếm community_clone_audit. Stats dùng kiểm tra quyền/thu hồi như read và no-store; không đếm thumbnail.
+- Test trình duyệt mở/chỉnh sửa đạt; backend kiểm đếm lượt xem và clone bằng fixture, không thao tác dữ liệu thật; chưa push.
+
+## 15/12/2026 — Sao chép liên kết cộng đồng trên HTTP
+- Clipboard API không có trên HTTP LAN: thêm fallback textarea + execCommand bên trong dialog, trả focus preventScroll. Nếu cả hai bị chặn, hiện ô liên kết chọn sẵn để sao chép thủ công.
+- Thông báo chia sẻ nằm trong hàng status giữ chỗ ở footer, không dùng toast toàn dialog. Giới hạn chiều cao dialog bằng flex, iframe co lại thay vì đẩy toolbar lên khuất.
+- 35 test frontend/trình duyệt đạt; test mock thiếu clipboard, fallback thành công/không thành công, URL chính xác, toolbar không dịch ở viewport 1280x720. Chưa push.
+
+## 15/12/2026 — Cho phép chọn đáp án khi chia sẻ và đổi vị trí điều khiển kho
+- Ô answers trước đây disabled khi bật community và backend trả invalid_share: đây là khóa logic, không phải chờ mạng. Bỏ khóa, hỗ trợ bản cộng đồng kèm đáp án; đổi nhãn nút/đồng ý theo answers, đổi lựa chọn sẽ xóa tick đồng ý để xác nhận lại. Backend yêu cầu consentPublic=true cho bản cộng đồng có đáp án.
+- Bỏ nhập Bộ sách/Chương trong share-form; dữ liệu đề gốc vẫn giữ, backend vẫn hỗ trợ metadata.
+- Đổi chỗ checkbox tổng và cụm thẻ/danh sách: thẻ/danh sách ở hàng bộ lọc, checkbox/batch ở hàng Đang sử dụng/Thùng rác.
+- Test trình duyệt đã kiểm checkbox đáp án bật ngay và reset đồng ý; storage 34 test đạt, backend full 27 test đạt trước bổ sung ca answers preview; chưa push.
+
+## 15/12/2026 — Hai chế độ Đề / Đáp án trong chi tiết cộng đồng
+- Mở thẻ bất kỳ có cụm Đề / Đáp án trên toolbar. Đề mặc định dùng mode=student, Đáp án dùng teacher; đề không chia sẻ đáp án giữ tab nhưng vô hiệu hóa kèm giải thích. Không thay bản cộng đồng gốc.
+- Bỏ điều kiện SQL s.answers=0 cũ vốn ẩn đề có đáp án và trả cờ answers trong danh sách. Điều chỉnh chỉ số snapshot tìm nội dung sau khi thêm cột.
+- Bản học sinh dựng snapshot bỏ đáp án/lời giải/barem, cache HTML theo token; dùng cùng kiểm quyền/thu hồi. Bản giáo viên dùng HTML snapshot đã lưu. Bộ đếm lượt xem tính cả các lần đổi chế độ tải /s.
+- Kiểm tra trình duyệt mở đề có đáp án, đổi 2 tab và clone vào workspace đạt; backend kiểm nội dung 2 mode, cache, danh sách answers và thu hồi. Cần khởi động lại backend đang chạy để nhận route/logic mới; chưa push.
+
+## 15/12/2026 — Unslop cửa sổ chia sẻ thành công
+- Hướng: ExaMaker giúp giáo viên chia sẻ đề; rõ ràng, điềm tĩnh, chính xác; chất liệu giấy/mực theo màu sẵn có; điểm nhấn là liên kết và nút Sao chép; chi tiết riêng là quản lý/thu hồi bản đề cố định.
+- Audit: input bị ngắn trong label inline, khoảng trống dư, 4 CTA dàn ngang, đường chia footer làm tách nhóm thao tác. Polish giữ chức năng, màu/font hiện tại; không thêm hình trang trí hay chuyển động.
+- Hộp tối đa 640px, label block, link flex đủ chiều ngang + Sao chép icon 16px/40px control; thao tác phụ nhóm dưới 36px, note thu hồi 12px, status giữ chỗ. Mobile nút phụ xếp dọc, dialog vừa nội dung.
+- Copy dùng clipboard fallback như detail, thông báo tại chỗ, lỗi chọn sẵn link để copy thủ công. 34 test storage đạt; kiểm trình duyệt luồng chia sẻ thật bằng fixture desktop/mobile, không tràn ngang ở 390px.
+- Theo unslop của Damir Sokolovsky (@heydamir), CC BY 4.0; credit lưu trong CSS. Chưa push.
+
+## 15/12/2026 — Chọn sách về bàn soạn, đọc nền; mở rộng xem nguồn
+- Gộp entry chọn sách app.js bị trùng về showTextbookCatalog của mvp.js. Đóng picker trước yêu cầu đọc, chuyển workspace, gắn nguồn processing vào panel; hoàn thành cập nhật cùng UUID và auto-select nguồn có chữ, không bật source viewer. Kết quả PDF gắn đúng owner dù chuyển đề; lỗi giữ source failed.
+- Bỏ Tách câu toàn bộ và controls Chọn vùng hình trong source viewer; ẩn hàng metadata Trang/Bản gốc, giữ pagination OCR bên dưới. Dialog tối đa 1440px/96dvh, iframe cao 72dvh.
+- Test delayed-response xác nhận picker đóng khi request chưa trả, tiếp tục bàn soạn và chỉ có 1 doc sau hoàn thành; 4 test catalog đạt. Test OCR cùng iframe/src qua đổi trang, không có nút đã bỏ, header ẩn và dialog rộng hơn 1200px tại viewport1440 đạt. Kiểm mở source trong test dùng sự kiện click DOM vì panel mục lục mặc định ẩn. Chưa push.
+
+## 15/12/2026 — Ưu tiên diện tích bản gốc
+- Đưa Mở PDF ở tab mới lên hàng tiêu đề cạnh Đóng; cập nhật liên kết khi đổi trang OCR. Header gọn 48px, padding body 4/8px; ẩn badge scan và dòng tiến độ đã hoàn tất.
+- Dialog rộng tối đa 1600px/98dvh, iframe dùng chiều cao viewport trừ 120px; thu gọn summary nhập thủ công/pagination. Không thay zoom hoặc toolbar PDF gốc của trình duyệt.
+- Test source reader đạt: link trong header, tiến độ done ẩn, iframe >=700px ở 1440x900, chuyển OCR giữ iframe/src. Chưa push.
+
+## 15/12/2026 — Khôi phục vùng OCR dưới PDF
+- Vùng transcript trước đây chỉ tạo khi page.text có chữ và mặc định thu gọn; trang chưa có text chỉ hiện form tay. Nay luôn dựng details OCR mở dưới bản gốc, trang rỗng có thông báo rõ, không tạo văn bản giả.
+- Không ghi đè trang text cục bộ đã có bằng trang cache SGK trả text rỗng; cache có chữ vẫn cập nhật bình thường.
+- Test chuyển OCR giữ iframe gốc, trang rỗng vẫn có transcript mở dưới PDF, quay lại trang có chữ đạt. Chưa push.
+
+## 15/12/2026 — Thẻ nguồn: bỏ dòng trạng thái nhỏ, làm rõ viền đang đọc
+- Graph local_ocr_readsourceautomatically → paintautomaticread → automaticreadlabel và notebook_panel_grouphtml → rendersourcerowhtml đối chiếu code: queued/processing/paused bật is-reading-source; library-pending trong ảnh không bật vì chỉ chờ thư viện, không chứng minh đang OCR.
+- Unslop polish: sản phẩm soạn đề cho giáo viên; tính cách chính xác, dễ nhận biết; giữ nền/màu ExaMaker; điểm nhấn chỉ là thẻ đang đọc; signature tia viền theo tiến trình thật. Audit: dòng backend nhỏ dài, ray mảnh khó thấy. Không thêm hình hoặc hiệu ứng ngoài tác vụ.
+- Ẩn trực quan read-state (giữ status cho hỗ trợ truy cập), tooltip trạng thái ở row. Ray 3px/2s, đầu trắng sáng trên accent hiện có; pulse 2.4s chậm, không đổi bố cục; reduced-motion giữ viền tĩnh.
+- 6 test auto-source-read đạt; test Chrome xác nhận góc ray và opacity pulse thay đổi, status không chiếm chiều cao, dừng với library-pending/done/reduced-motion. Ảnh fixture xem được light/dark, không thao tác tài liệu người dùng. Theo unslop Damir Sokolovsky (@heydamir), CC BY 4.0. Chưa push.
+
+## 15/12/2026 — Đồng bộ rich document trước khi chia sẻ, không thay nội dung
+- Graph snapshot → word_export.field_document → rich_patch.project xác nhận export yêu cầu projection bằng text tuyệt đối; flushEditor chỉ ghi editor dirty đang gắn DOM, không sửa richDoc cũ trong câu chưa mở/kho đề. Vì vậy bản preview có thể đúng (fallback text) nhưng chia sẻ vẫn stale_document.
+- Thêm prepareExamRichSync trong editor.js: lập kế hoạch sửa richDoc theo stem/options và phần giáo viên được chọn, dùng reconcileEditorRich hiện hữu để giữ cấu trúc; không thay scalar text/công thức. Giữ metadata theo ID, ảnh nguyên gốc, chữ có marks; hỗ trợ runs legacy qua richDoc. Không làm phẳng bảng, không xóa richDoc để né validator.
+- Chỉ áp dụng khi mọi field kiểm tra an toàn, sau đó lưu state rồi dùng revision mới tạo chia sẻ. Hỗ trợ đề khác current từ kho; không tự đổi đề đang mở. Lỗi không an toàn chỉ rõ Câu/field và không áp dụng từng phần. Backend field_document vẫn kiểm nghiêm như cũ.
+- Regression: fixture POST trực tiếp tái hiện 409 stale_document; UI sửa/lưu và chia sẻ 200. Xác nhận stem, lời giải, options nguyên vẹn, giữ LaTeX/node ID, ảnh đầy đủ attrs, marks; ô bảng, runs và latex cũ được cập nhật đúng theo chữ hiện hành. Trường hợp sửa cắt mất ảnh bị từ chối và model không đổi. 36 test storage/share/detail đạt; chưa chạy toàn suite hay tác động đề thật; chưa push.
+
+
+### 15/12/2026 — Bỏ nút Dùng làm nguồn trên thẻ đề cộng đồng
+
+- Theo ảnh yêu cầu, bỏ nút biểu tượng liên kết (community-source, Dùng làm nguồn) khỏi hàng thao tác thẻ đề trong sharing.js. Giữ nút xem đề, sao về kho và thu hồi. Giữ các thay đổi đang có, không sửa dữ liệu.
+- node --check sharing.js đạt; hai kiểm thử community-detail và library-pages đạt, gồm xem chi tiết/chỉnh sửa bản sao, trang kho, tải lại, Back và mở đề. Chưa chạy toàn bộ test; chưa commit/đẩy mã.
+
+- 15/12/2026: Theo ảnh bổ sung, bỏ nút “Chia sẻ đề đang soạn” ở thanh tìm kiếm Kho đề cộng đồng trong sharing.js; giữ các thay đổi trước đó. node --check sharing.js đạt.

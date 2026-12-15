@@ -9,7 +9,6 @@ import { solutionTaskHTML, setSolutionTask, getSolutionTask } from './solution-p
 import { bulkSolutionToolbarHTML, buildBulkSolutionDraft, missingDetailedSolutions } from './bulk-solutions.js';
 import { prepareClonedSharedExam } from './sharing.js';
 import { openPdfSource } from './source-pdf-preview.js';
-import { textbookCatalogHTML, mountTextbookCatalog, textbookAssetUrl } from './textbook-catalog.js';
 import { sourceImportHTML, mountSourceImport } from './source-import.js';
 import './select-menu.js';
 import { detailedSolutionSteps, hasSavedAnswer, needsAnswerOrSolution } from './solution-steps.js';
@@ -25,7 +24,7 @@ import { openMatrixChat as openMatrixSynthesis, mountMatrixChat, reverseMatrixWa
 import { mountLibraryPage, mountAccountControl, bootstrapWorkbench, scheduleAutoReconcile, friendlyClientMessage, accountSaveLabel, initWorkbench, mountWorkbench, refreshWorkbench, paintAccount, handleWorkbenchAction, handleWorkbenchSubmit } from './workbench.js';
 import { ensureBlocks, questionScope } from './blocks.js';
 import { referenceSide, referenceChat, questionQuickActionsHTML, rubricHTML, refreshReferenceScope, closeFloating, duplicateQuestionInExam, moveQuestionInExam, toggleQuestionApprovalInExam, setQuestionMcqAnswer, buildAudioAttachmentMeta, hasValidAudioMagicBytes, audioAttachmentCardHTML, emptyCanvasHTML, renderMarkdownKatexHTML, dualSolutionGridHTML } from './reference.js';
-import { mountMVP, initMVP, refreshPaperAssets, handleMVPAction, handleMVPSubmit, WORKFLOW_STATUS_LABELS, normalizeWorkflowStatus, formatFriendlyFileSize, getSelectedExportVariant } from './mvp.js';
+import { showTextbookCatalog as showBackgroundTextbookCatalog, mountMVP, initMVP, refreshPaperAssets, handleMVPAction, handleMVPSubmit, WORKFLOW_STATUS_LABELS, normalizeWorkflowStatus, formatFriendlyFileSize, getSelectedExportVariant } from './mvp.js';
 import { mountVipTools, handleVipAction } from './vip-tools.js';
 import { mountDesign, setActiveWorkspaceNav } from './design.js';
 import { renderHomeViewHTML, renderTeachingToolsHTML, mountHomeView, mountTeachingToolsView, refreshProactiveUI, handleHomeAction, handleHomeSubmit } from './home.js';
@@ -345,7 +344,7 @@ function modal(title, body, subtitle = '', opts = {}) {
       render();
     }
     const page = document.getElementById('library-page');
-    page.innerHTML = `<div class="matrix-return-bar"><button type="button" data-action="library-return" title="Quay lại trang trước" aria-label="Quay lại trang trước"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m14 6-6 6 6 6M8 12h12"/></svg></button></div><div class="library-page-heading"><h1>${title}</h1></div><div class="modal-body">${body}</div>`;
+    page.innerHTML = `<div class="matrix-return-bar"><button type="button" data-action="library-return" title="Quay lại trang trước" aria-label="Quay lại trang trước"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m14 6-6 6 6 6M8 12h12"/></svg></button><div class="library-page-heading"><h1>${title}</h1></div></div><div class="modal-body">${body}</div>`;
     return page;
   }
   const useLayer2 = (opts?.layer === 2 || (!opts?.layer && opts?.nested)) && dialogLayer2;
@@ -960,7 +959,7 @@ function render() {
   const headerHTML = `<header class="top${viewMode !== 'workspace' ? ' home-top' : ''}" data-unified-header="1" data-page="${viewMode}">
   <div class="mvp-document">
    <a class="mach-logo" href="#home" data-action="design-home" aria-label="Soạn đề thi · Bàn soạn"><img src="/assets/exam-icon.svg" width="32" height="32" alt=""></a>
-   ${viewMode !== 'workspace' ? '<span class="home-brand-label">Cá Voi Xanh · Soạn đề</span>' : `<input class="header-title" maxLength="180" value="${esc(e.title)}" data-exam-field="title" aria-label="Tên tài liệu">
+   ${viewMode !== 'workspace' ? '<span class="home-brand-label">ExaMaker</span>' : `<input class="header-title" maxLength="180" value="${esc(e.title)}" data-exam-field="title" aria-label="Tên tài liệu">
    <span class="saved" data-save-state="${esc(saveStateKey())}" data-action="history" role="button" tabindex="0" title="${saveStateKey() === 'conflict' ? 'Có bản mới ở cửa sổ khác · Bấm để chọn bản tiếp tục hoặc gộp sửa đổi' : 'Đã lưu tự động · Bấm để xem lịch sử khôi phục'}"><span data-save-status>${esc(saveLabel)}</span></span>
    <select id="workflow-status-select" class="workflow-status-select" data-wf="${esc(wf)}" aria-label="Trạng thái quy trình đề">${Object.entries(WORKFLOW_STATUS_LABELS).map(([k, lbl]) => `<option value="${k}" ${wf === k ? 'selected' : ''}>${lbl}</option>`).join('')}</select>`}
   </div>
@@ -2926,56 +2925,7 @@ document.addEventListener("keydown", event => { if (event.key !== "Escape") retu
 
 // Khôi phục các luồng giao diện bị mất khi hợp nhất; giữ các hàm hiện tại.
 function showTextbookCatalog() {
-  const targetExamId = exam().id;
-  const bookIcon = '<svg class="textbook-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 4h6c2 0 3 1 3 2 0-1 1-2 3-2h6v15h-6c-2 0-3 1-3 2 0-1-1-2-3-2H3zM12 6v15M6 8h3M15 8h3"/></svg>';
-  modal(`<button type="button" class="textbook-back" data-textbook-back aria-label="Quay lại thêm nguồn">${icon('arrow')}</button>${bookIcon}<span>Chọn sách giáo khoa</span>`, textbookCatalogHTML());
-  mountTextbookCatalog(dialog, {
-    onBack: showImport, onError: error => toast(error.message), onAdd: async books => {
-      for (const book of books) {
-        if (exam().id !== targetExamId) throw Error('Đề đang mở đã đổi. Hãy chọn lại sách cho đúng đề.');
-        const fileUrl = textbookAssetUrl(book.fileUrl);
-        if (!fileUrl) throw Error('Đường dẫn sách chưa hợp lệ.');
-        if (/\.pdf$/i.test(fileUrl)) {
-          const wantFull = Boolean(book.fullBook) || String(book.pages || '').trim().toLowerCase() === 'all';
-          const existing = exam().docs.find(item => item.textbookId === book.id && (wantFull ? Boolean(item.fullBookIndexed) : String(item.name || '').endsWith(`· Trang ${book.pages}`)));
-          if (existing) {
-            if (mvpContext?.openSourceViewer) await mvpContext.openSourceViewer(existing.id, existing.pages?.[0]?.number || 1, ''); else await showSource(existing.id);
-            toast(`Sách "${book.title}" đã có trong nguồn của đề. Đang mở lại.`);
-            continue;
-          }
-          if (wantFull) {
-            const response = await fetch('/api/notebook/textbook/index', { method: 'POST', headers: { 'Content-Type': 'application/json', ...db.workspaceHeaders() }, body: JSON.stringify({ bookId: book.id, consent: true }) });
-            const payload = await response.json().catch(() => ({}));
-            if (!response.ok) throw Error(payload.error || payload.detail || 'Chưa lập chỉ mục được toàn bộ sách giáo khoa.');
-            if (exam().id !== targetExamId) throw Error('Đề đang mở đã đổi. Chưa thêm sách.');
-            const chunks = Array.isArray(payload.chunks) ? payload.chunks : [];
-            const pages = chunks.map(ch => ({ number: ch.page, text: ch.text || '', location: ch.location || `Trang ${ch.page}`, chunkId: ch.chunkId || '', chapter: ch.chapter || '', lesson: ch.lesson || '', formulaCount: Number(ch.formulaCount) || 0 }));
-            const doc = { id: uid(), name: `${payload.title} · Toàn bộ (${payload.totalPages} trang)`, kind: 'pdf', sourceType: 'textbook', sharedLibrary: !!payload.sharedLibrary, libraryReady: !!payload.libraryReady, autoRead: { status: payload.libraryReady ? 'done' : 'library-pending', percentRead: payload.libraryReady ? 100 : 0 }, textbookId: book.id, fullBookIndexed: true, totalPages: Number(payload.totalPages) || 0, textPages: Number(payload.textPages) || 0, chunkCount: Number(payload.chunkCount) || 0, formulaChunkCount: Number(payload.formulaChunkCount) || 0, chapters: Array.isArray(payload.chapters) ? payload.chapters : [], ocrPageNumbers: Array.isArray(payload.ocrPageNumbers) ? payload.ocrPageNumbers : [], sourceUrl: payload.fileUrl, contentType: 'application/pdf', pages, text: pages.map(p => p.text).filter(Boolean).join('\n\n'), sample: false, version: 1 };
-            change('Thêm toàn bộ sách ' + payload.title, e => { e.docs.push(doc); if (doc.text.trim()) e.assistantSources = [...new Set([...(e.assistantSources || []), doc.id])]; }, { renderPage: 'none' });
-            mountNotebookPanel(mvpContext);
-            const ocrHint = doc.ocrPageNumbers.length ? ` · ${doc.ocrPageNumbers.length} trang scan có thể chạy OCR AI` : '';
-            toast(`Đã đọc 100% sách (${doc.totalPages} trang · ${doc.chunkCount} đoạn trích · ${doc.formulaChunkCount} đoạn có công thức${ocrHint}).`);
-            if (mvpContext?.openSourceViewer) await mvpContext.openSourceViewer(doc.id, pages[0]?.number || 1, ''); else await showSource(doc.id);
-            continue;
-          }
-          if (!String(book.pages || '').trim()) throw Error('Nhập khoảng trang muốn lấy (ví dụ: 1-20).');
-          const response = await fetch('/api/notebook/textbook', { method: 'POST', headers: { 'Content-Type': 'application/json', ...db.workspaceHeaders() }, body: JSON.stringify({ bookId: book.id, pages: book.pages, consent: true }) });
-          const payload = await response.json().catch(() => ({}));
-          if (!response.ok) throw Error(payload.error || payload.detail || 'Chưa đọc được các trang sách đã chọn.');
-          if (exam().id !== targetExamId) throw Error('Đề đang mở đã đổi. Chưa thêm sách.');
-          const pages = Array.isArray(payload.pages) ? payload.pages : [];
-          const doc = { id: uid(), name: `${payload.title} · Trang ${book.pages}`, kind: 'pdf', sourceType: 'textbook', textbookId: book.id, sourceUrl: payload.fileUrl, contentType: 'application/pdf', pages, text: pages.map(page => page.text || '').join('\n\n'), sample: false, version: 1 };
-          change('Thêm trang sách ' + payload.title, e => e.docs.push(doc)); tab = 'outline'; render(); if (mvpContext?.openSourceViewer) await mvpContext.openSourceViewer(doc.id); else await showSource(doc.id); continue;
-        }
-        const response = await fetch(fileUrl);
-        if (!response.ok) throw Error(`Chưa tải được sách “${book.title}”. Hãy kiểm tra tệp sách.`);
-        const blob = await response.blob();
-        if (exam().id !== targetExamId) throw Error('Đề đang mở đã đổi. Chưa thêm sách.');
-        const name = decodeURIComponent(fileUrl.split('/').pop());
-        await importFile(new File([blob], name, { type: blob.type }));
-      }
-    }
-  });
+  return showBackgroundTextbookCatalog();
 }
 
 

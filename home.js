@@ -809,7 +809,7 @@ function ensureHomeStyles() {
     .home-view .home-kpi-arrow { display:inline-flex; align-items:center; opacity:1; color:var(--ink-muted); transform:none; transition:color 160ms ease; }
     .home-view .home-kpi-arrow svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
     .home-view .home-kpi-card:is(:hover,:focus-visible) .home-kpi-arrow { color:var(--brand); transform:none; }
-    .home-view .home-bento-row { grid-template-columns:minmax(0,1.7fr) minmax(0,1fr); gap:40px; }
+    .home-view .home-bento-row { grid-template-columns:minmax(0,1fr); width:100%; max-width:1000px; margin-inline:auto; gap:24px; }
     .home-view .home-subject-panel { padding:0; gap:24px; background:transparent; border:0; border-radius:0; box-shadow:none; }
     .home-view .home-subject-panel .home-section-head { margin-bottom:0; }
     .home-view .home-quick-subjects { gap:0; border-top:1px solid var(--line); }
@@ -1014,12 +1014,11 @@ function updateHomeKpiDom(state, digest, seedStatus, rooms = cachedRooms) {
 }
 
 const HOME_TOOLS = [
+  ['library', 'Kho đề của tôi', 'Mở, chỉnh sửa và quản lý các đề đã lưu.'],
+  ['community-exams', 'Kho đề cộng đồng', 'Tìm và sử dụng đề được giáo viên chia sẻ.'],
   ['design-workspace', 'Soạn đề', 'Gõ câu hỏi trên trang A4, chèn công thức, hình và bảng.'],
   ['design-teaching-tools', 'Ma trận', 'Lập ma trận, kiểm tỉ lệ mức độ, soạn đề theo ma trận.'],
   ['question-bank', 'Ngân hàng câu hỏi', 'Lọc theo chủ đề, mức độ, dạng câu; chèn vào đề.'],
-  ['open-variant-studio', 'Trộn đề', 'Nhiều mã đề kèm bảng đáp án.'],
-  ['studio-layout', 'Định dạng theo mẫu', 'Khổ giấy, lề, phông chữ và tiêu đề theo mẫu của trường.'],
-  ['check-all', 'Duyệt đề', 'Rà lỗi toàn đề, kiểm đáp án, xem lịch sử phiên bản.'],
 ];
 
 export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
