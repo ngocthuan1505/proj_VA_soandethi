@@ -938,7 +938,7 @@ export function renderProactiveCardsHTML(digest, state = null) {
         <p class="proactive-card-msg">${esc(dl.message)}${dl.dueAt ? ` · ${esc(formatDateShort(dl.dueAt))}` : ''}</p>
         ${
           isRem && attachedExamId
-            ? `<p class="proactive-card-msg" data-reminder-exam="${esc(attachedExamId)}"><strong>Đề gắn kèm:</strong> ${esc(attachedExamTitle || attachedExamId)}</p>`
+            ? `<p class="proactive-card-msg" data-reminder-exam="${esc(attachedExamId)}"><strong>Đề gắn kèm:</strong> ${esc(attachedExamTitle || 'Đề thi đã lưu')}</p>`
             : ''
         }
         <div class="buttons">

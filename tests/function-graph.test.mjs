@@ -294,3 +294,26 @@ test('function-graph Đợt 1-2: (-8)^(2/3), \\sin^{2}(x), |x^2 - 2|x| - 3|, ch�
   const pole3d = renderFigure(buildGraph3DSpec('1/(x^2 + y^2 - 1)', { xMin: -2, xMax: 2, yMin: -2, yMax: 2, zMin: -5, zMax: 5 }));
   assert.doesNotMatch(pole3d, /NaN/);
 });
+
+test('geometry Đợt 4: chuẩn hóa sai số góc vuông/song song theo tỉ lệ tọa độ và chặn đoạn suy biến', () => {
+  const bigRight = {
+    points: { A: { x: 0, y: 500 }, B: { x: 0, y: 0 }, C: { x: 500, y: 0 }, D: { x: 500, y: 500 } },
+    constraints: [],
+    objects: ['segment(A,B)', 'segment(B,C)', 'segment(C,D)', 'segment(D,A)'],
+    conditions: [],
+    labels: {},
+  };
+  assert.equal(verifyGeometryStatement(bigRight, 'AB ⊥ BC và AB song song CD.').checked, true);
+
+  const degenerate = {
+    points: { A: { x: 2, y: 2 }, B: { x: 2, y: 2 }, C: { x: 5, y: 2 } },
+    constraints: [],
+    objects: ['segment(A,C)'],
+    conditions: [],
+    labels: {},
+  };
+  assert.throws(
+    () => verifyGeometryStatement(degenerate, 'AB ⊥ AC'),
+    /chưa vuông góc/,
+  );
+});

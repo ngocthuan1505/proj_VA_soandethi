@@ -11,7 +11,7 @@ export const HOME_GUIDES = [
     'Bấm "Thêm câu hỏi" ở cuối trang đề để thêm câu mới.',
     'Bấm "Thêm câu theo dạng" rồi chọn Trắc nghiệm, Tự luận, Đúng–sai hoặc Trả lời ngắn.',
     'Muốn sửa: bấm vào chữ trong câu và gõ lại.',
-    'Muốn điền đáp án, lời giải: bấm "Đáp án" ở góc phải phía trên trang; bấm "Đề" để quay lại bản cho học sinh.',
+    'Muốn điền đáp án, lời giải: bấm "Đáp án" ở thanh công cụ phía trên hoặc cuối màn hình; bấm "Đề" để quay lại bản cho học sinh.',
   ]},
   {id: 'insert', kind: 'Chèn', title: 'Chèn công thức, hình và bảng', steps: [
     'Công thức toán: bấm nút ∑ trên thanh chữ (cạnh nút in đậm, nghiêng).',
@@ -24,7 +24,7 @@ export const HOME_GUIDES = [
     'Trong phần Nguồn của đề, bấm "Thêm nguồn" để tải ảnh hoặc PDF. Đối chiếu nội dung đọc được trước khi sử dụng.',
   ]},
   {id: 'ai', kind: 'Trợ lý AI', title: 'Nhờ trợ lý AI soạn giúp', steps: [
-    'Bấm nút robot tròn ở góc dưới bên phải màn hình.',
+    'Bấm nút "Hỏi AI" hoặc biểu tượng trợ lý ở góc dưới bên phải màn hình để mở khung Trợ lý AI.',
     'Gõ yêu cầu bằng lời thường, ví dụ: "Soạn 5 câu trắc nghiệm Toán 10 về hàm số bậc hai".',
     'AI chỉ đề xuất; câu chỉ vào đề khi bạn bấm đồng ý. Không ưng thì bấm Hoàn tác (Ctrl+Z).',
     'Muốn AI bám theo sách hay tài liệu của bạn: ở cột "Tài liệu" bên trái, mở tab "Nguồn" và bấm "Thêm nguồn".',
@@ -35,7 +35,7 @@ export const HOME_GUIDES = [
     'Bấm "Soạn đề theo ma trận" để trợ lý soạn bản nháp đúng cấu trúc, bạn duyệt từng câu.',
   ]},
   {id: 'export', kind: 'In ấn', title: 'Trộn mã đề, in và chấm', steps: [
-    'Bấm "Chia mã đề" trên thanh menu để tạo các mã đề và bảng đáp án tương ứng.',
+    'Mở mục "Công cụ" → "Chia mã đề" trên thanh menu để tạo các mã đề và bảng đáp án tương ứng.',
     'In ngay: bấm Ctrl+P. Để tải file, mở Tệp → Xuất Word / PDF.',
     'Phiếu tô trắc nghiệm để chấm máy: bấm "Phiếu OMR".',
     'Trước khi in nên bấm "Kiểm phép tính" để rà lỗi.',
@@ -43,7 +43,7 @@ export const HOME_GUIDES = [
   {id: 'tips', kind: 'Mẹo', title: 'Không tìm thấy nút? Mẹo nhanh', steps: [
     'Bấm Ctrl+K rồi gõ tên việc cần làm (ví dụ "trộn đề"), chọn trong danh sách.',
     'Ctrl+Z: hoàn tác. Ctrl+Y: làm lại. Ctrl+H: tìm và thay chữ.',
-    'Về trang chủ bằng logo Cá Voi Xanh, rồi mở mục Hướng dẫn sử dụng.',
+    'Về trang chủ bằng logo ExaMaker ở góc trái, rồi mở mục Hướng dẫn sử dụng.',
   ]},
 ];
 

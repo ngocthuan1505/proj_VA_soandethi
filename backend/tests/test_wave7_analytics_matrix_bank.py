@@ -548,6 +548,30 @@ def test_exam_analytics_audio_and_passage_rich_doc_prevent_missing_premise():
         assert not any(i["code"] == "missing_premise" for i in report["issues"])
 
 
+def test_exam_analytics_catches_short_math_exact_duplicates():
+    report = exam_analytics.analyze_exam(
+        {
+            "questions": [
+                {
+                    "id": "dup1",
+                    "type": "short",
+                    "stem": "$x^2 = 9$?",
+                    "answer": "3",
+                },
+                {
+                    "id": "dup2",
+                    "type": "short",
+                    "stem": "$x^2 = 9$?",
+                    "answer": "3",
+                },
+            ]
+        }
+    )
+    dup_issues = [i for i in report["issues"] if i["code"] == "duplicate_question"]
+    assert len(dup_issues) == 1
+    assert dup_issues[0].get("matchType") == "exact" or "trùng" in dup_issues[0]["message"].lower()
+
+
 # ==================== 2. QUESTION BANK & WORKSPACE BACKUP ====================
 
 

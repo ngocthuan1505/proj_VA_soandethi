@@ -676,3 +676,49 @@ def test_page_geometry_and_paragraph_spacing_exports(rich_exam, renderer):
         assert root.find(".//" + W + "keepLines") is not None
         assert root.find(".//" + W + "pageBreakBefore") is not None
         assert root.find(W + "background").get(W + "color") == "fff9ed"
+
+
+def test_word_export_a5_essay_rubric_fits_content_width(renderer):
+    exam = {
+        "title": "Đề tự luận A5",
+        "layout": {
+            "paperSize": "A5",
+            "orientation": "portrait",
+            "marginLeft": 18,
+            "marginRight": 18,
+        },
+        "questions": [
+            {
+                "id": "e1",
+                "type": "essay",
+                "stem": "Giải phương trình $x^2 - 4 = 0$.",
+                "points": 2.0,
+                "rubric": [
+                    {"step": "Bước 1", "text": "Biến đổi thành $(x-2)(x+2)=0$", "points": 1.0},
+                    {"step": "Bước 2", "text": "Kết luận nghiệm $x=2$ hoặc $x=-2$", "points": 1.0},
+                ],
+            }
+        ],
+    }
+    raw_docx = export_docx(exam, True, None)
+    with zipfile.ZipFile(io.BytesIO(raw_docx)) as archive:
+        root = ET.fromstring(archive.read("word/document.xml"))
+    # A5 portrait = 148mm; margins 18+18 = 36mm -> content width = 112mm (~6350 twips)
+    max_twips = int((112.0 / 25.4) * 1440) + 120
+    rubric_tables = [
+        tbl
+        for tbl in root.findall(".//" + W + "tbl")
+        if "Biến đổi thành" in " ".join(tbl.itertext())
+    ]
+    assert len(rubric_tables) == 1
+    first_row = rubric_tables[0].find(W + "tr")
+    assert first_row is not None
+    col_twips = [
+        int(tc.find(W + "tcPr/" + W + "tcW").get(W + "w"))
+        for tc in first_row.findall(W + "tc")
+        if tc.find(W + "tcPr/" + W + "tcW") is not None
+    ]
+    assert len(col_twips) == 3
+    assert sum(col_twips) <= max_twips, (
+        f"Rubric table {sum(col_twips)} twips vượt khổ A5 ({max_twips})"
+    )

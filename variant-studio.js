@@ -1395,6 +1395,35 @@ function restoreTabsScroll(root, prevTabsScroll, ensureActiveVisible = false) {
   }
 }
 
+function formatHeaderMetaInfo() {
+  if (!st?.result) {
+    return { text: 'Chưa trộn', title: '' };
+  }
+  const mappings = st.result.variants?.[0]?.questionMappings || [];
+  const autoLocked = mappings.filter(
+    m => m?.optionsLockReason && !st.lockedOptionIds?.has?.(String(m.questionId || '')),
+  );
+  const fullSeed = String(st.seed || '').trim();
+  const shortSeed = fullSeed.length > 10 ? fullSeed.slice(0, 8) : fullSeed;
+  const parts = [
+    `${st.result.variants.length} mã`,
+    `Lần trộn #${st.shuffleRound}`,
+    ...(shortSeed ? [`Seed ${shortSeed}`] : []),
+  ];
+  if (autoLocked.length > 0) {
+    parts.push(`Tự khóa ${autoLocked.length} câu đặc biệt`);
+  }
+  const titleParts = [
+    `Thuật toán Fisher-Yates xác định theo Seed ${fullSeed} (cùng seed và cấu hình sẽ cho kết quả trùng khớp 100%)`,
+  ];
+  if (autoLocked.length > 0) {
+    titleParts.push(
+      `Đã tự động giữ nguyên phương án cho ${autoLocked.length} câu chứa phương án phụ thuộc vị trí (VD: "Tất cả đều đúng", "Cả A và B")`,
+    );
+  }
+  return { text: parts.join(' · '), title: titleParts.join('. ') };
+}
+
 function renderStudio({ ensureActiveTabVisible = false } = {}) {
   if (!studioDialog || !st) return;
   const exam = getSourceExam();
@@ -1408,13 +1437,14 @@ function renderStudio({ ensureActiveTabVisible = false } = {}) {
     exam?.subject ? `${exam.subject}${exam?.grade ? ` lớp ${exam.grade}` : ''}` : '',
     composition || `${qCount} câu hỏi`,
   ].filter(Boolean).join(' · ');
+  const headerMeta = formatHeaderMetaInfo();
 
   studioDialog.innerHTML = `
     <header class="vs-header">
       <div class="vs-title-group">
         <div class="vs-title-row">
           <h2 id="vs-dialog-title">Chia mã đề</h2>
-          <span class="vs-meta-tag" id="vs-header-meta">${st.result ? `${st.result.variants.length} mã · Lần trộn #${st.shuffleRound}` : 'Chưa trộn'}</span>
+          <span class="vs-meta-tag" id="vs-header-meta" title="${esc(headerMeta.title)}">${esc(headerMeta.text)}</span>
         </div>
         <p class="vs-subtitle">${esc(subjectLine)}</p>
       </div>
@@ -1475,7 +1505,9 @@ function updateLiveAfterCodeInput() {
     }
     const metaTag = studioDialog.querySelector('#vs-header-meta');
     if (metaTag && st.result) {
-      metaTag.textContent = `${st.result.variants.length} mã · Lần trộn #${st.shuffleRound}`;
+      const headerMeta = formatHeaderMetaInfo();
+      metaTag.textContent = headerMeta.text;
+      metaTag.title = headerMeta.title;
     }
   }
 }

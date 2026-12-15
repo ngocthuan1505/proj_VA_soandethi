@@ -1105,7 +1105,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                 (
                     "Kho riêng theo tài khoản trên máy. "
                     if account_info
-                    else "Bản PoC local một người dùng; chưa đăng nhập nhiều người. "
+                    else "Hỗ trợ dùng thử tại máy và đăng nhập phân quyền RBAC cục bộ. "
                 )
                 + "Nguồn TXT/MD/DOCX/PPTX/PDF có chữ đọc tại máy. "
                 "Có thể giữ PDF scan/ảnh để nhập chữ hoặc cho phép Gemini nhận dạng. "

@@ -412,8 +412,8 @@ export function buildCommandList(ctx = paletteCtx) {
       id: 'nav-home',
       group: 'Không gian làm việc',
       ico: '⌂',
-      title: 'Trang chủ Cá Voi Xanh',
-      desc: 'Command Center Bento 2.0, KPI & chiến dịch',
+      title: 'Trang chủ ExaMaker',
+      desc: 'Tổng quan đề thi, số liệu và việc cần làm',
       badge: 'Không gian',
       keywords: 'trang chu home dashboard bento',
       run: () => ctx?.act?.('design-home'),
@@ -493,13 +493,13 @@ export function buildCommandList(ctx = paletteCtx) {
       id: 'sys-theme',
       group: 'Giao diện & Hệ thống',
       ico: isDark ? '☀' : '☾',
-      title: isDark ? 'Chuyển sang giao diện Sáng' : 'Đổi giao diện Sáng / Tối (Chế độ Tối)',
-      desc: 'Chuyển đổi tức thì Light / Dark Mode đạt chuẩn WCAG AA',
+      title: isDark ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối',
+      desc: 'Chuyển đổi tức thì giữa giao diện Sáng và Tối',
       badge: isDark ? 'Đang: Tối' : 'Đang: Sáng',
       keywords: 'doi giao dien sang toi dark light mode theme',
       run: () => {
         const next = toggleTheme();
-        ctx?.toast?.(next === 'dark' ? 'Đã bật giao diện Tối (Dark Mode).' : 'Đã bật giao diện Sáng (Light Mode).');
+        ctx?.toast?.(next === 'dark' ? 'Đã bật giao diện Tối.' : 'Đã bật giao diện Sáng.');
       },
     },
     {

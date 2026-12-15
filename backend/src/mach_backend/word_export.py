@@ -2743,11 +2743,15 @@ class WordWriter:
                                 ]
                             }
                         )
+                    step_w = max(14.0, round(self.content_width_mm * 0.095, 1))
+                    pts_w = max(20.0, round(self.content_width_mm * 0.15, 1))
+                    content_w = max(40.0, round(self.content_width_mm - step_w - pts_w, 1))
+                    marking_widths = (step_w, content_w, pts_w)
                     marking = self.table(self.doc, rows)
-                    for column, width in zip(marking.columns, (16, 132, 26), strict=True):
+                    for column, width in zip(marking.columns, marking_widths, strict=True):
                         column.width = Mm(width)
                     for row in marking.rows:
-                        for cell, width in zip(row.cells, (16, 132, 26), strict=True):
+                        for cell, width in zip(row.cells, marking_widths, strict=True):
                             cell.width = Mm(width)
                 if not clean_teacher:
                     for evidence in q.get("evidence") or []:
