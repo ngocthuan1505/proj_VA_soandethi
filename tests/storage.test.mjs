@@ -643,7 +643,8 @@ test('sharing.js ẩn đáp án khi sao cộng đồng, bảo toàn render khi H
     if(communityCalls===1)return {page:2,hasMore:false,exams:[{token:'tok1',title:'Đề cộng đồng',subject:'Toán',grade:'6',questions:2,allowCopy:true}]};
     throw Error('Mất kết nối');
    });
-   assert.ok(resultsEl.innerHTML.includes('min-height:40px'));
+   assert.ok(resultsEl.innerHTML.includes('aria-label="Xem đề"'));
+   assert.ok(resultsEl.innerHTML.includes('<svg'));
    assert.ok(resultsEl.innerHTML.includes('Xem đề'));
    assert.ok(resultsEl.innerHTML.includes('Sao về kho của tôi'));
    await nextBtn.onclick();
@@ -1023,7 +1024,7 @@ test('Chia sẻ lên cộng đồng từ Kho đề mở modal tức thì trướ
   const shareForm={
    isConnected:true,
    dataset:{exam:'exam-2',revision:'4'},
-   elements:{community:{checked:true,addEventListener(){}},answers:{disabled:true,checked:false},consentPublic:{checked:true}},
+   elements:{community:{checked:true,addEventListener(){}},answers:{disabled:false,checked:false,addEventListener(){}},consentPublic:{checked:true}},
    querySelector:sel=>sel==='[type=submit]'?submitBtn:null,
    parentElement:{querySelector:sel=>sel==='[data-shared-links]'?slotEl:null},
   };

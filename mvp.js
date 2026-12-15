@@ -13,7 +13,7 @@ import { AI_PROVIDERS, PROVIDER_INFO, aiRequestError } from './ai-providers.js';
 import { managedAiSettings, mountManagedAiSettings, serverAiSummary } from './server-ai.js';
 import { markAiSettingsSaved } from './ai-settings-guard.js';
 import { connectionSettings, connectionFormData, refreshPocConnections, renderProvidersHealthHTML, renderRoleRoutingTableHTML, formatProviderTestResultHTML } from './connections.js';
-import { openPdfSource, pdfSourceUrl, mountSourceCopyControls } from './source-pdf-preview.js';
+import { openPdfSource, pdfSourceUrl } from './source-pdf-preview.js';
 import { textbookCatalogHTML, mountTextbookCatalog, textbookAssetUrl } from './textbook-catalog.js';
 import { redactExamForStudent, auditExportOutputByRole } from './vip-tools.js';
 export { redactExamForStudent, auditExportOutputByRole };
@@ -532,7 +532,7 @@ async function requestCheck() {
 function showFormula(id, formulaId) { const q = c.qget(id || c.getSelected()); if (!q) throw Error('Chọn câu cần chèn công thức.'); const f = q.formulas?.find(f => f.id === formulaId); prepared = { type: 'formula', id: q.id, formulaId }; c.modal(f ? 'Sửa công thức' : 'Chèn công thức', `<form id="formula-form">${field('Công thức LaTeX', `<textarea id="formula-input" rows="3" required>${esc(f?.latex || 'x^2 - 4x + 3 = 0')}</textarea>`)}<div class="formula-presets">${['\\frac{a}{b}', '\\sqrt{x}', 'x^{2}', '\\Delta = b^{2}-4ac'].map(l => btn('formula-preset', esc(l), 'tiny-btn', `type="button" data-latex="${esc(l)}"`)).join('')}</div><label>Xem trước</label><div id="formula-preview" class="formula-preview"></div>${note('Chỉ nhập công thức; không chạy lệnh hoặc tải tài nguyên ngoài. Công thức được lưu cùng câu và đưa vào Word/PDF.')}${foot((f ? btn('formula-delete', 'Xóa công thức', 'danger', 'type="button"') : '') + '<button type="submit" class="primary">Lưu công thức</button>')}</form>`); previewFormula(); }
 function previewFormula() { try { $('#formula-preview').innerHTML = katex.renderToString($('#formula-input').value, { throwOnError: true, trust: false, displayMode: true }); $('#formula-input').setCustomValidity(''); } catch (error) { $('#formula-preview').textContent = 'Công thức chưa hợp lệ: ' + translateKatexError(error.message); $('#formula-input').setCustomValidity('Kiểm tra cú pháp công thức.'); } }
 function showImport() { c.modal('Thêm tài liệu vào đề', `${note(status?.localPoC ? 'Đọc TXT/MD, DOCX, PPTX và PDF có chữ tại máy. PDF scan và ảnh có thể lưu bản gốc để nhập chữ hoặc đọc bằng Gemini khi thầy cô cho phép.' : 'Đọc PDF có chữ, PPTX, DOCX, TXT/MD tại máy. Với trang scan hoặc ảnh, chạy rút trích tiếng Việt/Anh rồi đối chiếu bản gốc.')}<div class="upload-zone"><label for="mvp-file">Chọn hoặc kéo–thả tài liệu</label><input id="mvp-file" type="file" accept=".pdf,.pptx,.docx,.txt,.md,.png,.jpg,.jpeg,.webp"><p class="hint">Tối đa 15 MB · hỗ trợ .docx, .pdf, .pptx, .txt, .md, ảnh. Không tự gửi tài liệu sang AI khi tải tệp.</p></div><div class="toolbar-row" style="margin:10px 0">${btn('open-textbook-catalog', 'Chọn trang từ PDF Sách giáo khoa', '', 'type="button"')}</div><form id="mvp-paste"><h3>Hoặc dán văn bản</h3>${field('Tên tài liệu', '<input name="name" required maxlength="180">')}${field('Nội dung', '<textarea name="text" rows="7" required></textarea>')}${foot('<button type="submit" class="primary">Lưu tài liệu</button>')}</form>`); }
-function showTextbookCatalog() {
+export function showTextbookCatalog() {
   const targetExamId = current().id;
   const bookIcon = '<svg class="textbook-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 4h6c2 0 3 1 3 2 0-1 1-2 3-2h6v15h-6c-2 0-3 1-3 2 0-1-1-2-3-2H3zM12 6v15M6 8h3M15 8h3"/></svg>';
   c.modal(`<button type="button" class="textbook-back" data-textbook-back aria-label="Quay lại thêm nguồn">${menuIcon('arrow')}</button>${bookIcon}<span>Chọn sách giáo khoa</span>`, textbookCatalogHTML());
@@ -540,47 +540,67 @@ function showTextbookCatalog() {
     onBack: showImport,
     onError: error => c.toast?.(error.message),
     onAdd: async books => {
+      const owner=c.getState().exams.find(e=>e.id===targetExamId);
+      if(!owner)throw Error('Đề đã bị xóa. Hãy mở lại đề để chọn sách.');
+      $('#dialog')?.close();
+      if(c.getViewMode?.()!=='workspace')c.setViewMode?.('workspace');
+      c.toast?.('Đang đọc sách đã chọn. Bạn có thể tiếp tục soạn đề.');
+      await new Promise(resolve=>setTimeout(resolve,0));
+      const addBookDoc=async(label,doc)=>{
+        if(!c.getState().exams.includes(owner))return;
+        const apply=e=>{const pending=e.docs.find(d=>d.textbookId===doc.textbookId&&['queued','processing','failed'].includes(d.autoRead?.status));let saved=doc;if(pending){const id=pending.id;Object.assign(pending,doc,{id});saved=pending;paintAutomaticRead(pending);}else e.docs.push(doc);if(saved.text?.trim())e.assistantSources=[...new Set([...(e.assistantSources||[]),saved.id])];};
+        if(current().id===targetExamId)c.change(label,apply);
+        else{apply(owner);owner.updated=Date.now();await c.persist();}
+        if(current().id===targetExamId)mountNotebookPanel(c);
+      };
       for (const book of books) {
-        if (current().id !== targetExamId) throw Error('Đề đang mở đã đổi. Hãy chọn lại sách cho đúng đề.');
+        if (!c.getState().exams.includes(owner)) return;
         const fileUrl = textbookAssetUrl(book.fileUrl);
         if (!fileUrl) throw Error('Đường dẫn sách chưa hợp lệ.');
         if (/\.pdf$/i.test(fileUrl)) {
           const wantFull = Boolean(book.fullBook) || String(book.pages || '').trim().toLowerCase() === 'all';
-          const existing = current().docs.find(item => item.textbookId === book.id && (wantFull ? Boolean(item.fullBookIndexed) : String(item.name || '').endsWith(`· Trang ${book.pages}`)));
+          const existing = owner.docs.find(item => item.textbookId === book.id && (['queued','processing'].includes(item.autoRead?.status) || (wantFull ? Boolean(item.fullBookIndexed) : String(item.name || '').endsWith(`· Trang ${book.pages}`))));
           if (existing) {
-            await showSource(existing.id, pagesOf(existing)[0]?.number || 1);
-            c.toast?.(`Sách "${book.title}" đã có trong nguồn của đề. Đang mở lại.`);
+            if(current().id===targetExamId)mountNotebookPanel(c);
+            c.toast?.(`Sách "${book.title}" đã có trong nguồn của đề. Không cần đọc lại.`);
             continue;
           }
+          const pendingDoc={id:uid(),name:book.title,kind:'pdf',sourceType:'textbook',textbookId:book.id,sourceUrl:fileUrl,contentType:'application/pdf',pages:[],text:'',sample:false,version:1,autoRead:{status:'processing',percentRead:0}};
+          await addBookDoc('Đang đọc sách '+book.title,pendingDoc);
+          try{
           if (wantFull) {
             const response = await fetch('/api/notebook/textbook/index', { method: 'POST', headers: { 'Content-Type': 'application/json', ...db.workspaceHeaders() }, body: JSON.stringify({ bookId: book.id, consent: true }) });
             const payload = await response.json().catch(() => ({}));
             if (!response.ok) throw Error(extractApiErrorMessage(payload, 'Chưa lập chỉ mục được toàn bộ sách giáo khoa.'));
-            if (current().id !== targetExamId) throw Error('Đề đang mở đã đổi. Chưa thêm sách.');
+            if (!c.getState().exams.includes(owner)) return;
             const chunks = Array.isArray(payload.chunks) ? payload.chunks : [];
             const pages = chunks.map(ch => ({ number: ch.page, text: ch.text || '', location: ch.location || `Trang ${ch.page}`, chunkId: ch.chunkId || '', chapter: ch.chapter || '', lesson: ch.lesson || '', formulaCount: Number(ch.formulaCount) || 0 }));
             const doc = { id: uid(), name: `${payload.title} · Toàn bộ (${payload.totalPages} trang)`, kind: 'pdf', sourceType: 'textbook', sharedLibrary: !!payload.sharedLibrary, libraryReady: !!payload.libraryReady, autoRead: {status: payload.libraryReady ? 'done' : 'library-pending',percentRead: payload.libraryReady ? 100 : 0}, textbookId: book.id, fullBookIndexed: true, totalPages: Number(payload.totalPages) || 0, textPages: Number(payload.textPages) || 0, chunkCount: Number(payload.chunkCount) || 0, formulaChunkCount: Number(payload.formulaChunkCount) || 0, chapters: Array.isArray(payload.chapters) ? payload.chapters : [], ocrPageNumbers: Array.isArray(payload.ocrPageNumbers) ? payload.ocrPageNumbers : [], sourceUrl: payload.fileUrl, contentType: 'application/pdf', pages, text: pages.map(p => p.text).filter(Boolean).join('\n\n'), sample: false, version: 1 };
-            c.change('Thêm toàn bộ sách ' + payload.title, e => { e.docs.push(doc); });
-            await showSource(doc.id, pages[0]?.number || 1);
+            await addBookDoc('Thêm toàn bộ sách ' + payload.title,doc);
             continue;
           }
           if (!String(book.pages || '').trim()) throw Error('Nhập khoảng trang muốn lấy (ví dụ: 1-20).');
           const response = await fetch('/api/notebook/textbook', { method: 'POST', headers: { 'Content-Type': 'application/json', ...db.workspaceHeaders() }, body: JSON.stringify({ bookId: book.id, pages: book.pages, consent: true }) });
           const payload = await response.json().catch(() => ({}));
           if (!response.ok) throw Error(extractApiErrorMessage(payload, 'Chưa đọc được các trang sách đã chọn.'));
-          if (current().id !== targetExamId) throw Error('Đề đang mở đã đổi. Chưa thêm sách.');
+          if (!c.getState().exams.includes(owner)) return;
           const pages = Array.isArray(payload.pages) ? payload.pages : [];
           const doc = { id: uid(), name: `${payload.title} · Trang ${book.pages}`, kind: 'pdf', sourceType: 'textbook', textbookId: book.id, sourceUrl: payload.fileUrl, contentType: 'application/pdf', pages, selectedPages: Array.isArray(payload.selectedPages) ? payload.selectedPages : undefined, text: pages.map(page => page.text || '').join('\n\n'), sample: false, version: 1 };
-          c.change('Thêm trang sách ' + payload.title, e => { e.docs.push(doc); });
-          await showSource(doc.id, pages[0]?.number || 1);
+          await addBookDoc('Thêm trang sách ' + payload.title,doc);
           continue;
+          }catch(error){
+            const live=owner.docs.find(d=>d.id===pendingDoc.id);
+            if(live){live.autoRead={status:'failed',error:error.message};paintAutomaticRead(live);await c.persist();}
+            throw error;
+          }
         }
         const response = await fetch(fileUrl);
         if (!response.ok) throw Error(`Chưa tải được sách “${book.title}”. Hãy kiểm tra tệp sách.`);
         const blob = await response.blob();
-        if (current().id !== targetExamId) throw Error('Đề đang mở đã đổi. Chưa thêm sách.');
+        if (!c.getState().exams.includes(owner)) return;
         const name = decodeURIComponent(fileUrl.split('/').pop());
-        await importFile(new File([blob], name, { type: blob.type }));
+        if(current().id!==targetExamId)throw Error('Hãy mở lại đề đã chọn sách để nhập tệp này.');
+        await importFile(new File([blob], name, { type: blob.type }),{background:true});
       }
     },
   });
@@ -704,7 +724,7 @@ async function importFile(file, options = {}) {
     if (result.method === 'original_only') throw Error('Tài liệu chưa có văn bản đọc được. Mở nguồn để đối chiếu bản gốc.');
     applyAutomaticRead(live,{...result,totalPages:result.totalPages || result.pages.length});
     live.autoRead = {status:'done',percentRead:100}; paintAutomaticRead(live); await c.persist();
-    if (current().id === examId) await showSource(live.id,1);
+    if (current().id === examId && !options.background) await showSource(live.id,1);
   } catch(error) {
     const live = getOwner()?.docs.find(d => d.id === doc.id);
     if (live) { live.autoRead={status:'failed',error:error.message}; paintAutomaticRead(live); await c.persist(); }
@@ -900,14 +920,12 @@ function mountSourceReader(doc, page, originalUrl, imageUrl, quote) {
       if (node.matches('.pill,#source-page,[data-action="source"]')) navigation.append(node);
     }
   }
-  const allDocPages = pagesOf(doc);
-  const hasAnyText = allDocPages.some(item => String(item?.text || '').trim());
   const text = String(page.text || '').trim();
   if (originalUrl) {
     const tabUrl = originalUrl.split('#')[0] + '#page=' + (Number(page.number) || 1);
-    navigation.insertAdjacentHTML('beforeend', `<a class="tiny-btn source-reader-open-tab" href="${esc(tabUrl)}" target="_blank" rel="noopener noreferrer">Mở PDF ở tab mới ↗</a>`);
+    dialog.querySelector('.modal-head .source-reader-open-tab')?.remove();
+    dialog.querySelector('.modal-head [data-action="close"]')?.insertAdjacentHTML('beforebegin', `<a class="tiny-btn source-reader-open-tab" href="${esc(tabUrl)}" target="_blank" rel="noopener noreferrer">Mở PDF ở tab mới ↗</a>`);
   }
-  if (allDocPages.length > 1 && hasAnyText) navigation.insertAdjacentHTML('beforeend', btn('parse-old-all', 'Tách câu toàn bộ', 'tiny-btn', `data-doc="${esc(doc.id)}"`));
   const content = document.createElement('section'); content.className = 'source-reader';
   content.setAttribute('aria-label', 'Nội dung tài liệu');
   const pageImages = (Array.isArray(page.images) ? page.images : []).filter(im => /^data:image\/(png|jpeg|webp|gif);base64,/i.test(String(im.data || '')));
@@ -916,13 +934,11 @@ function mountSourceReader(doc, page, originalUrl, imageUrl, quote) {
   if (imageUrl || originalUrl) {
     const frameSrc = originalUrl ? pdfFrameUrlForPage(originalUrl, page.number) : '';
     const frame = imageUrl ? `<img class="source-reader-original" src="${esc(imageUrl)}" alt="Trang gốc ${Number(page.number) || 1}">` : `<iframe class="source-reader-original" title="Tài liệu gốc · Trang ${Number(page.number) || 1}" src="${esc(frameSrc)}"></iframe>`;
-    if (text && unreviewed) {
-      const extracted = document.createElement('details'); extracted.className = 'source-reader-transcript';
-      extracted.open = Boolean(quote);
-      extracted.innerHTML = '<summary>Văn bản OCR · chưa đối chiếu, có thể sai chữ và công thức</summary>';
-      content.querySelectorAll('.source-reader-content,figure').forEach(el=>extracted.append(el));
-      content.insertAdjacentHTML('beforeend',frame); content.append(extracted);
-    } else content.insertAdjacentHTML('beforeend', text ? `<details class="source-reader-original-toggle"><summary>Xem trang gốc có hình ảnh</summary>${frame}</details>` : frame);
+    const extracted=document.createElement('details');extracted.className='source-reader-transcript';extracted.open=true;
+    extracted.innerHTML='<summary>Nội dung OCR / văn bản đọc được · cần đối chiếu bản gốc</summary>';
+    content.querySelectorAll('.source-reader-content,figure').forEach(el=>extracted.append(el));
+    if(!text)extracted.insertAdjacentHTML('beforeend','<article class="source-reader-content"><p class="hint">Trang này chưa có nội dung OCR / văn bản đọc được. Chọn trang khác hoặc đối chiếu và nhập nội dung bên dưới.</p></article>');
+    content.insertAdjacentHTML('beforeend',frame);content.append(extracted);
   } else if (!text) content.insertAdjacentHTML('beforeend','<p class="hint">Chưa có bản gốc hoặc văn bản để hiển thị. Tiến độ đọc tài liệu sẽ được cập nhật tự động.</p>');
   if (!text && !doc.personalLesson) {
     const curExamId = current()?.id || '';
@@ -931,18 +947,10 @@ function mountSourceReader(doc, page, originalUrl, imageUrl, quote) {
   const generateFoot = body.querySelector('.modal-foot:has([data-action="generate-from-source"])');
   body.querySelectorAll('iframe').forEach(frame => { try { frame.src = 'about:blank'; } catch { } frame.remove(); });
   body.replaceChildren();
-  const progress = document.createElement('p'); progress.dataset.readerProgress = doc.id; progress.setAttribute('role','status'); progress.className = 'hint'; progress.textContent = doc.autoRead?.status === 'done' ? 'Đã đọc toàn bộ tài liệu' : doc.autoRead?.error || (doc.autoRead ? 'Đang đọc tài liệu · ' + (doc.autoRead.percentRead || 0) + '%' : '');
+  const progress = document.createElement('p'); progress.dataset.readerProgress = doc.id; progress.setAttribute('role','status'); progress.className = 'hint'; progress.hidden = doc.autoRead?.status === 'done' || Number(doc.autoRead?.percentRead) >= 100; progress.textContent = doc.autoRead?.status === 'done' ? 'Đã đọc toàn bộ tài liệu' : doc.autoRead?.error || (doc.autoRead ? 'Đang đọc tài liệu · ' + (doc.autoRead.percentRead || 0) + '%' : '');
   body.append(navigation, progress, content);
   syncSourcePagination(body, doc.id, page.number);
-  mountSourceCopyControls(content,{
-    url:originalUrl ? originalUrl.split('#')[0] : '',
-    image:imageUrl,
-    page:page.number,
-    notify:c.toast,
-    onPageChange: nextPage => {
-      void showSource(doc.id, nextPage, '', null);
-    }
-  });
+
   if (generateFoot) body.append(generateFoot);
   if (doc.autoRead && ['queued','processing','paused'].includes(doc.autoRead.status)) {
     const update = () => {
@@ -982,9 +990,10 @@ async function showSource(docId, page = 1, qid = null, citationQuote = null) {
       const cached = await api('/api/notebook/textbook/' + encodeURIComponent(d.textbookId) + '/pages/' + activeSourcePage);
       if (openSequence!==sourceOpenSequence || current().id !== ownerId || activeSourceDoc !== d.id || activeSourcePage !== Number(page) || !current().docs.some(doc=>doc.id===d.id)) return;
       const found = cached.pages?.find(item=>item.number===activeSourcePage);
+      const previousPage=d.pages?.find(item=>Number(item.number)===activeSourcePage);
       d.libraryReady = !!cached.libraryReady; d.totalPages = cached.totalPages || d.totalPages;
       d.autoRead = {status: cached.readComplete ? 'done' : 'library-pending',percentRead: d.totalPages ? Math.round(100 * (cached.readPages || 0) / d.totalPages) : 0};
-      if (found) {
+      if (found && (String(found.text||'').trim() || !String(previousPage?.text||'').trim())) {
         const map = new Map((d.pages || []).map(item=>[item.number,item])); map.set(found.number,found);
         d.pages = d.fullBookIndexed ? Array.from({length:d.totalPages},(_,i)=>map.get(i+1)||{number:i+1,text:''}) : [...map.values()].sort((a,b)=>a.number-b.number);
       }
@@ -1045,7 +1054,7 @@ async function showSource(docId, page = 1, qid = null, citationQuote = null) {
     const headerState = existingReader.querySelector(':scope > header > span:last-child');
     if (headerState) headerState.textContent = String(p.text || '').trim() ? 'Văn bản đọc từ nguồn · cần đối chiếu bản gốc' : 'Trang chưa có văn bản OCR';
     syncSourcePagination(existingBody, d.id, p.number, q?.id || '');
-    const link = nav?.querySelector('.source-reader-open-tab');
+    const link = $('#dialog .modal-head .source-reader-open-tab');
     if (link) link.href = link.href.split('#')[0] + '#page=' + p.number;
     article.scrollIntoView({block:'nearest'});
     return;

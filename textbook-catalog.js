@@ -77,7 +77,7 @@ export async function mountTextbookCatalog(dialog, { onBack, onAdd, onError = ()
     if (busy || !selected.size) return;
     setError('');
     const picked = books.filter(book => selected.has(book.id)).map(book => ({ ...book, fullBook: isPdf(book.fileUrl), pages: isPdf(book.fileUrl) ? 'all' : '' }));
-    busy = true; root.setAttribute('aria-busy', 'true'); updateCount(); add.textContent = 'Đang đọc toàn bộ sách…';
+    busy = true; root.setAttribute('aria-busy', 'true'); updateCount(); add.textContent = 'Đang thêm sách…';
     try {
       await onAdd?.(picked);
       selected.clear();

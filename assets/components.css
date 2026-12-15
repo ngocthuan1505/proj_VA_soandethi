@@ -544,9 +544,9 @@ html[data-theme="dark"].ui-sua .workspace .main-footer {background:var(--bg-canv
 /* Trạng thái đọc tài liệu: chuyển động chỉ xuất hiện khi tác vụ còn chạy.
    Tinh chỉnh theo unslop — Damir Sokolovsky (@heydamir), CC BY 4.0. */
 .notebook-source-row.is-reading-source { position: relative; }
-.notebook-source-row.is-reading-source::after { content: ""; position: absolute; inset: 0; border: 2px solid var(--accent); border-radius: inherit; pointer-events: none; animation: source-reading-border 1.8s ease-in-out infinite; }
+.notebook-source-row.is-reading-source::after { content: ""; position: absolute; inset: 0; border: 2px solid var(--accent); border-radius: inherit; pointer-events: none; animation: source-reading-border 2.4s ease-in-out infinite; }
 .notebook-source-read-state { margin: 8px 0 0; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-@keyframes source-reading-border { 0%,100% { opacity: .25; } 50% { opacity: 1; } }
+@keyframes source-reading-border { 0%,100% { opacity: .2; } 50% { opacity: .75; } }
 @media (prefers-reduced-motion: reduce) { .notebook-source-row.is-reading-source::after { animation: none; opacity: 1; } }
 
 /* Phản hồi chọn nguồn: một nhịp ngắn, không dựng lại thẻ hoặc thay kích thước. */
@@ -874,7 +874,7 @@ html body .home-view .home-kpi-sub{font-size:12px;line-height:1.4}
 .library-page-heading h1{font-size:24px;margin:0 0 20px;color:var(--ink)}
 .library-page>.modal-body{padding:0;max-height:none;overflow:visible;width:100%}
 .library-page .wb-library{max-height:none;height:auto;overflow:visible}
-.library-page .community-results{max-height:70vh;overflow:auto}
+.library-page .community-results{max-height:none;overflow:visible}
 .library-page .modal-foot{position:static;margin-top:16px}
 
 /* Bộ điều khiển kho đề gọn, không kéo ô lọc hết chiều ngang. */
@@ -1034,9 +1034,11 @@ html body .home-view .home-tool-card b{font-size:15px;color:var(--ink-strong)}
 html body .home-view .home-tool-card span{font-size:13px;line-height:1.5;color:var(--ink-muted)}
 html body .home-view .home-tool-card em{margin-top:auto;font-style:normal;font-size:13px;font-weight:600;color:var(--brand)}
 html[data-theme="dark"] body .home-view .home-tool-card em{color:var(--ink-strong)}
-/* Hàng trình đơn đồng nhất: mọi mục chỉ có chữ, "Chia mã đề" và "Phân tích" không có biểu tượng hay vạch ngăn riêng. */
+/* Ngăn nhóm thao tác đề, giữ biểu tượng Chia mã đề và Phân tích. */
 html body header.top .header-document-menu>.menu-button>svg{display:none}
-html body header.top .header-document-menu>.document-variant-btn{border-left:0;margin-left:0;padding-left:8px}
+html body header.top .header-document-menu>:is(.document-variant-btn,.document-analytics-btn){display:inline-flex;align-items:center;gap:7px}
+html body header.top .header-document-menu>:is(.document-variant-btn,.document-analytics-btn)>svg{display:block;width:16px;height:16px;flex:none}
+html body header.top .header-document-menu>.document-variant-btn{border-inline-start:1px solid var(--line);border-radius:0;margin-inline-start:8px;padding-inline-start:12px}
 /* Trang chủ: "Việc cần làm" xếp một hàng ngang, cuộn khi nhiều việc; chân trang. */
 html body .home-view .home-proactive-panel{margin:0 0 24px}
 html body .home-view .home-proactive-panel .home-section-head .buttons{display:flex;gap:8px;flex-wrap:wrap}
@@ -1065,7 +1067,7 @@ html body .proactive-card.is-urgent:hover{border-color:var(--danger)}
 html body .proactive-card .pill.is-danger{color:var(--danger);border-color:var(--danger);background:transparent;font-weight:700}
 /* Tài liệu đang đọc: viền nhấp nháy và tia sáng chạy quanh khung. */
 @property --source-reading-angle{syntax:"<angle>";initial-value:0deg;inherits:false}
-.notebook-source-row.is-reading-source::before{content:"";position:absolute;inset:0;box-sizing:border-box;padding:2px;border-radius:inherit;pointer-events:none;background:conic-gradient(from var(--source-reading-angle),transparent 0deg 270deg,#60a5fa 320deg,#e0f2fe 350deg,transparent 360deg);-webkit-mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);-webkit-mask-composite:xor;mask-composite:exclude;animation:source-reading-ray 2.4s linear infinite}
+.notebook-source-row.is-reading-source::before{content:"";position:absolute;inset:0;box-sizing:border-box;padding:3px;border-radius:inherit;pointer-events:none;background:conic-gradient(from var(--source-reading-angle),transparent 0deg 235deg,var(--accent,#60a5fa) 290deg,#f0f9ff 338deg,#fff 350deg,transparent 360deg);-webkit-mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);-webkit-mask-composite:xor;mask-composite:exclude;animation:source-reading-ray 2s linear infinite}
 @keyframes source-reading-ray{to{--source-reading-angle:360deg}}
 @media(prefers-reduced-motion:reduce){.notebook-source-row.is-reading-source::before{animation:none;--source-reading-angle:45deg}.notebook-source-row.is-reading-source::after{animation:none;opacity:.7}}
 
@@ -1078,7 +1080,6 @@ html body .solution-short-view .katex-display{margin:0;text-align:left}
 .source-reader>.source-copy{padding:12px 20px;border-bottom:1px solid var(--line);box-sizing:border-box}
 .source-reader>.source-copy>[data-region]{display:inline-flex;align-items:center;justify-content:center;min-height:34px;margin:0;padding:6px 12px;font-size:14px;line-height:20px;border-radius:8px}
 .source-copy-tools{align-items:center;flex-wrap:wrap;gap:8px}
-<<<<<<< HEAD
 
 /* Điều hướng đặt dưới OCR: trang trước — số trang — trang sau. */
 .source-reader-pagination{display:grid;grid-template-columns:minmax(0,1fr) minmax(120px,180px) minmax(0,1fr);align-items:center;gap:12px;margin-top:16px;padding:12px 0}
@@ -1113,9 +1114,7 @@ html body .paper .geometry-figure.is-selected-figure figcaption>[data-action="ed
 .paper .geometry-figure:focus-visible{outline:2px solid var(--brand);outline-offset:4px}
 @media print{html body .geometry-figure [data-action="edit-figure"],html body .geometry-figure [data-action="delete-figure"]{display:none!important}html body .geometry-figure{outline:none!important}}
 
-||||||| ac909ee
 
-=======
 
 /* Nút Đề/Đáp án ở thanh chân, nằm sát cụm số trang. */
 html .workspace .main-footer > .ux-view-tabs { flex: none; margin-inline-start: auto; }
@@ -1135,4 +1134,119 @@ html body .app-select-menu[aria-label="Kiểu văn bản"] button[data-value="h4
 html body .app-select-menu[aria-label="Kiểu văn bản"] button[data-value="h5"] { font-size: 14px; font-weight: 600; line-height: 1.3; }
 html body .app-select-menu[aria-label="Kiểu văn bản"] button[data-value="h6"] { font-size: 13px; font-weight: 600; line-height: 1.3; }
 
->>>>>>> a7f55f163f5e750206ebc35e91b03be513ed0d9c
+#community-filter.community-library-form .community-filter-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.community-filter-bar .community-view-controls{margin-left:auto!important;align-self:center!important}
+.community-filter-bar .community-library-filters{flex:0 1 780px;min-width:0}
+#community-filter [data-community-status][hidden]{display:none}
+@media(max-width:700px){.community-filter-bar .community-library-filters{flex:1 1 100%}}
+
+html body .library-page .community-library-form .community-results{max-height:none;height:auto;overflow:visible;align-items:start}
+html body .community-results .community-card .wb-library-info{flex:none;padding:10px 14px}
+html body .community-results .community-card h3{font-size:16px;line-height:22px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:4px 0}
+html body .community-results .community-card .wb-library-info p{font-size:13px;line-height:18px;margin:4px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html body .community-results .community-card .community-card-meta{font-size:12px;line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html body .community-results .community-card>.buttons{gap:6px!important;padding:0 14px 10px}
+html body .community-results .community-card>.buttons>:is(button,a){display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;min-height:30px;min-width:30px;padding:6px;box-sizing:border-box;border:1px solid var(--line);border-radius:7px;background:var(--bg-soft)}
+.community-card>.buttons svg{width:16px;height:16px;flex:none}
+html body .community-results[data-view=list] .wb-exam-preview{display:none}
+
+@media(pointer:coarse){html body .community-results .community-card>.buttons>:is(button,a){width:40px;height:40px;min-height:40px;min-width:40px}}
+
+dialog:has(.community-detail){width:min(1180px,96vw);max-width:96vw}
+dialog:has(.community-detail)>.modal-body{overflow:hidden;padding-top:0}
+.community-detail{display:flex;flex-direction:column;gap:16px;min-height:0}
+.community-detail-toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.community-detail-author{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--ink-muted)}
+.community-detail-author small{display:block;margin-top:4px}
+.community-author-avatar{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:50%;background:var(--brand);color:white;font-size:20px}
+.community-detail-tools{display:flex;gap:8px;align-items:center}
+dialog:has(.community-detail)>.modal-head{border-bottom:0}
+.community-detail-tools button{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;padding:9px}
+.community-detail-tools svg{width:20px;height:20px;flex:none}
+.community-detail-frame{width:100%;height:60dvh;min-height:220px;border:1px solid var(--line);border-radius:8px;background:white}
+.community-detail .modal-foot{margin:0;padding-top:12px;border-top:1px solid var(--line)}
+.community-card{cursor:pointer}
+.community-card:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+
+.community-detail-footer{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 16px;border:0;padding-top:0}
+.community-detail-stats{display:flex;align-items:center;flex-wrap:wrap;gap:16px;font-size:13px;color:var(--ink-muted)}
+.community-detail-stats>span{display:inline-flex;align-items:center;gap:6px}
+.community-detail-stats svg{width:17px;height:17px;flex:none}
+.community-detail-actions{display:flex;justify-content:flex-end;gap:8px}
+.community-detail-notice{grid-column:1/-1;text-align:right;margin:0;font-size:12px}
+@media(max-width:600px){.community-detail-footer{grid-template-columns:1fr}.community-detail-actions{justify-self:end}}
+
+html body dialog#dialog:has(.community-detail){display:flex;flex-direction:column;max-height:94dvh;overflow:hidden}
+html body dialog#dialog:has(.community-detail):not([open]){display:none}
+html body dialog#dialog:has(.community-detail)>.modal-head{flex:none}
+html body dialog#dialog:has(.community-detail)>.modal-body{flex:1;min-height:0;display:flex;overflow:hidden;max-height:none;padding-bottom:10px}
+.community-detail{width:100%;flex:1;min-height:0;gap:12px}
+.community-detail-toolbar,.community-detail-footer{flex:none}
+.community-detail-frame{flex:1 1 auto;min-height:100px;height:calc(60dvh + 24px)}
+.community-share-feedback{grid-column:1/-1;min-height:20px;display:flex;align-items:center;justify-content:flex-end;gap:8px;font-size:13px;color:var(--ink-muted)}
+.community-share-feedback input{width:min(400px,55vw);min-height:28px;height:28px;margin:0;font-size:12px}
+.community-share-feedback [hidden]{display:none}
+
+html body dialog:has(#share-form)>.modal-body{padding-top:10px}
+dialog:has(#share-form)>.modal-body>p:first-child{margin-top:0}
+
+html body .library-page .wb-library-tabs>.wb-library-batch{margin:0 0 0 auto;padding:0;border:0;background:transparent}
+html body .library-page .library-filter-row>.library-inline-view{margin-left:auto;flex:none}
+
+.community-mode-tabs{display:inline-flex;gap:2px;padding:3px;border:1px solid var(--line);border-radius:9px;background:var(--bg-soft)}
+.community-detail-tools .community-mode-tabs button{width:auto;height:32px;min-height:32px;padding:4px 10px;border:0;background:transparent;font-size:13px}
+.community-detail-tools .community-mode-tabs button[aria-pressed=true]{background:var(--brand-soft);color:var(--brand)}
+.community-detail-tools{flex-wrap:wrap}
+
+/* Unslop polish — Damir Sokolovsky (@heydamir), CC BY 4.0. */
+html body dialog#dialog:has(.share-result){width:min(640px,calc(100vw - 32px));height:fit-content;min-height:0;max-height:calc(100dvh - 32px);inset:0;margin:auto}
+html body dialog#dialog:has(.share-result)>.modal-head{padding:20px 24px;border-bottom:0}
+html body dialog#dialog:has(.share-result)>.modal-head h2{font-size:20px;font-weight:600;line-height:28px}
+html body dialog#dialog:has(.share-result)>.modal-body{padding:0 24px 24px}
+.share-result{display:flex;flex-direction:column;gap:20px}
+.share-result-description{margin:0;font-size:14px;line-height:22px;color:var(--ink-muted)}
+.share-result-link>label{display:block;margin:0 0 8px;font-size:13px;font-weight:500}
+.share-result-copy-row{display:flex;align-items:stretch;gap:8px}
+html body .share-result-copy-row input{flex:1;min-width:0;width:100%;height:40px;margin:0;padding:8px 12px;font-size:14px;border-radius:8px}
+.share-result-copy-row button{display:inline-flex;align-items:center;justify-content:center;gap:8px;flex:none;height:40px;min-height:40px;padding:8px 12px;border-radius:8px;font-size:14px;font-weight:500}
+.share-result-copy-row svg{width:16px;height:16px;flex:none}
+.share-result-feedback{min-height:20px;font-size:13px;line-height:20px;color:var(--ink-muted);margin:4px 0 -8px}
+.share-result-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+html body .share-result-actions>:is(a,button){display:inline-flex;align-items:center;justify-content:center;min-height:36px;min-width:0;padding:6px 12px;border:1px solid var(--line);border-radius:8px;font-size:13px;font-weight:400;line-height:22px;color:var(--ink);background:transparent;text-decoration:none}
+.share-result-actions>:is(a,button):hover{background:var(--bg-hover)}
+.share-result-note{margin:-8px 0 0;font-size:12px;line-height:20px;color:var(--ink-muted)}
+@media(max-width:480px){html body dialog#dialog:has(.share-result)>.modal-head{padding:16px}html body dialog#dialog:has(.share-result)>.modal-body{padding:0 16px 16px}.share-result-copy-row button{padding:8px}.share-result-actions{align-items:stretch;flex-direction:column}.share-result-actions>:is(a,button){justify-content:flex-start}}
+
+html body dialog#dialog:has(.source-reader){width:min(1440px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:96dvh}
+html body dialog#dialog:has(.source-reader)>.modal-body{padding:12px 16px 16px}
+.source-reader>header{display:none}
+.source-reader-navigation{margin-bottom:8px}
+iframe.source-reader-original{height:72dvh;min-height:360px}
+@media(max-height:650px){iframe.source-reader-original{height:70dvh;min-height:240px}}
+
+html body dialog#dialog:has(.source-reader){width:min(1600px,calc(100vw - 16px));max-width:calc(100vw - 16px);max-height:98dvh}
+html body dialog#dialog:has(.source-reader)>.modal-head{padding:12px 16px;gap:12px;min-height:48px;box-sizing:border-box}
+dialog:has(.source-reader)>.modal-head>div{flex:1;min-width:0}
+dialog:has(.source-reader)>.modal-head h2{font-size:18px;line-height:24px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html body dialog#dialog:has(.source-reader)>.modal-body{padding:4px 8px 8px}
+dialog:has(.source-reader) .modal-head .source-reader-open-tab{flex:none;font-size:13px;line-height:20px;min-height:32px;padding:4px 8px;color:var(--ink-muted);white-space:nowrap;text-decoration:none}
+dialog:has(.source-reader) .source-reader-navigation>.pill{display:none}
+dialog:has(.source-reader) .source-reader-navigation:not(:has(button,a,select)){display:none}
+dialog:has(.source-reader) [data-reader-progress]{font-size:12px;line-height:16px;margin:0 0 4px}
+dialog:has(.source-reader) [data-reader-progress][hidden]{display:none}
+iframe.source-reader-original{height:calc(100dvh - 120px);min-height:240px}
+dialog:has(.source-reader) .source-reader-manual-edit>summary{padding:8px 12px;font-size:12px}
+dialog:has(.source-reader) .source-reader-pagination{padding:4px 0;margin-top:8px;gap:8px}
+@media(max-width:600px){dialog:has(.source-reader) .modal-head .source-reader-open-tab{max-width:120px;white-space:normal;font-size:12px}dialog:has(.source-reader)>.modal-head h2{font-size:16px}}
+
+/* Unslop trạng thái nguồn — Damir Sokolovsky (@heydamir), CC BY 4.0.
+   Chuyển động chỉ dành cho tác vụ đọc thật; trạng thái vẫn có qua tooltip và trình đọc màn hình. */
+html body .notebook-source-row .notebook-source-read-state{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+html body .notebook-source-row.is-reading-source{border-color:var(--accent);isolation:isolate}
+html body .notebook-source-row.is-reading-source::before{z-index:2}
+html body .notebook-source-row.is-reading-source::after{z-index:1;border-width:1px}
+
+.library-page>.matrix-return-bar{gap:12px;margin-bottom:20px}
+.library-page>.matrix-return-bar>.library-page-heading{min-width:0}
+.library-page>.matrix-return-bar h1{margin:0;line-height:32px}
+.library-page>.matrix-return-bar>button{flex:none}

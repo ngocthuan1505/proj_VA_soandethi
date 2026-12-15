@@ -66,6 +66,7 @@ export function paintAutomaticRead(doc) {
     const reading = ['queued','processing','paused'].includes(doc.autoRead?.status);
     row.classList.toggle('is-reading-source', reading);
     row.setAttribute('aria-busy', String(reading));
+    row.title=automaticReadLabel(doc.autoRead);
     const checkbox = row.querySelector('[data-note-source]');
     if (checkbox) { checkbox.disabled = !(doc.pages || []).some(p => String(p.text || '').trim()); checkbox.setAttribute('aria-label','Dùng làm nguồn cho trợ lý: '+doc.name); }
     let label = row.querySelector('[data-source-read-state]');
