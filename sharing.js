@@ -194,55 +194,95 @@ function classroomShareHref(url,title='Đề kiểm tra'){
  return 'https://classroom.google.com/share?'+params.toString();
 }
 
-function linkRow(item){
+function linkRow(item,examId=''){
  return '<article class="shared-link-row"><div><b>Bản '+item.revision+' · '+(item.answers?'Có đáp án':'Bản học sinh')+(item.community?' · Kho cộng đồng':'')+'</b><small>'+esc(new Date(item.created).toLocaleString('vi-VN'))+'</small></div>'+
  '<input readonly aria-label="Liên kết bản '+item.revision+'" value="'+esc(item.url)+'"><div class="row" style="flex-wrap:wrap;gap:8px">'+
  '<button type="button" data-action="copy-share" data-url="'+esc(item.url)+'">Sao chép</button>'+
  linkButton(item.url,'Mở bản chỉ xem')+
  linkButton(classroomShareHref(item.url,item.title||'Đề thi'),'Giao lên Google Classroom')+
- '<button type="button" class="danger" data-action="revoke-share" data-token="'+esc(item.token)+'">Thu hồi</button></div></article>';
+ '<button type="button" class="danger" data-action="revoke-share" data-token="'+esc(item.token)+'"'+(examId?' data-exam-id="'+esc(examId)+'"':'')+'>Thu hồi</button></div></article>';
 }
 
-export async function openSharing(c,api,{localPoC=false,sharedSnapshots=false}={}){
+function renderSharedLinksHTML(shares,examId='',loading=false){
+ if(loading)return '<section class="shared-links" data-shared-links><p class="hint" role="status">Đang tải liên kết đang mở…</p></section>';
+ if(!Array.isArray(shares)||!shares.length)return '<section class="shared-links" data-shared-links hidden></section>';
+ return '<section class="shared-links" data-shared-links><h3>Liên kết đang mở</h3><p class="hint">Thu hồi ngăn truy cập tiếp; không xóa nội dung người khác đã xem hoặc tải.</p>'+shares.map(item=>linkRow(item,examId)).join('')+'</section>';
+}
+
+export async function openSharing(c,api,{localPoC=false,sharedSnapshots=false,teamMode:knownTeamMode,examId,presetCommunity=false}={}){
  if(localPoC&&!sharedSnapshots){
   c.modal('Chia sẻ đề','<p>Bản đang chạy chưa có chia sẻ bản chụp đề. Dùng Xuất đề để gửi Word/PDF, hoặc cập nhật phiên bản ứng dụng mới.</p>');return;
  }
- const initialExam=c.exam();
- const [account,result]=await Promise.all([api('/api/account'),sharedSnapshots?api('/api/share?examId='+encodeURIComponent(initialExam.id)):Promise.resolve({shares:[]})]);
- const teamMode=account?.teamMode===true;
+ const resolveTargetExam=()=>examId
+  ?(c.getState?.()?.exams?.find(e=>e?.id===examId)||(c.exam?.()?.id===examId?c.exam():null))
+  :c.exam?.();
+ const initialExam=resolveTargetExam();
  if(!initialExam?.id)throw Error('Chưa có đề đang mở để chia sẻ.');
 
- const latestExam=c.exam();
- if(latestExam&&latestExam.id!==initialExam.id)return;
+ const bindShareForm=()=>{
+  const form=document.querySelector('#share-form');
+  if(!form)return;
+  const communityFields=form.querySelector('[data-community-fields]');
+  form.elements.team?.addEventListener('change',()=>{
+   if(form.elements.team.checked&&form.elements.community){form.elements.community.checked=false;form.elements.community.dispatchEvent(new Event('change'));}
+  });
+  form.elements.community?.addEventListener('change',()=>{
+   const publish=form.elements.community.checked;
+   if(publish&&form.elements.team)form.elements.team.checked=false;
+   if(form.elements.answers){
+    form.elements.answers.disabled=publish;
+    if(publish)form.elements.answers.checked=false;
+   }
+   if(communityFields)communityFields.hidden=!publish;
+   if(form.elements.consentPublic)form.elements.consentPublic.checked=false;
+   const submitBtn=form.querySelector('[type=submit]');
+   if(submitBtn)submitBtn.textContent=publish?'Công bố bản học sinh':'Tạo liên kết chỉ xem';
+  });
+ };
+
+ const buildModalBody=(exam,teamMode,shares,loadingShares=false)=>{
+  const rev=exam.revision??0;
+  const qCount=Array.isArray(exam.questions)?exam.questions.length:0;
+  const publish=Boolean(presetCommunity&&sharedSnapshots);
+  return '<p>Kho chung chỉ cho thành viên đã đăng nhập xem. Liên kết chia sẻ thông thường cho phép ai có liên kết xem. Bản chia sẻ cố định; sửa đề gốc không đổi bản đã chia sẻ.</p>'+
+   '<form id="share-form" data-exam="'+esc(exam.id)+'" data-revision="'+rev+'">'+
+   '<p><b>'+esc(exam.title)+'</b> · Bản '+rev+' · '+qCount+' câu</p>'+
+   '<label class="source-choice"><input name="answers" type="checkbox"'+(publish?' disabled':'')+'> Kèm đáp án, lời giải và barem</label>'+
+   '<label class="source-choice"><input name="allowCopy" type="checkbox" checked> Cho phép tạo bản sao để chỉnh sửa</label>'+
+   (teamMode?'<label class="source-choice"><input name="team" type="checkbox"> Chia sẻ vào kho đề chung của nhóm (cần đăng nhập)</label>':'')+
+   (sharedSnapshots?'<label class="source-choice"><input name="community" type="checkbox"'+(publish?' checked':'')+'> Công bố bản học sinh trong kho cộng đồng</label><p class="hint">Người dùng cùng phiên bản ứng dụng có thể tìm và mở đề công bố. Chỉ công bố tài liệu được phép chia sẻ.</p><div data-community-fields'+(publish?'':' hidden')+'><label class="source-choice"><input name="consentPublic" type="checkbox"> Đồng ý công bố công khai trên kho cộng đồng (chỉ bản học sinh)</label><div class="grid2"><label>Bộ sách (tùy chọn)<input name="series" maxlength="150" value="'+esc(exam.series||'')+'"></label><label>Chương (tùy chọn)<input name="chapter" maxlength="200" value="'+esc(exam.chapter||'')+'"></label></div></div>':'')+
+   '<div class="modal-foot" style="flex-wrap:wrap;gap:8px"><button class="primary" type="submit">'+(publish?'Công bố bản học sinh':'Tạo liên kết chỉ xem')+'</button></div></form>'+
+   (sharedSnapshots?'<button type="button" data-action="community-exams">'+(teamMode?'Mở kho đề chung và cộng đồng':'Mở kho đề cộng đồng')+'</button>':'')+
+   renderSharedLinksHTML(shares,exam.id,loadingShares);
+ };
+
+ if(typeof knownTeamMode==='boolean'){
+  c.modal('Chia sẻ bản đề đã lưu',buildModalBody(initialExam,knownTeamMode,[],Boolean(sharedSnapshots)));
+  bindShareForm();
+  if(!sharedSnapshots)return;
+  try{
+   const result=await api('/api/share?examId='+encodeURIComponent(initialExam.id));
+   const activeForm=document.querySelector('#share-form');
+   if(!activeForm||activeForm.dataset.exam!==String(initialExam.id))return;
+   const shares=Array.isArray(result?.shares)?result.shares:[];
+   const slot=activeForm.parentElement?.querySelector?.('[data-shared-links]')||document.querySelector('#dialog [data-shared-links]');
+   if(slot)slot.outerHTML=renderSharedLinksHTML(shares,initialExam.id,false);
+  }catch(err){
+   const slot=document.querySelector('#dialog [data-shared-links]');
+   if(slot)slot.outerHTML='<section class="shared-links" data-shared-links><p class="hint">Chưa tải được danh sách liên kết đang mở.</p></section>';
+   throw err;
+  }
+  return;
+ }
+
+ const [account,result]=await Promise.all([api('/api/account'),sharedSnapshots?api('/api/share?examId='+encodeURIComponent(initialExam.id)):Promise.resolve({shares:[]})]);
+ const teamMode=account?.teamMode===true;
+ const latestExam=resolveTargetExam();
+ if(!examId&&latestExam&&latestExam.id!==initialExam.id)return;
  const exam=latestExam?.id===initialExam.id?latestExam:initialExam;
- const rev=exam.revision??0;
- const qCount=Array.isArray(exam.questions)?exam.questions.length:0;
  const shares=Array.isArray(result?.shares)?result.shares:[];
- c.modal('Chia sẻ bản đề đã lưu',
-  '<p>Kho chung chỉ cho thành viên đã đăng nhập xem. Liên kết chia sẻ thông thường cho phép ai có liên kết xem. Bản chia sẻ cố định; sửa đề gốc không đổi bản đã chia sẻ.</p>'+
-  '<form id="share-form" data-exam="'+esc(exam.id)+'" data-revision="'+rev+'">'+
-  '<p><b>'+esc(exam.title)+'</b> · Bản '+rev+' · '+qCount+' câu</p>'+
-  '<label class="source-choice"><input name="answers" type="checkbox"> Kèm đáp án, lời giải và barem</label>'+
-  '<label class="source-choice"><input name="allowCopy" type="checkbox" checked> Cho phép tạo bản sao để chỉnh sửa</label>'+
-  (teamMode?'<label class="source-choice"><input name="team" type="checkbox"> Chia sẻ vào kho đề chung của nhóm (cần đăng nhập)</label>':'')+
-  (sharedSnapshots?'<label class="source-choice"><input name="community" type="checkbox"> Công bố bản học sinh trong kho cộng đồng</label><p class="hint">Người dùng cùng phiên bản ứng dụng có thể tìm và mở đề công bố. Chỉ công bố tài liệu được phép chia sẻ.</p><div data-community-fields hidden><label class="source-choice"><input name="consentPublic" type="checkbox"> Đồng ý công bố công khai trên kho cộng đồng (chỉ bản học sinh)</label><div class="grid2"><label>Bộ sách (tùy chọn)<input name="series" maxlength="150" value="'+esc(exam.series||'')+'"></label><label>Chương (tùy chọn)<input name="chapter" maxlength="200" value="'+esc(exam.chapter||'')+'"></label></div></div>':'')+
-  '<div class="modal-foot" style="flex-wrap:wrap;gap:8px"><button class="primary" type="submit">Tạo liên kết chỉ xem</button></div></form>'+
-  (sharedSnapshots?'<button type="button" data-action="community-exams">'+(teamMode?'Mở kho đề chung và cộng đồng':'Mở kho đề cộng đồng')+'</button>':'')+
-  (shares.length?'<section class="shared-links"><h3>Liên kết đang mở</h3><p class="hint">Thu hồi ngăn truy cập tiếp; không xóa nội dung người khác đã xem hoặc tải.</p>'+shares.map(linkRow).join('')+'</section>':''));
- const form=document.querySelector('#share-form');
- const communityFields=form.querySelector('[data-community-fields]');
- form.elements.team?.addEventListener('change',()=>{
-  if(form.elements.team.checked&&form.elements.community){form.elements.community.checked=false;form.elements.community.dispatchEvent(new Event('change'));}
- });
- form.elements.community?.addEventListener('change',()=>{
-  const publish=form.elements.community.checked;
-  if(publish&&form.elements.team)form.elements.team.checked=false;
-  form.elements.answers.disabled=publish;
-  if(publish)form.elements.answers.checked=false;
-  if(communityFields)communityFields.hidden=!publish;
-  if(form.elements.consentPublic)form.elements.consentPublic.checked=false;
-  form.querySelector('[type=submit]').textContent=publish?'Công bố bản học sinh':'Tạo liên kết chỉ xem';
- });
+ c.modal('Chia sẻ bản đề đã lưu',buildModalBody(exam,teamMode,shares,false));
+ bindShareForm();
 }
 
 export async function createSharing(c,api,form){
@@ -251,10 +291,12 @@ export async function createSharing(c,api,form){
  form.dataset.creating='true';
  const submit=form.querySelector('[type=submit]');submit.disabled=true;submit.textContent='Đang tạo bản chia sẻ…';
  try{
-  await c.persist();
+  if(c.exam?.()?.id===form.dataset.exam&&c.flushEditor&&!c.flushEditor())return;
+  if(typeof c.ensureSaved==='function')await c.ensureSaved();
+  else await c.persist();
   if(!form.isConnected||!document.querySelector('#dialog').open)return;
-  const latestExam=c.exam?.();
-  const baseRevision=latestExam?.id===form.dataset.exam&&latestExam.revision!=null?Number(latestExam.revision):Number(form.dataset.revision);
+  const targetExam=c.getState?.()?.exams?.find(e=>e?.id===form.dataset.exam)||(c.exam?.()?.id===form.dataset.exam?c.exam():null);
+  const baseRevision=targetExam&&targetExam.revision!=null?Number(targetExam.revision):Number(form.dataset.revision);
   const community=data.has('community');
   const series=String(data.get('series')||'').trim();
   const chapter=String(data.get('chapter')||'').trim();
@@ -267,8 +309,8 @@ export async function createSharing(c,api,form){
    '<label>Liên kết chỉ xem<input id="share-url" value="'+esc(result.url)+'" readonly></label>'+
    '<div class="modal-foot" style="flex-wrap:wrap;gap:8px"><button type="button" data-action="copy-share" class="primary">Sao chép liên kết</button>'+
    linkButton(result.url,'Mở bản chỉ xem')+
-   linkButton(classroomShareHref(result.url,latestExam?.title||'Đề thi'),'Giao lên Google Classroom')+
-   '<button type="button" data-action="share">Quản lý liên kết</button></div>');
+   linkButton(classroomShareHref(result.url,targetExam?.title||'Đề thi'),'Giao lên Google Classroom')+
+   '<button type="button" data-action="share" data-exam-id="'+esc(form.dataset.exam)+'">Quản lý liên kết</button></div>');
  }finally{
   form.dataset.creating='';submit.disabled=false;submit.textContent=form.elements.community?.checked?'Công bố bản học sinh':'Tạo liên kết chỉ xem';
  }

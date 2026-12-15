@@ -3881,7 +3881,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             app,
             store.connect,
             lambda _request: owner_id,
-            lambda _request, exam_id: store.exam(exam_id),
+            lambda _request, exam_id: (None, store.read_single_exam(exam_id)),
             read_file=lambda _request, fid: (
                 store.get("file:" + str(fid or "").strip())["value"]
                 if re.fullmatch(r"[\w-]+", str(fid or "").strip())
@@ -3892,7 +3892,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             app,
             store.connect,
             lambda _request: owner_id,
-            lambda _request, exam_id: store.exam(exam_id),
+            lambda _request, exam_id: (None, store.read_single_exam(exam_id)),
             read_file_bytes=lambda fid: (
                 store.get("file:" + str(fid or "").strip())["value"]
                 if re.fullmatch(r"[\w-]+", str(fid or "").strip())

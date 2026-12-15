@@ -289,6 +289,11 @@ function flushPersistWrites() {
   saveChain.catch(() => { });
   return saveChain;
 }
+function ensureSaved() {
+  if (persistDebounceTimer || db.hasPendingWrites() || !db.hasRemoteState()) return persist();
+  if (persistRunning) return saveChain;
+  return Promise.resolve();
+}
 
 let warnedApprovedRevision = null;
 function change(label, fn, { renderPage = true, coalesceKey = null, coalesceHistoryState = false, sourceSelectionOnly = false } = {}) {
@@ -563,6 +568,7 @@ const mvpContext = { reloadWorkspaceState,
   getExportVariant: () => getSelectedExportVariant(exam()),
   change,
   persist,
+  ensureSaved,
   whenWorkspaceSaved: () => saveChain,
   getSaveEpoch: () => saveRequested,
   render,
@@ -1922,7 +1928,7 @@ async function handleAction(a, n) {
   }
   if (a === 'menu') { if (n.dataset.menu === 'insert') await handleStudioAction(a, n); else await handleMVPAction(a, n); return; }
   if (await handleHomeAction(a, n, mvpContext)) return;
-  const stayHome = new Set(['close', 'close-top-modal', 'open-proactive-center', 'open-new-campaign', 'open-new-reminder', 'design-teaching-tools', 'open-gdpt-presets', 'teaching-matrix-new', 'teaching-matrix-open', 'library', 'library-tab', 'library-select-all', 'library-batch-duplicate', 'library-batch-export', 'library-batch-delete', 'library-batch-restore', 'library-batch-purge', 'delete-exam', 'confirm-delete-exam', 'restore-trashed-exam', 'purge-trashed-exam', 'duplicate-exam', 'clone-exam-target', 'question-bank', 'save-to-bank', 'save-all-to-bank', 'delete-bank-item', 'load-more-bank', 'reset-bank-filters', 'exam-analytics', 'design-command', 'design-execute', 'new', 'backup', 'backup-local', 'import-backup', 'confirm-backup', 'community-exams', 'community-clone', 'community-source', 'share', 'copy-share', 'revoke-share', 'connections', 'refresh-providers-health', 'test-single-provider', 'pick-ollama-model', 'print', 'print-exam', 'export', 'export-file', 'export-extended', 'export-tnmaker', 'export-pack', 'preview-variant', 'export-omr-student', 'export-omr-teacher', 'export-omr-pdf']);
+  const stayHome = new Set(['close', 'close-top-modal', 'open-proactive-center', 'open-new-campaign', 'open-new-reminder', 'design-teaching-tools', 'open-gdpt-presets', 'teaching-matrix-new', 'teaching-matrix-open', 'library', 'library-tab', 'library-share', 'library-rename', 'library-select-all', 'library-batch-duplicate', 'library-batch-export', 'library-batch-delete', 'library-batch-restore', 'library-batch-purge', 'delete-exam', 'confirm-delete-exam', 'restore-trashed-exam', 'purge-trashed-exam', 'duplicate-exam', 'clone-exam-target', 'question-bank', 'save-to-bank', 'save-all-to-bank', 'delete-bank-item', 'load-more-bank', 'reset-bank-filters', 'exam-analytics', 'design-command', 'design-execute', 'new', 'backup', 'backup-local', 'import-backup', 'confirm-backup', 'community-exams', 'community-clone', 'community-source', 'share', 'copy-share', 'revoke-share', 'connections', 'refresh-providers-health', 'test-single-provider', 'pick-ollama-model', 'print', 'print-exam', 'export', 'export-file', 'export-extended', 'export-tnmaker', 'export-pack', 'preview-variant', 'export-omr-student', 'export-omr-teacher', 'export-omr-pdf']);
   if (viewMode === 'home' && !stayHome.has(a) && !a.startsWith('home-') && !a.startsWith('proactive-') && !a.startsWith('er-')) {
     viewMode = 'workspace';
     syncHomeUrl('workspace');

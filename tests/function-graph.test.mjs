@@ -156,6 +156,7 @@ test('E2E Browser: kiểm đủ luồng & mọi nút (Biểu đồ Địa lí, �
     assert.equal(await page.locator('.question').first().locator('[data-action="delete-figure"]').count(), 1);
 
     // 2. Bấm Xóa trên tờ đề -> hình biến mất sạch!
+    await page.locator('.question').first().locator('.geometry-figure svg').click();
     await page.locator('.question').first().locator('[data-action="delete-figure"]').click();
     assert.equal(await page.locator('.question').first().locator('figure.geometry-figure').count(), 0);
 
@@ -226,6 +227,7 @@ test('E2E Browser: kiểm đủ luồng & mọi nút (Biểu đồ Địa lí, �
     await page.locator('.question').first().locator('figure svg .graph-3d-mesh').waitFor({ timeout: 5000 });
 
     // Mở lại Sửa đồ thị -> phải có nút Xóa hình trong chân hộp thoại
+    await page.locator('.question').first().locator('.geometry-figure svg').click();
     await page.locator('.question').first().locator('[data-action="edit-figure"]').click();
     await form.waitFor({ state: 'visible', timeout: 5000 });
     assert.equal(await form.locator('[data-action="studio-delete-figure"]').count(), 1);
@@ -249,4 +251,12 @@ test('E2E Browser: kiểm đủ luồng & mọi nút (Biểu đồ Địa lí, �
     await browser?.close().catch(() => {});
     stop();
   }
+});
+
+
+test('graph legend stacks rational numerator and denominator without foreignObject',()=>{
+ const svg=renderFigure(buildGraph2DSpec(['((2x - 1)/(x + 3))']));
+ assert.match(svg,/graph-math-fraction/);
+ assert.doesNotMatch(svg,/foreignObject/);
+ assert.doesNotMatch(svg.slice(svg.indexOf('class="graph-legend"')),/y = \(\(2x/);
 });

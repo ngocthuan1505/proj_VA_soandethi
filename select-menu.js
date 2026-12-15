@@ -126,7 +126,7 @@ function hoverTrigger(target) {
   const node = target?.closest?.(menuTriggers);
   if (!node || node.disabled || node.hidden || node.hasAttribute('data-priority-more')) return null;
   // Kho đề dùng toggle bằng click; không để timer hover đóng lại sau khi bấm.
-  if (node.closest('.library-nav')) return null;
+  if (node.closest('.library-nav,.library-card-menu')) return null;
   if (node.matches('select')) return !node.multiple && node.size <= 1 ? node : null;
   if (node.matches('summary')) {
     const parent = node.parentElement;

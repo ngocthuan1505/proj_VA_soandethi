@@ -1020,3 +1020,36 @@ html body .solution-short-view .katex-display{margin:0;text-align:left}
 .source-reader>.source-copy{padding:12px 20px;border-bottom:1px solid var(--line);box-sizing:border-box}
 .source-reader>.source-copy>[data-region]{display:inline-flex;align-items:center;justify-content:center;min-height:34px;margin:0;padding:6px 12px;font-size:14px;line-height:20px;border-radius:8px}
 .source-copy-tools{align-items:center;flex-wrap:wrap;gap:8px}
+
+/* Điều hướng đặt dưới OCR: trang trước — số trang — trang sau. */
+.source-reader-pagination{display:grid;grid-template-columns:minmax(0,1fr) minmax(120px,180px) minmax(0,1fr);align-items:center;gap:12px;margin-top:16px;padding:12px 0}
+.source-reader-pagination>button:first-child{justify-self:end}
+.source-reader-pagination>button:last-child{justify-self:start}
+.source-reader-pagination>#source-page{width:100%;margin:0;height:36px;min-height:36px;box-sizing:border-box;text-align:center}
+.source-reader-pagination>button{height:36px;min-height:36px;padding:6px 12px;white-space:nowrap}
+@media(max-width:500px){.source-reader-pagination{grid-template-columns:minmax(0,1fr) 112px minmax(0,1fr);gap:6px}.source-reader-pagination>button{font-size:12px;padding:6px}}
+
+html body .library-page .wb-library-batch .library-batch-icon{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;min-height:32px;padding:6px;box-sizing:border-box;border-radius:8px}
+html body .library-batch-icon svg{width:18px;height:18px;flex:none}
+html body .library-batch-icon[hidden]{display:none}
+
+html body .library-page .wb-library-batch .library-inline-view{display:inline-flex;align-items:center;gap:2px;margin:0 4px 0 0;padding:2px;border:1px solid var(--line);border-radius:8px;width:auto;flex:none}
+html body .library-page .library-inline-view button{width:28px;height:28px;min-height:28px;padding:5px}
+
+html body .library-page .wb-library-tabs{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+html body .library-page .wb-library-tabs .library-inline-view{display:inline-flex;align-items:center;gap:2px;width:auto;flex:none;margin:0 0 0 auto;padding:3px;border:1px solid var(--line);border-radius:10px}
+html body .library-page .wb-library-tabs .library-inline-view button{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;min-height:34px;padding:7px}
+html body .library-page .library-inline-view svg{width:20px;height:20px;flex:none}
+
+.wb-library[data-view=list] .wb-library-card:not(.is-trash){cursor:pointer}
+.wb-library[data-view=list] .wb-library-card:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}
+
+/* Nhãn môn/lớp và dạng câu hỏi: tăng tương phản ở giao diện tối. */
+html[data-theme="dark"] body .qbank-card :is(.qbank-badge-subject,.qbank-badge-type){color:#dbeafe;background:#243a54;font-weight:500}
+
+/* Chú thích sát hình; thao tác chỉ hiện khi chọn và không bao giờ xuất hiện trên bản in. */
+html body .paper .geometry-figure figcaption{margin-top:-4px}
+html body .paper .geometry-figure figcaption>[data-action="edit-figure"],html body .paper .geometry-figure figcaption>[data-action="delete-figure"]{display:none}
+html body .paper .geometry-figure.is-selected-figure figcaption>[data-action="edit-figure"],html body .paper .geometry-figure.is-selected-figure figcaption>[data-action="delete-figure"]{display:inline-flex;margin-left:6px}
+.paper .geometry-figure:focus-visible{outline:2px solid var(--brand);outline-offset:4px}
+@media print{html body .geometry-figure [data-action="edit-figure"],html body .geometry-figure [data-action="delete-figure"]{display:none!important}html body .geometry-figure{outline:none!important}}
