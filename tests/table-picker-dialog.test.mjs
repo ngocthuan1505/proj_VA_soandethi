@@ -99,8 +99,11 @@ test('Chrome: popover Chèn bảng 5x10 (1 × 1, Tùy chọn khác) và hộp th
     assert.equal(await page.locator('.insert-submenu').count(), 1);
     await insertMenu.locator('[data-action="studio-question"]').hover();
     await page.locator('.insert-submenu.studio-question-menu').waitFor({state: 'visible'});
-    await insertMenu.locator('[data-action="geometry"]').hover();
-    await page.locator('.insert-submenu.figure-menu-panel').waitFor({state: 'visible'});
+    await insertMenu.locator('[data-action="geometry"]').click();
+    await page.locator('#figure-form').waitFor({state: 'visible'});
+    assert.equal(await page.locator('.insert-submenu').count(), 0);
+    await page.locator('#dialog [data-action="close"]').click();
+    await page.locator('[data-action="menu"][data-menu="insert"]').first().click();
     await insertMenu.locator('[data-action="studio-table"]').hover();
     await submenu.locator('[data-action="studio-table-custom"]').click();
     await form.waitFor({state: 'visible'});

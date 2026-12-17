@@ -1,3 +1,4 @@
+import {openWorkspaceNotebook} from './open-workspace-notebook.mjs';
 import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import test from 'node:test';
 import {revealExportControl} from './export-controls.mjs';
@@ -166,7 +167,7 @@ test('Wave 7 Chrome + FastAPI E2E: commitSelection giữ DOM .paper, exportHTML 
     // (a) Mở trợ lý + tab Nguồn, lưu tham chiếu DOM của .paper và từng .question rồi bấm tích chọn nguồn
     await toggleWorkspaceAssistant(page);
     assert.equal(await page.locator('aside.assistant [data-notebook-chat-count]').count(), 0);
-    await page.locator('[data-notebook-tab]').click();
+    await openWorkspaceNotebook(page);
     await page.locator('[data-note-source="doc-w7-1"]').waitFor({state: 'visible'});
 
     await page.evaluate(() => {
@@ -219,7 +220,7 @@ test('Wave 7 Chrome + FastAPI E2E: commitSelection giữ DOM .paper, exportHTML 
     assert.equal(await page.locator('details.assistant-source-disclosure').count(), 0);
 
     // Đóng trợ lý để tránh che vùng câu hỏi/công cụ nếu cần
-    await page.locator('.assistant-head [data-action="toggle-ai"]').click();
+    if (!await page.locator('.workspace.chat-hidden').count()) await toggleWorkspaceAssistant(page);
 
     // (b) Kiểm tra Đúng/Sai trên .paper không lặp a) a) và xuất HTML thật qua modal
     const tfOptionInfo = await page.evaluate(() => {
@@ -244,7 +245,7 @@ test('Wave 7 Chrome + FastAPI E2E: commitSelection giữ DOM .paper, exportHTML 
     assert.ok(limMatches.length >= 2, `HTML xuất phải chứa \\lim\\limits ở cả stem và instructions, nhận ${limMatches.length}`);
     assert.doesNotMatch(exportedHtml, /a\)\s*a\)|A\.\s*a\)/i);
 
-    await page.locator('header.top [data-action="menu"][data-menu="file"]').click();
+    await page.locator('.menubar [data-action="menu"][data-menu="file"]').click();
     await page.locator('.document-menu [data-action="export"]').click();
     await revealExportControl(page, '#dialog [data-action="export-file"][data-format="html"][data-teacher="false"]');
     await page.locator('#dialog [data-action="export-file"][data-format="html"][data-teacher="false"]').waitFor({state: 'visible'});

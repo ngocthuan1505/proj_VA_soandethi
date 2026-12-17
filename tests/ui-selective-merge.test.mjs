@@ -1,3 +1,4 @@
+import {openWorkspaceNotebook} from './open-workspace-notebook.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -5,11 +6,13 @@ import os from 'node:os';
 import path from 'node:path';
 import {dependency,chromePath} from '../runtime.mjs';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
-import {blank} from '../core.js';
+import {blank,sample} from '../core.js';
 
 test('Gộp UI chọn lọc: header gọn, mục lục, footer và menu giữ chức năng ở các kích thước',async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'mach-selective-ui-'));
  const {base,stop}=await startWorkspaceServer(dir);let browser;
+ const fixture=sample('Toán');
+ const seeded=await fetch(base+'/api/kv',{method:'PUT',headers:{Origin:base,'Content-Type':'application/json'},body:JSON.stringify({key:'state',value:{version:1,current:fixture.id,exams:[fixture],prefs:[]}})});assert.equal(seeded.status,200);
  try{
   browser=await dependency('playwright-core').chromium.launch({headless:true,executablePath:chromePath()});
   const page=await browser.newPage({viewport:{width:1600,height:900}}),errors=[];
@@ -21,7 +24,7 @@ test('Gộp UI chọn lọc: header gọn, mục lục, footer và menu giữ ch
    await page.waitForFunction(w=>document.documentElement.classList.contains('ui-sua')===(w>=1101),width);
    if(width>=1101){
     assert.match(await page.locator('.sidebar-title').innerText(),/Cấu trúc tài liệu/);
-    assert.ok(await page.locator('.sidebar-chip').count()>=2);
+    assert.equal(await page.locator('.outline-item[data-id]').count(),fixture.questions.length);
     assert.ok(await page.locator('.outline-num').count()>0);
     assert.ok(await page.locator('.outline-stem').count()>0);
     assert.match(await page.locator('.main-footer .workflow-status').innerText(),/Đã duyệt|Đề trống/);
@@ -34,7 +37,7 @@ test('Gộp UI chọn lọc: header gọn, mục lục, footer và menu giữ ch
    if(process.env.EXAMAKER_CAPTURE_UI&&width===1600)await page.screenshot({path:path.join(process.env.EXAMAKER_CAPTURE_UI,`ui-merged-${theme}.png`)});
   }
   await page.setViewportSize({width:1600,height:900});
-  await page.locator('.sidebar [data-notebook-tab]').click();
+  await openWorkspaceNotebook(page);
   await page.locator('[data-note-new]').click();
   await page.locator('.notebook-note').waitFor();
   const note=await page.locator('.notebook-note').boundingBox();
@@ -42,7 +45,7 @@ test('Gộp UI chọn lọc: header gọn, mục lục, footer và menu giữ ch
   assert.ok(Math.abs(note.width-sidebar.width)<1&&Math.abs(note.height-sidebar.height)<1,'Ghi chú giữ kích thước đối xứng cột tài liệu');
   await page.locator('[data-note-close]').click();
   for(const name of ['file','edit','view','insert','tools']){
-   await page.locator(`header.top [data-action="menu"][data-menu="${name}"]`).click();
+   await page.locator(`.menubar [data-action="menu"][data-menu="${name}"]`).click();
    assert.ok(await page.locator('.document-menu .menu-item').count()>0);
    if(name==='view'){
     const wasHidden=await page.locator('.workspace').evaluate(n=>n.classList.contains('chat-hidden'));
@@ -56,7 +59,7 @@ test('Gộp UI chọn lọc: header gọn, mục lục, footer và menu giữ ch
   assert.equal(saved.status,200);
   await page.reload();await page.locator('.main-footer .workflow-status').waitFor();
   assert.match(await page.locator('.main-footer .workflow-status').innerText(),/Đề trống/);
-  assert.match(await page.locator('.sidebar-chips').innerText(),/0 câu/);
+  assert.equal(await page.locator('.outline-item[data-id]').count(),0);
   await page.goto(base+'/#home');await page.waitForFunction(()=>!document.querySelector('.workspace'));
   await page.waitForFunction(()=>!document.documentElement.classList.contains('ui-sua'));
   await page.goto(base+'/#teaching-tools');

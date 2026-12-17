@@ -1,3 +1,4 @@
+import {openWorkspaceNotebook} from './open-workspace-notebook.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createProgressRenderer, autoCreateTimingHTML, renderAutoCreateCardHTML} from '../matrix-synthesis.js';
@@ -77,10 +78,14 @@ test('Trình duyệt: chọn trang thiếu đúng phạm vi và gộp tiến đ�
     realExam.questions[0].source={docId:'sparse-source',version:1,page:2,location:'Trang 2'};
     const saved=await page.request.put(base+'/api/kv',{headers:{Origin:base,'If-Match':String(snapshot.revision)},data:{key:'state',value:snapshot.value}});
     assert.ok(saved.ok());await page.reload();await page.locator('.paper').waitFor();
+    await openWorkspaceNotebook(page);
     await page.locator('[data-action="source"][data-doc="sparse-source"]').first().click();
-    await page.locator('#source-page').selectOption('5');
     await page.locator('.source-reader-original').waitFor();
-    assert.match(await page.locator('.source-reader-original').getAttribute('src'),/#page=5$/);
+    const originalSource = await page.locator('.source-reader-original').getAttribute('src');
+    await page.locator('#source-page').selectOption('5');
+    await page.waitForFunction(()=>document.querySelector('#dialog .modal-body')?.dataset.sourcePage==='5');
+    assert.equal(await page.locator('.source-reader-original').getAttribute('src'), originalSource);
+    assert.match(await page.locator('.source-reader > header').innerText(), /Trang 5/);
     assert.ok(!(await page.locator('#dialog').innerText()).includes('TRANG_HAI_KHONG_DUOC_HIEN_O_TRANG_NAM'));
     await page.locator('#dialog [data-action="close"]').first().click();
     const sparseSnapshot=await (await page.request.get(base+'/api/kv?key=state')).json();
@@ -88,6 +93,7 @@ test('Trình duyệt: chọn trang thiếu đúng phạm vi và gộp tiến đ�
     const sparseDoc=sparseExam.docs.find(d=>d.id==='sparse-source');sparseDoc.kind='text';delete sparseDoc.sourceUrl;
     assert.ok((await page.request.put(base+'/api/kv',{headers:{Origin:base,'If-Match':String(sparseSnapshot.revision)},data:{key:'state',value:sparseSnapshot.value}})).ok());
     await page.reload();await page.locator('.paper').waitFor();
+    await openWorkspaceNotebook(page);
     await page.locator('[data-action="source"][data-doc="sparse-source"]').first().click();
     await page.locator('#source-page').selectOption('5');
     await page.waitForFunction(()=>document.querySelector('#source-page')?.value==='5');

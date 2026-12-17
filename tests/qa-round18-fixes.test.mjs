@@ -255,50 +255,11 @@ test('Round 18 Chrome + FastAPI: Studio KaTeX viewer + phiếu in A4 và style n
     });
 
     await page.goto(`${base}/?view=workspace`, {waitUntil: 'domcontentloaded'});
-    await page.locator('[data-studio-tab]').waitFor({state: 'visible', timeout: 10000});
-    await page.locator('[data-studio-tab]').click();
-    await page.locator('[data-studio-open="art-r18-quiz"]').waitFor({state: 'visible', timeout: 5000});
-    await page.locator('[data-studio-open="art-r18-quiz"]').click();
-    await page.locator('.studio-viewer[data-artifact-kind="draft_quiz"]').waitFor({state: 'visible', timeout: 5000});
-    await page.locator('[data-studio-toggle-answers]').click();
-    await page.locator('[data-studio-draft-answer] .katex').waitFor({state: 'visible', timeout: 3000});
+    await page.locator('.paper').waitFor();
+    await page.locator('.saved[data-save-state="saved"]').waitFor();
+    assert.equal(await page.locator('[data-studio-tab],.studio-panel,.studio-viewer').count(), 0);
 
-    const viewerStats = await page.evaluate(() => {
-      const stemClone = document.querySelector('.studio-draft-stem')?.cloneNode(true);
-      stemClone?.querySelectorAll('.katex').forEach(k => k.remove());
-      return {
-        stemKatex: document.querySelectorAll('.studio-draft-stem .katex').length,
-        optionKatex: document.querySelectorAll('.studio-draft-options .katex').length,
-        answerKatex: document.querySelectorAll('.studio-draft-answer .katex').length,
-        plainOutsideKatex: stemClone?.textContent || '',
-      };
-    });
-    assert.ok(viewerStats.stemKatex >= 1, 'Stem trong viewer phải có .katex');
-    assert.ok(viewerStats.optionKatex >= 4, 'Các phương án trong viewer phải có .katex');
-    assert.ok(viewerStats.answerKatex >= 1, 'Giải thích đáp án trong viewer phải có .katex');
-    assert.ok(!viewerStats.plainOutsideKatex.includes('\\frac') && !viewerStats.plainOutsideKatex.includes('$'), 'Không được lộ mã LaTeX \\frac thô ngoài .katex');
-
-    await page.locator('[data-studio-open="art-r18-cards"]').click();
-    await page.locator('.studio-viewer[data-artifact-kind="flashcards"]').waitFor({state: 'visible', timeout: 5000});
-    assert.ok(await page.locator('.studio-flashcard-text .katex').count() >= 1, 'Flashcard mặt trước phải có .katex');
-    await page.locator('[data-studio-flip]').click();
-    await page.locator('.studio-flashcard-stage.is-flipped .studio-flashcard-text .katex').waitFor({state: 'visible', timeout: 3000});
-
-    const [printPopup] = await Promise.all([
-      page.waitForEvent('popup'),
-      page.locator('[data-studio-print]').click(),
-    ]);
-    await printPopup.waitForLoadState('domcontentloaded');
-    const printStats = await printPopup.evaluate(() => ({
-      hasKatexLink: Boolean(document.querySelector('link[href*="/assets/katex/katex.min.css"]')),
-      katexCount: document.querySelectorAll('.katex').length,
-    }));
-    assert.equal(printStats.hasKatexLink, true, 'Phiếu in A4 phải nạp katex.min.css');
-    assert.ok(printStats.katexCount >= 2, 'Phiếu in A4 phải render các công thức KaTeX');
-    await printPopup.close();
-
-    // Đóng Studio viewer, tạo xung đột 409 thật từ cửa sổ khác rồi mở modal Chọn bản đề để tiếp tục
-    await page.locator('[data-studio-viewer-close]').click();
+    // Studio không còn hiển thị; kiểm tra xung đột và giữ dữ liệu vẫn chạy thật.
     const remoteRes = await page.request.get(`${base}/api/kv?key=state`);
     assert.equal(remoteRes.status(), 200);
     const remote = await remoteRes.json();
@@ -311,7 +272,7 @@ test('Round 18 Chrome + FastAPI: Studio KaTeX viewer + phiếu in A4 và style n
 
     await page.locator('.header-title').fill('Bản đang soạn ở cửa sổ hiện tại');
     await page.locator('.header-title').press('Tab');
-    await page.getByRole('button', {name: 'Chọn bản để tiếp tục'}).click();
+    await page.locator('.saved[data-save-state="conflict"]').click();
     await page.locator('#dialog [data-action="save-conflict-resolve"][data-mode="remote"]').waitFor({state: 'visible'});
 
     const btnStyles = await page.evaluate(() => {

@@ -1,3 +1,4 @@
+import {openWorkspaceNotebook} from './open-workspace-notebook.mjs';
 import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import {openWorkspaceFileMenu} from './open-workspace-file-menu.mjs';
 import test from 'node:test';
@@ -586,7 +587,7 @@ test('Wave 8 Chrome + FastAPI E2E: ghi chú tự lưu/flush, SGK cắt trang & b
     page.on('response', res => {
       if (res.status() >= 400) failedHttp.push(`${res.status()} ${res.request().method()} ${res.url()}`);
     });
-    await page.route('**/assets/textbooks/toan-9-tap-2.pdf', route => route.fulfill({
+    await page.route('**/assets/textbooks/toan-9-tap-2.pdf*', route => route.fulfill({
       status: 200,
       contentType: 'application/pdf',
       body: '%PDF-1.4\n%%EOF',
@@ -596,7 +597,7 @@ test('Wave 8 Chrome + FastAPI E2E: ghi chú tự lưu/flush, SGK cắt trang & b
     await page.locator('#q-q-w8-1 .stem-editor .tiptap').waitFor({state: 'visible', timeout: 10000});
 
     // 1. Mở nguồn SGK cắt trang khi câu đang chọn trỏ trang 4 tài liệu khác + mở preview PDF có nút "← Quay lại nguồn"
-    await page.locator('[data-notebook-tab]').click();
+    await openWorkspaceNotebook(page);
     await page.locator('[data-action="source"][data-doc="doc-sgk-slice"]').waitFor({state: 'visible'});
     await page.locator('#q-q-w8-1').click();
     await page.locator('[data-action="source"][data-doc="doc-sgk-slice"]').click();
@@ -635,6 +636,7 @@ test('Wave 8 Chrome + FastAPI E2E: ghi chú tự lưu/flush, SGK cắt trang & b
     await page.locator('.notebook-note-title').fill('Ghi chú Wave 8');
     const noteEditorBody = page.locator('.notebook-note-body .ProseMirror, .notebook-note-body [contenteditable="true"]').first();
     await noteEditorBody.click();
+    await page.keyboard.press('Control+End');
     await page.keyboard.type('Định lý Vi-ét.');
     await page.waitForFunction(
       id => {
@@ -648,16 +650,18 @@ test('Wave 8 Chrome + FastAPI E2E: ghi chú tự lưu/flush, SGK cắt trang & b
 
     // 3. Gõ nội dung mới chưa hết 350ms -> chuyển sang Home (unmountNotebookPanel) phải flush kịp vào Đề A
     await noteEditorBody.click();
+    await page.keyboard.press('Control+End');
     await page.keyboard.type(' Lưu kịp khi về Trang chủ.');
-    await page.locator('button[data-action="design-home"]').click();
+    await page.locator('.mach-logo[data-action="design-home"]').click();
     await page.locator('.notebook-note').waitFor({state: 'hidden'});
     await page.locator(`[data-action="home-open-exam"][data-id="${examB.id}"]`).waitFor({state: 'visible'});
     await page.locator(`[data-action="home-open-exam"][data-id="${examB.id}"]`).click();
-    await page.locator('[data-notebook-tab]').waitFor({state: 'visible'});
+    await openWorkspaceNotebook(page);
     assert.equal(await page.locator(`[data-note-source="${noteDocId}"]`).count(), 0);
 
-    await page.locator('button[data-action="design-home"]').click();
+    await page.locator('.mach-logo[data-action="design-home"]').click();
     await page.locator(`[data-action="home-open-exam"][data-id="${examA.id}"]`).click();
+    await openWorkspaceNotebook(page);
     await page.locator(`[data-note-open][data-doc="${noteDocId}"]`).click();
     await page.locator('.notebook-note').waitFor({state: 'visible'});
     const flushedText = await noteEditorBody.textContent();
@@ -665,20 +669,23 @@ test('Wave 8 Chrome + FastAPI E2E: ghi chú tự lưu/flush, SGK cắt trang & b
 
     // Chuyển sang Công cụ giảng dạy (unmountNotebookPanel) cũng phải flush ghi chú bẩn kịp thời
     await noteEditorBody.click();
+    await page.keyboard.press('Control+End');
     await page.keyboard.type(' Lưu kịp khi mở Công cụ.');
     await page.locator('.teaching-nav summary').click();
     await page.locator('button[data-action="design-teaching-tools"]').click();
     await page.locator('.notebook-note').waitFor({state: 'hidden'});
-    await page.locator('button[data-action="design-home"]').click();
+    await page.locator('.mach-logo[data-action="design-home"]').click();
     await page.locator(`[data-action="home-open-exam"][data-id="${examA.id}"]`).click();
+    await openWorkspaceNotebook(page);
     await page.locator(`[data-note-open][data-doc="${noteDocId}"]`).click();
     await page.locator('.notebook-note').waitFor({state: 'visible'});
     assert.match(await noteEditorBody.textContent(), /Lưu kịp khi mở Công cụ\./);
 
     // 4. Gõ nội dung mới chưa hết 350ms -> mở backup() phải gọi unmountNotebookPanel() và đẩy vào file JSON tải xuống
     await noteEditorBody.click();
+    await page.keyboard.press('Control+End');
     await page.keyboard.type(' Lưu kịp trước khi backup.');
-    await page.locator('button[data-action="library"]').first().click();
+    assert.match(await noteEditorBody.textContent(), /Lưu kịp trước khi backup\./);
     
     await openWorkspaceFileMenu(page);
     const downloadPromise = page.waitForEvent('download');
@@ -691,6 +698,7 @@ test('Wave 8 Chrome + FastAPI E2E: ghi chú tự lưu/flush, SGK cắt trang & b
     assert.match(backedNote.text, /Lưu kịp trước khi backup\./);
     await page.keyboard.press('Escape');
     await page.locator('#dialog').waitFor({state: 'hidden'});
+
 
     // 5. Nút Hủy tìm nguồn trong notebook-search.js hủy fetch ngay
     let discoverAborted = false;
@@ -708,7 +716,7 @@ test('Wave 8 Chrome + FastAPI E2E: ghi chú tự lưu/flush, SGK cắt trang & b
       });
       await route.abort('aborted').catch(() => {});
     });
-    await page.locator('[data-notebook-tab]').click();
+    await openWorkspaceNotebook(page);
     await page.locator('#source-search-query').fill('Hàm số bậc hai');
     await page.locator('[data-source-search] button[type="submit"]').click();
     await page.locator('[data-cancel-search]').waitFor({state: 'visible'});
@@ -761,7 +769,7 @@ test('Wave 8 Chrome + FastAPI E2E: ghi chú tự lưu/flush, SGK cắt trang & b
     // Chờ request tới /api/assistant/chat mở rồi chuyển sang Đề B
     await page.waitForFunction(() => Boolean(document.querySelector('.assistant .assistant-message.user')));
     await new Promise(r => setTimeout(r, 80));
-    await page.locator('button[data-action="design-home"]').click();
+    await page.locator('.mach-logo[data-action="design-home"]').click();
     await page.locator(`[data-action="home-open-exam"][data-id="${examB.id}"]`).click();
     if (await page.locator('.workspace.chat-hidden').count()) {
       await toggleWorkspaceAssistant(page);
@@ -773,7 +781,7 @@ test('Wave 8 Chrome + FastAPI E2E: ghi chú tự lưu/flush, SGK cắt trang & b
     assert.equal(await page.locator('.assistant .assistant-message').count(), 0, 'Đề B không được nhận tin nhắn chat từ Đề A');
 
     // Quay lại Đề A: đáp án đã lưu trong Đề A & mở preview KaTeX ở phương án
-    await page.locator('button[data-action="design-home"]').click();
+    await page.locator('.mach-logo[data-action="design-home"]').click();
     await page.locator(`[data-action="home-open-exam"][data-id="${examA.id}"]`).click();
     if (await page.locator('.workspace.chat-hidden').count()) {
       await toggleWorkspaceAssistant(page);
@@ -829,62 +837,9 @@ test('Wave 8 Chrome + FastAPI E2E: ghi chú tự lưu/flush, SGK cắt trang & b
     assert.equal(domChecks.pocHasSearch, false);
     assert.deepEqual(domChecks.pocEnabled, ['gemini']);
 
-    // Studio per-exam fetchSeq / createSeq: tạo học liệu Đề A khi Đề B gọi fetch đồng thời không làm rơi Đề A
-    let releaseStudioCreateA;
-    let resolveFetchB;
-    await page.route('**/api/exams/*/studio', async route => {
-      const url = route.request().url();
-      const method = route.request().method();
-      if (method === 'POST' && url.includes(examA.id)) {
-        await new Promise(r => { releaseStudioCreateA = r; });
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            id: 'art-w8-a',
-            examId: examA.id,
-            kind: 'flashcards',
-            title: 'Thẻ ghi nhớ Đề A',
-            items: [{front: 'Mặt trước', back: 'Mặt sau'}],
-            sourcesCount: 1,
-          }),
-        });
-        return;
-      }
-      if (method === 'GET' && url.includes(examB.id)) {
-        await new Promise(r => { resolveFetchB = r; });
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({artifacts: []}),
-        });
-        return;
-      }
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({artifacts: []}),
-      });
-    });
-
-    await page.locator('[data-studio-tab]').click();
-    await page.locator('[data-studio-create="flashcards"]').click();
-    await page.waitForFunction(() => Boolean(document.querySelector('[data-studio-create="flashcards"]')?.disabled));
-    // Mở Đề B song song kích hoạt fetchStudioArtifacts ở Đề B
-    await page.locator('button[data-action="design-home"]').click();
-    await page.locator(`[data-action="home-open-exam"][data-id="${examB.id}"]`).click();
-    await page.locator('[data-studio-tab]').click();
-    await page.waitForFunction(() => true);
-    resolveFetchB?.();
-    await new Promise(r => setTimeout(r, 80));
-    // Quay lại Đề A rồi cho request create của Đề A hoàn tất -> vẫn phải mở được viewer art-w8-a!
-    await page.locator('button[data-action="design-home"]').click();
-    await page.locator(`[data-action="home-open-exam"][data-id="${examA.id}"]`).click();
-    await page.locator('[data-studio-tab]').click();
-    releaseStudioCreateA?.();
-    await page.locator('.studio-viewer [data-studio-flashcard]').waitFor({state: 'visible'});
-    await page.locator('[data-studio-viewer-close]').click();
-    await page.unroute('**/api/exams/*/studio');
+    // Studio đã ẩn; không phát request tạo học liệu từ giao diện.
+    assert.equal(await page.locator('[data-studio-tab]').count(), 0);
+    assert.equal(await page.locator('[data-studio-create]').count(), 0);
 
     assert.deepEqual(pageErrors, [], `Không được có pageerror: ${pageErrors.join('; ')}`);
     assert.deepEqual(consoleErrors, [], `Không được có console.error: ${consoleErrors.join('; ')} | HTTP>=400: ${failedHttp.join('; ')}`);

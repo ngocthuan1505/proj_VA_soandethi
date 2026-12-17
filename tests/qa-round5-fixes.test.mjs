@@ -313,7 +313,7 @@ test('Round 5 E2E (Chrome + FastAPI): nhóm passageId, OMR kèm variant, chặn 
     await page.reload({waitUntil: 'networkidle'});
     await page.locator('.paper-scroll .paper .question').first().waitFor();
 
-    await page.locator('header.top [data-action="menu"][data-menu="file"]').click();
+    await page.locator('.menubar [data-action="menu"][data-menu="file"]').click();
     await page.locator('.document-menu [data-action="export"]').click();
     await revealExportControl(page, '#dialog [data-action="backup-local"]');
     await page.locator('#dialog[open] [data-action="backup-local"]').waitFor();
@@ -403,7 +403,7 @@ test('Round 5 E2E (Chrome + FastAPI): nhóm passageId, OMR kèm variant, chặn 
     await page.locator('#dialog [data-action="close"]').click();
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
     await page.setViewportSize({width: 390, height: 844});
-    await page.locator('header.top [data-action="menu"][data-menu="file"]').click();
+    await page.locator('.menubar [data-action="menu"][data-menu="file"]').click();
     await page.locator('.document-menu [data-action="export"]').click();
     await page.locator('#dialog[open] #export-variants summary').click();
     const exportMobileCheck = await page.evaluate(() => {

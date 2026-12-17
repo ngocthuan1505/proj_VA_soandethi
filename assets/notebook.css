@@ -367,6 +367,7 @@ html[data-theme="dark"] .source-type-image{color:#c9a6f7}
 .mach #dialog .textbook-back{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;min-height:32px;padding:5px;border:0;background:transparent;border-radius:50%;color:inherit}
 .textbook-back svg{transform:rotate(180deg)}
 .mach #dialog .textbook-back:hover{background:rgba(75,139,218,.13)}
+.textbook-picker-error{flex:0 0 auto;margin:8px 20px}
 .textbook-picker{display:flex;flex:1;flex-direction:column;min-height:0;min-width:0}
 .textbook-controls{flex:0 0 auto;padding:10px 20px 14px}
 .mach #dialog .textbook-search{display:flex;align-items:center;gap:8px;width:min(360px,100%);margin:0 0 14px;padding:0 12px;border:1px solid var(--line-strong,#c2d2e5);border-radius:999px}

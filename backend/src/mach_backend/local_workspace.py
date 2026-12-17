@@ -12,7 +12,6 @@ import json
 import mimetypes
 import os
 import re
-import sqlite3
 import time
 import zipfile
 from functools import lru_cache
@@ -86,7 +85,6 @@ from mach_backend.exam_planning import (
     propose_structure,
     reverse_matrix,
 )
-from mach_backend.exam_rooms import install_exam_rooms, is_public_room_path, retired_room_response
 from mach_backend.exam_shuffle import (
     export_answer_key_file,
     export_custom_variant_pack,
@@ -146,6 +144,7 @@ from mach_backend.poc_scoped_patch import install_scoped_patch
 from mach_backend.poc_trace import inspect_run
 from mach_backend.question_bank import register_question_bank_routes
 from mach_backend.question_parser import install_question_parser
+from mach_backend.retired_features import retired_room_response
 from mach_backend.save_exports import save_export_payload
 from mach_backend.shared_textbooks import SharedTextbooks
 from mach_backend.solution_generation import install_solution_generation
@@ -822,19 +821,6 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
     )
     connection_lock = asyncio.Lock()
 
-    def _lan_rooms_enabled() -> bool:
-        if os.environ.get("MACH_ALLOW_LAN_ROOMS") == "1":
-            return True
-        try:
-            with store.connect() as db:
-                row = db.execute(
-                    "SELECT 1 FROM exam_rooms "
-                    "WHERE allow_lan = 1 AND status IN ('open', 'closed') LIMIT 1"
-                ).fetchone()
-                return row is not None
-        except sqlite3.OperationalError:
-            return False
-
     @app.middleware("http")
     async def loopback_boundary(request: Request, call_next):
         removed = retired_room_response(request.url.path)
@@ -853,8 +839,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             else set()
         )
         if host.lower() not in {"127.0.0.1", "localhost", "testserver", *allowed}:
-            if not (is_public_room_path(request.url.path) and _lan_rooms_enabled()):
-                return JSONResponse({"error": "Bản này chỉ dùng tại máy."}, 403)
+            return JSONResponse({"error": "Bản này chỉ dùng tại máy."}, 403)
         base_origin = str(request.base_url).rstrip("/")
         allowed_origins = {base_origin.lower()}
         if os.environ.get("MACH_TEAM_HTTPS") == "1" and base_origin.lower().startswith("http://"):
@@ -1669,9 +1654,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             [number] if (not has_explicit_pages and type(number) is int and number >= 1) else None
         )
         file_value = await asyncio.to_thread(lambda: store.get("file:" + file_id)["value"])
-        result = await recognize_source(
-            request, file_value, page_numbers=target_pages
-        )
+        result = await recognize_source(request, file_value, page_numbers=target_pages)
         page = next((p for p in result["pages"] if p["number"] == number), None)
         if page is None:
             raise AIError("invalid_page", "Không có trang cần đọc trong tệp.")
@@ -3910,17 +3893,6 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             lambda _request: owner_id,
             lambda _request, exam_id: (None, store.read_single_exam(exam_id)),
             read_file=lambda _request, fid: (
-                store.get("file:" + str(fid or "").strip())["value"]
-                if re.fullmatch(r"[\w-]+", str(fid or "").strip())
-                else None
-            ),
-        )
-        install_exam_rooms(
-            app,
-            store.connect,
-            lambda _request: owner_id,
-            lambda _request, exam_id: (None, store.read_single_exam(exam_id)),
-            read_file_bytes=lambda fid: (
                 store.get("file:" + str(fid or "").strip())["value"]
                 if re.fullmatch(r"[\w-]+", str(fid or "").strip())
                 else None

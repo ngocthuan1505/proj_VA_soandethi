@@ -413,7 +413,7 @@ def test_w1_strict_teacher_only_rejects_missing_non_teacher_and_uncited_without_
     )
 
     with TestClient(auto_app) as client:
-        # 1. Chỉ có nguồn SGK/catalog khi strictTeacherOnly=True -> HTTP 400 missing_source
+        # 1. Chỉ có nguồn SGK/catalog khi strictTeacherOnly=True -> HTTP 422 missing_source
         no_teacher = client.post(
             f"/api/exams/{exam_id}/agent/auto-create",
             json={
@@ -424,7 +424,7 @@ def test_w1_strict_teacher_only_rejects_missing_non_teacher_and_uncited_without_
                 "consentGiven": True,
             },
         )
-        assert no_teacher.status_code == 400
+        assert no_teacher.status_code == 422
         assert no_teacher.json()["code"] == "missing_source"
 
         # 2. Prompt chứa kiến thức cũ GDPT 2018 -> HTTP 422 outdated_curriculum

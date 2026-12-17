@@ -544,9 +544,9 @@ test('FINAL04 Browser E2E: TipTap v1->v2, Duyệt nhanh Ctrl+Z, Áp dụng đáp
     await page.waitForFunction(() => !document.querySelector('#dialog')?.open);
 
     // Kiểm Analytics modal có Độ phủ nguồn & Cân đối ma trận + nút nhảy Câu 3
-    await page.click('.design-rail .teaching-nav > summary');
-    await page.waitForSelector('.teaching-nav[open] [data-action="exam-analytics"]', {state: 'visible'});
-    await page.click('.teaching-nav[open] [data-action="exam-analytics"]');
+    await page.click('.menubar [data-menu="tools"]');
+    await page.waitForSelector('.document-menu [data-action="exam-analytics"]', {state: 'visible'});
+    await page.click('.document-menu [data-action="exam-analytics"]');
     await page.waitForSelector('#dialog[open] [data-analytics-source-coverage]');
     await page.waitForSelector('#dialog[open] [data-analytics-matrix-balance]');
     const analyticsJump = page.locator('#dialog [data-analytics-source-coverage] [data-action="jump-issue-question"]').first();
@@ -555,7 +555,7 @@ test('FINAL04 Browser E2E: TipTap v1->v2, Duyệt nhanh Ctrl+Z, Áp dụng đáp
     await page.waitForFunction(() => !document.querySelector('#dialog')?.open);
 
     // Khung kiểm tra đã bỏ khỏi UI xuất; dữ liệu kiểm tra vẫn có cho luồng xuất.
-    await page.locator('header.top [data-action="menu"][data-menu="file"]').click();
+    await page.locator('.menubar [data-action="menu"][data-menu="file"]').click();
     await page.locator('.document-menu [data-action="export"]').click();
     await page.waitForFunction(() => document.querySelector('#export-preflight-panel')?.dataset.preflightLoaded === 'true');
     assert.equal(await page.locator('#export-preflight-panel').isVisible(), false);

@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
 from mach_backend.ai_contract import AIError
+from mach_backend.ai_router import reset_shared_circuit_breaker
 from mach_backend.exam_analytics import analyze_exam
 from mach_backend.local_workspace import create_app
 from mach_backend.question_bank import register_question_bank_routes
@@ -246,20 +247,20 @@ def test_fast_chat_routes_deepseek_and_gemini_ahead_of_agy_and_returns_latency_m
         data_fast = r_fast.json()
         assert data_fast["providerUsed"] == "gemini_flash"
         assert data_fast["attemptedProviders"] == [
-            "agy",
             "deepseek_chat",
             "deepseek_reasoner",
             "gemini_flash",
         ]
-        assert data_fast["fallbackFrom"] == "agy"
-        assert "AGY busy" in (data_fast["fallbackReason"] or "")
+        assert data_fast["fallbackFrom"] == "deepseek_chat"
+        assert "Fast gateway busy" in (data_fast["fallbackReason"] or "")
         assert order == [
-            "agy",
             "deepseek:deepseek-v4.1-flash",
             "deepseek:deepseek-v4-pro",
             "gemini:gemini-4-hydrogen",
         ]
 
+        # Kênh lỗi không bị gọi lại trong cooldown; phần tiếp theo mô phỏng cấu hình đã được sửa.
+        reset_shared_circuit_breaker()
         # 4. timePreset='deep' -> ưu tiên AGY đầu tiên với effort='medium'
         state["fail_agy"] = False
         state["fail_fast_ds"] = False

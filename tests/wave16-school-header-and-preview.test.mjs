@@ -52,6 +52,7 @@ test('Wave 16 Chrome E2E: đầu đề 2 cột WYSIWYG, hồ sơ trường mặc
     seedExam.id = 'exam-w16-1';
     seedExam.title = 'Kiểm tra giữa học kỳ I';
     seedExam.grade = '12';
+    seedExam.layout = applyExamPresetDefaults(seedExam.layout, 'classic');
     seedExam.minutes = 45;
     seedExam.department = 'SỞ GD&ĐT TP. HỒ CHÍ MINH';
     seedExam.school = 'TRƯỜNG THPT NGUYỄN THƯỢNG HIỀN';
@@ -98,7 +99,7 @@ test('Wave 16 Chrome E2E: đầu đề 2 cột WYSIWYG, hồ sơ trường mặc
     await page.goto(`${base}/#workspace`, {waitUntil: 'domcontentloaded'});
     await page.locator('.paper .title-input').waitFor({state: 'visible'});
 
-    // 1. Mặc định classic: giữ 0 .school-column trên tờ đề
+    // 1. Fixture classic: giữ 0 .school-column trên tờ đề trước khi đổi preset
     assert.equal(await page.locator('.paper .school-column').count(), 0);
 
     // 2. Chọn preset Chuẩn THPT 2025 ngay trên thanh tờ đề -> hiện 2 cột hành chính + Mã đề + 12pt
@@ -147,7 +148,7 @@ test('Wave 16 Chrome E2E: đầu đề 2 cột WYSIWYG, hồ sơ trường mặc
     assert.equal(await page.locator('.paper [data-exam-field="variantCode"]').inputValue(), '102');
 
     // 3. Mở modal Xuất đề: các ô Preset + Sở/Phòng + Trường + Tổ + Năm học hiển thị ngay không cần mở details
-    await page.locator('header.top [data-action="menu"][data-menu="file"]').click();
+    await page.locator('.menubar [data-action="menu"][data-menu="file"]').click();
     await page.locator('.document-menu [data-action="export"]').click();
     await page.locator('#export-school-preset-panel').waitFor({state: 'visible'});
     assert.equal(await page.locator('#export-preflight-panel').isVisible(), false);

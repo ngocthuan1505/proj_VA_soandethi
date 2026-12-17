@@ -1,3 +1,4 @@
+import {openWorkspaceNotebook} from './open-workspace-notebook.mjs';
 import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -24,6 +25,7 @@ test('Bàn soạn sau merge: ghi chú đối xứng, menu riêng hàng, chọn n
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(server.base + '/#workspace');
+    await openWorkspaceNotebook(page);
     await page.locator('[data-note-source="ui-note"]').waitFor();
     assert.equal(await page.title(), 'ExaMaker');
     await page.evaluate(() => { window.headerBeforeToggle = document.querySelector('header.top'); });
@@ -53,7 +55,7 @@ test('Bàn soạn sau merge: ghi chú đối xứng, menu riêng hàng, chọn n
       });
       assert.equal(metrics.menuInHeader, true);
       assert.equal(metrics.overflow, false);
-      assert.ok(Math.abs(metrics.left.width - metrics.note.width) < 1);
+      assert.ok(Math.abs(metrics.left.width - metrics.note.width) < 1, JSON.stringify(metrics));
       assert.ok(Math.abs(metrics.left.height - metrics.note.height) < 1);
       assert.ok(metrics.note.y >= metrics.header.bottom + 7);
       assert.ok(metrics.note.bottom <= 893);

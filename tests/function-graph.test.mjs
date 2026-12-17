@@ -242,7 +242,7 @@ test('E2E Browser: kiểm đủ luồng & mọi nút (Biểu đồ Địa lí, �
     // Kiểm tra thanh menu trên gọn (không lặp Chia mã đề / Phân tích) & Công cụ chỉ giữ đúng 6 nút gọn
     assert.equal(await page.locator('header.top .header-document-menu [data-action="open-variant-studio"]').count(), 0);
     assert.equal(await page.locator('header.top .header-document-menu [data-action="exam-analytics"]').count(), 0);
-    await page.locator('header.top [data-action="menu"][data-menu="tools"]').click();
+    await page.locator('.menubar [data-action="menu"][data-menu="tools"]').click();
     const variantItem = page.locator('.document-menu [data-action="open-variant-studio"]');
     assert.equal((await variantItem.innerText()).trim(), 'Chia mã đề');
     assert.equal(await variantItem.locator('svg').getAttribute('data-menu-icon'), 'grid');

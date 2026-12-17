@@ -1436,15 +1436,6 @@ def _normalize_level(raw_level: Any, index: int) -> int:
     )
 
 
-def _choice_group_name(question: dict[str, Any]) -> str:
-    raw_group = question.get("choiceGroup")
-    if isinstance(raw_group, str):
-        cleaned = unicodedata.normalize("NFC", raw_group).strip()
-        if cleaned:
-            return cleaned
-    return ""
-
-
 def _effective_totals_by_choice_group(
     entries: list[tuple[str, int | float]],
 ) -> dict[str, Any]:

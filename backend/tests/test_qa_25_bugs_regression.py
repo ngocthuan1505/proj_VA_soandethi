@@ -19,7 +19,6 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
-from test_exam_rooms import _build_test_harness, _student_headers, _teacher_headers
 from test_team_workspace import signed_client
 from test_team_workspace import team as team
 from test_tnmaker_export import _decode_qr_png_and_verify_ecc
@@ -613,64 +612,6 @@ def test_t6_short_grading_rejects_invalid_numbers(student):
     assert grade_question_response({"type": "short", "answerText": "3/4"}, student, 1000) == (1, 0)
 
 
-def test_exam_room_five_options_and_fraction_grade_through_submission(tmp_path, qa_exam_fixture):
-    exam = qa_exam_fixture["mixedExam"]
-    mcq = exam["questions"][3]
-    short = exam["questions"][7]
-    mcq["points"] = short["points"] = 5
-    exam["questions"] = [mcq, short]
-    expected = qa_exam_fixture["expected"]["answersByQuestionId"]
-    harness = _build_test_harness(tmp_path, exams_by_owner={"teacher-a": {exam["id"]: exam}})
-
-    with harness["client"] as client:
-        room = (
-            client.post(
-                "/api/rooms",
-                headers=_teacher_headers(),
-                json={
-                    "examId": exam["id"],
-                    "shuffleOptions": True,
-                    "resultPolicy": "score_and_answers",
-                },
-            )
-            .raise_for_status()
-            .json()
-        )
-        for student, correct in [("An", True), ("Bình", False)]:
-            attempt = (
-                client.post(
-                    f"/api/rooms/public/{room['roomCode']}/join", json={"studentName": student}
-                )
-                .raise_for_status()
-                .json()
-            )
-            delivered = {q["id"]: q for q in attempt["exam"]["questions"]}
-            options = delivered[mcq["id"]]["options"]
-            assert sorted(options) == sorted(mcq["options"])
-            assert options != mcq["options"]
-            answer = options.index(expected[mcq["id"]]["text"])
-
-            url = f"/api/rooms/public/attempts/{attempt['attemptId']}"
-            headers = _student_headers(attempt["attemptToken"])
-            client.post(
-                f"{url}/submit",
-                headers=headers,
-                json={
-                    "answers": {
-                        mcq["id"]: answer if correct else (answer + 1) % len(options),
-                        short["id"]: "75%" if correct else "75%%",
-                    }
-                },
-            ).raise_for_status()
-            result = client.get(f"{url}/result", headers=headers).raise_for_status().json()
-            assert result["autoScoreP100"] == (1000 if correct else 0)
-            grades = {q["questionId"]: q for q in result["questions"]}
-            assert grades[mcq["id"]]["correctAnswer"] == answer
-            assert {qid: q["earnedPointsP100"] for qid, q in grades.items()} == {
-                q["id"]: 500 if correct else 0 for q in exam["questions"]
-            }
-
-
 def test_t6_public_share_keeps_choice_tracks_table_and_passage(local_client, qa_export_fixture):
     exam = qa_export_fixture["mixedExam"]
     exam["revision"] = 1
@@ -1081,38 +1022,13 @@ def test_workshop_seed_demo_populates_complete_dataset(tmp_path, monkeypatch):
         assert rooms_res.status_code == 410
         assert rooms_res.json()["code"] == "feature_removed"
         status_body = status_res.json()
-        assert status_body["counts"]["exam_rooms"] >= 1
-        assert status_body["counts"]["submissions"] >= 6
+        assert status_body["counts"]["exam_rooms"] == 0
+        assert status_body["counts"]["submissions"] == 0
         with sqlite3.connect(tmp_path / "workspace.sqlite") as db:
-            room_row = db.execute(
-                "SELECT id, teacher_snapshot_json FROM exam_rooms ORDER BY created_at LIMIT 1"
-            ).fetchone()
-            assert room_row is not None
-            room_id, snap_json = str(room_row[0]), str(room_row[1])
-            attempt_count = db.execute(
-                "SELECT COUNT(*) FROM room_attempts WHERE room_id = ?", (room_id,)
-            ).fetchone()[0]
-            assert attempt_count >= 6
-            pending_count = db.execute(
-                "SELECT COUNT(*) FROM room_attempts WHERE room_id = ? "
-                "AND grading_status = 'needs_manual'",
-                (room_id,),
-            ).fetchone()[0]
-            assert pending_count >= 1, "Dữ liệu mẫu phải có ít nhất 1 bài chờ chấm tự luận"
-            retired_detail = client.get(f"/api/rooms/{room_id}")
-            assert retired_detail.status_code == 410
-            assert retired_detail.json()["code"] == "feature_removed"
-        snap = json.loads(snap_json)
-        answer_keys = [
-            {"questionId": q["id"], **q}
-            for q in (snap.get("questions") or [])
-            if isinstance(q, dict)
-        ]
-        assert _has_three_quarter_75pct_submission(
-            tmp_path / "workspace.sqlite",
-            room_id,
-            answer_keys,
-        ), "Dữ liệu mẫu phải có bài nộp chứa câu 3/4 = 75%"
+            assert (
+                db.execute("SELECT name FROM sqlite_master WHERE name='exam_rooms'").fetchone()
+                is None
+            )
 
         # >= 2 nhắc việc tương lai
         now_ms = int(time.time() * 1000)

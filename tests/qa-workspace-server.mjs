@@ -23,6 +23,7 @@ export async function startWorkspaceServer(data, {ignoreSeedOverride = false} = 
     '--app-dir', 'backend/src', '--host', '127.0.0.1', '--port', '0'];
   const useUv = !process.env.QA_PYTHON && !existsSync(python);
   const env = {...process.env, MACH_DATA_DIR: data, MACH_SECRETS_FILE: path.join(data, 'absent.env'),
+    MACH_TEXTBOOK_LIBRARY_DIR: path.join(data, 'textbook-library'),
     AI_GATEWAY_API_KEY: '', PYTHONIOENCODING: 'utf-8', NO_PROXY: '127.0.0.1,localhost'};
   if (ignoreSeedOverride) delete env.MACH_DEMO_SEED;
   const proc = spawn(useUv ? 'uv' : python,
@@ -66,6 +67,7 @@ export async function startQaFixtureServer(data, {mode = 'local', extraEnv = {}}
     '--port', String(port), '--data-dir', data];
   const useUv = !process.env.QA_PYTHON && !existsSync(python);
   const env = {...process.env, MACH_DATA_DIR: data, MACH_SECRETS_FILE: path.join(data, 'absent.env'),
+    MACH_TEXTBOOK_LIBRARY_DIR: path.join(data, 'textbook-library'),
     AI_GATEWAY_API_KEY: '', PYTHONIOENCODING: 'utf-8', PYTHONDONTWRITEBYTECODE: '1',
     NO_PROXY: '127.0.0.1,localhost', ...extraEnv};
   const proc = spawn(useUv ? 'uv' : python,

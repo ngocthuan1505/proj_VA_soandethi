@@ -945,6 +945,9 @@ function mountSourceReader(doc, page, originalUrl, imageUrl, quote) {
   body.querySelectorAll('iframe').forEach(frame => { try { frame.src = 'about:blank'; } catch { } frame.remove(); });
   body.replaceChildren();
   const progress = document.createElement('p'); progress.dataset.readerProgress = doc.id; progress.setAttribute('role','status'); progress.className = 'hint'; progress.hidden = doc.autoRead?.status === 'done' || Number(doc.autoRead?.percentRead) >= 100; progress.textContent = doc.autoRead?.status === 'done' ? 'Đã đọc toàn bộ tài liệu' : doc.autoRead?.error || (doc.autoRead ? 'Đang đọc tài liệu · ' + (doc.autoRead.percentRead || 0) + '%' : '');
+  if (text && !doc.personalLesson) {
+    navigation.insertAdjacentHTML('beforeend', btn('parse-old', 'Tách câu từ trang này', 'tiny-btn', `data-doc="${esc(doc.id)}"`));
+  }
   body.append(navigation, progress, content);
   syncSourcePagination(body, doc.id, page.number);
 
@@ -1070,7 +1073,7 @@ async function showSource(docId, page = 1, qid = null, citationQuote = null) {
   const pageIdx = pages.findIndex(x => x.number === p.number);
   const prevPage = pageIdx > 0 ? pages[pageIdx - 1].number : null;
   const nextPage = pageIdx >= 0 && pageIdx + 1 < pages.length ? pages[pageIdx + 1].number : null;
-  c.modal(esc(d.name), `<div class="source-controls source-jump-bar" data-source-active-page="${p.number}"><span class="pill">${pageStatusPill}</span>${pages.length > 1 ? `${prevPage ? btn('source', '← Trang trước', 'tiny-btn', `data-doc="${esc(d.id)}" data-page="${prevPage}" data-id="${esc(q?.id || '')}"`) : ''}<select id="source-page" aria-label="Trang / slide">${pages.map(x => `<option value="${x.number}" ${x.number === p.number ? 'selected' : ''}>${d.kind === 'slides' ? 'Slide' : 'Trang'} ${x.number}${pages.length > 1 ? ' / ' + pages.length : ''}</option>`).join('')}</select>${nextPage ? btn('source', 'Trang sau →', 'tiny-btn', `data-doc="${esc(d.id)}" data-page="${nextPage}" data-id="${esc(q?.id || '')}"`) : ''}` : ''}</div>`);
+  c.modal(esc(d.name), `<div class="source-controls source-jump-bar" data-source-active-page="${p.number}" data-version="${Number(d.version) || 1}"><span class="pill">${pageStatusPill}</span>${pages.length > 1 ? `${prevPage ? btn('source', '← Trang trước', 'tiny-btn', `data-doc="${esc(d.id)}" data-page="${prevPage}" data-id="${esc(q?.id || '')}"`) : ''}<select id="source-page" aria-label="Trang / slide">${pages.map(x => `<option value="${x.number}" ${x.number === p.number ? 'selected' : ''}>${d.kind === 'slides' ? 'Slide' : 'Trang'} ${x.number}${pages.length > 1 ? ' / ' + pages.length : ''}</option>`).join('')}</select>${nextPage ? btn('source', 'Trang sau →', 'tiny-btn', `data-doc="${esc(d.id)}" data-page="${nextPage}" data-id="${esc(q?.id || '')}"`) : ''}` : ''}</div>`);
   mountSourceReader(d, p, pdfEmbedUrl || remotePdfUrl, image, matchedQuote);
   if (matchedQuote && p.text) setTimeout(() => { if (typeof document !== 'undefined') document.getElementById('citation-jump-target')?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); }, 40);
 }

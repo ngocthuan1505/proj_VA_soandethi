@@ -8338,7 +8338,7 @@ body:has(.main-footer > [data-save-warning]:not([hidden])) #toast {
   }
 
   .workspace.outline-collapsed:has(.assistant.is-matrix-wide):not(.chat-hidden):not(.focus-mode) {
-    grid-template-columns: minmax(0, 1fr) min(520px, 46vw);
+    grid-template-columns: 0 minmax(0, 1fr) min(520px, 46vw);
   }
 
   header.top {
@@ -8437,7 +8437,7 @@ body:has(.main-footer > [data-save-warning]:not([hidden])) #toast {
 
   .workspace:has(.assistant.is-matrix-wide):not(.chat-hidden):not(.focus-mode),
   .workspace.outline-collapsed:has(.assistant.is-matrix-wide):not(.chat-hidden):not(.focus-mode) {
-    grid-template-columns: minmax(0, 1fr) min(440px, 46vw);
+    grid-template-columns: 0 minmax(0, 1fr) min(440px, 46vw);
   }
 
   .sidebar {

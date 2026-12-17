@@ -278,7 +278,7 @@ test('t10 · Chrome 1280×720 & 1440×900: chuông có badge giữ Avatar M & B/
     });
 
     // Mock tài khoản tên "Minh Anh" để kiểm chữ Avatar "M" + nút credits-button
-    await context.route('**/api/account/me', async (route) => {
+    await context.route('**/api/account', async (route) => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -319,7 +319,7 @@ test('t10 · Chrome 1280×720 & 1440×900: chuông có badge giữ Avatar M & B/
       // A. Kiểm tra Trang chủ (#home): badge chuông, Avatar M, năm đủ 4 chữ số, chặn lịch 01/01/2020
       await page.goto(`${base}/#home`, {waitUntil: 'networkidle'});
       await page.waitForSelector('.proactive-bell-badge', {state: 'visible', timeout: 10000});
-      await page.waitForSelector('.studio-avatar', {state: 'visible', timeout: 10000});
+      await page.waitForSelector('.auth-header-avatar', {state: 'visible', timeout: 10000});
 
       const homeMetrics = await page.evaluate(() => {
         const vw = window.innerWidth;
@@ -327,7 +327,7 @@ test('t10 · Chrome 1280×720 & 1440×900: chuông có badge giữ Avatar M & B/
         const badge = document.querySelector('.proactive-bell-badge');
         const badgeRect = badge?.getBoundingClientRect();
         const badgePos = badge ? getComputedStyle(badge).position : '';
-        const avatar = document.querySelector('.studio-avatar');
+        const avatar = document.querySelector('.auth-header-avatar');
         const avatarRect = avatar?.getBoundingClientRect();
         const recentMeta = document.querySelector('.home-recent-meta')?.textContent || '';
         const deadlineMsg = document.querySelector('.proactive-card-msg')?.textContent || '';
@@ -396,9 +396,9 @@ test('t10 · Chrome 1280×720 & 1440×900: chuông có badge giữ Avatar M & B/
       await page.locator('#dialog [data-action="close"]').first().click();
 
       await page.goto(`${base}/#teaching-tools`, {waitUntil: 'networkidle'});
-      await page.locator('.studio-avatar').waitFor();
+      await page.locator('.auth-header-avatar').waitFor();
       assert.equal(await page.evaluate(() => {
-        const avatar = document.querySelector('.studio-avatar').getBoundingClientRect();
+        const avatar = document.querySelector('.auth-header-avatar').getBoundingClientRect();
         return avatar.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth + 1;
       }), true, 'Công cụ giảng dạy phải hiện đủ nút tài khoản trong viewport');
 
@@ -418,11 +418,11 @@ test('t10 · Chrome 1280×720 & 1440×900: chuông có badge giữ Avatar M & B/
       await page.goto(`${base}/`, {waitUntil: 'networkidle'});
       await page.waitForSelector('.editor-toolbar [data-command="bold"]', {state: 'visible', timeout: 10000});
       await page.waitForSelector('.proactive-bell-badge', {state: 'visible', timeout: 10000});
-      await page.waitForSelector('.studio-avatar', {state: 'visible', timeout: 10000});
+      await page.waitForSelector('.auth-header-avatar', {state: 'visible', timeout: 10000});
 
       const wsMetrics = await page.evaluate(() => {
         const vw = window.innerWidth;
-        const avatar = document.querySelector('.studio-avatar')?.getBoundingClientRect();
+        const avatar = document.querySelector('.auth-header-avatar')?.getBoundingClientRect();
         const badge = document.querySelector('.proactive-bell-badge');
         const bell = document.querySelector('.proactive-bell-btn')?.getBoundingClientRect();
         const tb = document.querySelector('.editor-toolbar')?.getBoundingClientRect();
@@ -485,7 +485,7 @@ test('t10 · Chrome 1280×720 & 1440×900: chuông có badge giữ Avatar M & B/
       });
       assert.deepEqual(fit, {fontFits: true, moreFits: true, separated: true, exportLabel: true});
       await page.locator('.editor-toolbar .priority-more-btn:visible').click();
-      await page.getByText('Chèn liên kết', {exact: true}).first().waitFor({timeout: 5000});
+      await page.getByText('Liên kết', {exact: true}).first().waitFor({timeout: 5000});
       await page.keyboard.press('Escape');
 
       if (vp.width === 1280) {
@@ -497,7 +497,7 @@ test('t10 · Chrome 1280×720 & 1440×900: chuông có badge giữ Avatar M & B/
         assert.match(await details.locator('.chat-provider-meta').innerText(), /Ollama · fixture-local-model/);
         await details.locator('summary').click();
 
-        await page.locator('header.top [data-action="menu"][data-menu="view"]').click();
+        await page.locator('.menubar [data-action="menu"][data-menu="view"]').click();
     await page.locator('.document-menu [data-action="matrix"]').click();
         const matrixDialog = page.locator('#dialog[open]');
         assert.doesNotMatch(await matrixDialog.innerText(), /JSON|Python/);
@@ -659,8 +659,11 @@ test('t10 · Chrome 1280×720 & 1440×900: chuông có badge giữ Avatar M & B/
     const defaultPaperText = await quickPage.locator('.paper').innerText();
     assert.match(defaultPaperText, /Lớp 10/);
     assert.doesNotMatch(defaultPaperText, /PHÒNG GIÁO DỤC/i);
+    const headerInitiallyVisible = await quickPage.locator('.paper .school-column').isVisible();
     await quickPage.locator('[data-action="toggle-web-admin-header"]').click();
-    assert.match(await quickPage.locator('.paper').innerText(), /TRƯỜNG THPT/);
+    assert.equal(await quickPage.locator('.paper .school-column').isVisible(), !headerInitiallyVisible);
+    if (headerInitiallyVisible) await quickPage.locator('[data-action="toggle-web-admin-header"]').click();
+    assert.equal(await quickPage.locator('.paper .school-column').isVisible(), true);
     const toast = quickPage.locator('#toast');
     await toast.filter({hasText: 'Đã tự động soạn đề xong'}).waitFor();
     const unobstructed = await quickPage.evaluate(() => {
@@ -671,7 +674,7 @@ test('t10 · Chrome 1280×720 & 1440×900: chuông có badge giữ Avatar M & B/
         const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
         return Boolean(hit && !hit.closest('#toast') && node.contains(hit));
       };
-      return checkUnobstructed('.main-footer .workflow-strip') && checkUnobstructed('.editing-bar [data-action="view-student"]');
+      return checkUnobstructed('.main-footer .workflow-strip') && checkUnobstructed('.ux-view-tabs [data-action="view-student"]');
     });
     assert.ok(unobstructed, 'Thông báo hoàn tất không che thanh quy trình đáy hay nút Đề (Học sinh)');
     await quickPage.goto(`${base}/#teaching-tools`, {waitUntil: 'networkidle'});

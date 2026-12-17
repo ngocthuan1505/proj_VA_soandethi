@@ -801,12 +801,16 @@ def call_time_limit(task_code: str, remaining: float | None, *, has_fallback: bo
     return min(cap, remaining - reserve)
 
 
+CONFIGURATION_ERROR_CODES = frozenset({"provider_auth", "unsupported_model"})
+
+
 IMMEDIATE_COOLDOWN_ERROR_CODES = frozenset(
     {
         "rate_limited",
         "provider_quota",
         "provider_auth",
         "provider_timeout",
+        "provider_unavailable",
         "unsupported_model",
     }
 )
@@ -831,6 +835,7 @@ class CircuitBreaker:
         self._open_until: dict[str, float] = {}
         self._open_reason: dict[str, str] = {}
         self._probing: set[str] = set()
+        self._open_count: dict[str, int] = {}
 
     def is_open(self, family: str) -> bool:
         with self._lock:
@@ -838,7 +843,7 @@ class CircuitBreaker:
             if until is None:
                 return False
             return bool(
-                self._open_reason.get(family) == "provider_auth"
+                self._open_reason.get(family) in CONFIGURATION_ERROR_CODES
                 or family in self._probing
                 or time.monotonic() < until
             )
@@ -860,6 +865,7 @@ class CircuitBreaker:
         with self._lock:
             self._probing.discard(family)
             self._failures.pop(family, None)
+            self._open_count.pop(family, None)
             self._open_until.pop(family, None)
             self._open_reason.pop(family, None)
 
@@ -883,9 +889,9 @@ class CircuitBreaker:
             )
             self._probing.discard(family)
             if is_hard:
-                self._open_until[family] = max(
-                    self._open_until.get(family, 0.0), now + self.fast_cooldown_seconds
-                )
+                self._open_count[family] = min(5, self._open_count.get(family, 0) + 1)
+                delay = min(900.0, self.fast_cooldown_seconds * 2 ** (self._open_count[family] - 1))
+                self._open_until[family] = max(self._open_until.get(family, 0.0), now + delay)
                 self._open_reason[family] = reason or f"http_{http_status}"
                 return
             cutoff = now - self.window_seconds
@@ -903,17 +909,17 @@ class CircuitBreaker:
         with self._lock:
             for family, until in self._open_until.items():
                 remaining = until - now
-                auth_blocked = self._open_reason.get(family) == "provider_auth"
-                if remaining > 0 or auth_blocked or family in self._probing:
+                config_blocked = self._open_reason.get(family) in CONFIGURATION_ERROR_CODES
+                if remaining > 0 or config_blocked or family in self._probing:
                     out[family] = {
                         "open": True,
                         "cooldownRemainingSeconds": (
                             0
-                            if auth_blocked
+                            if config_blocked
                             else (max(1, int(round(remaining))) if remaining > 0 else 0)
                         ),
                         "reason": self._open_reason.get(family, "cooldown"),
-                        "requiresConfigChange": auth_blocked,
+                        "requiresConfigChange": config_blocked,
                     }
         return out
 
@@ -1598,6 +1604,19 @@ class FixedTaskRouter:
                         self.circuit_breaker.record_failure(
                             family, reason=error.code, http_status=error.http_status
                         )
+                        # Hai tier cùng model/kênh không gọi lại ngay sau lỗi kết nối/hạn mức.
+                        failed_model = self.provider_models.get(family)
+                        if failed_model and error.code in IMMEDIATE_COOLDOWN_ERROR_CODES:
+                            for alias in configured:
+                                if (
+                                    alias != family
+                                    and _canonical_provider_group(alias)
+                                    == _canonical_provider_group(family)
+                                    and self.provider_models.get(alias) == failed_model
+                                ):
+                                    self.circuit_breaker.record_failure(
+                                        alias, reason=error.code, http_status=error.http_status
+                                    )
                     last_error = sanitized_error
                     if remaining_time and error.code in {"provider_quota", "rate_limited"}:
                         quota_error = AIError(

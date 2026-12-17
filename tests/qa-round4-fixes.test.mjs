@@ -1,3 +1,4 @@
+import {openWorkspaceLibrary} from './open-workspace-library.mjs';
 import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -239,17 +240,11 @@ test('Round 4 E2E (Chrome + FastAPI): Kho đề 390x844 nút >= 36px, Kết nố
     await page.setViewportSize({width: 390, height: 844});
     await page.evaluate(() => window.dispatchEvent(new Event('resize')));
     await page.waitForTimeout(150);
-    const directLib = page.locator('header.top .design-rail [data-action="library"]');
-    if (await directLib.isVisible()) {
-      await directLib.click();
-    } else {
-      await page.locator('header.top [data-priority-more="header"]').click();
-      await page.locator('.priority-more-popover .priority-more-item').filter({hasText: /kho đề/i}).first().click();
-    }
-    await page.locator('.wb-library-card > .buttons button').first().waitFor();
+    await openWorkspaceLibrary(page);
+    await page.locator('.wb-library-card > .buttons summary').first().waitFor();
     const libBtnBox = await page.evaluate(() => {
-      const btn = document.querySelector('.wb-library-card > .buttons button');
-      const dlg = document.querySelector('dialog#dialog .modal-body');
+      const btn = document.querySelector('.wb-library-card > .buttons summary');
+      const dlg = document.querySelector('.library-page');
       return {
         btnHeight: btn?.getBoundingClientRect().height || 0,
         bodyOverflowX: dlg ? dlg.scrollWidth > dlg.clientWidth + 2 : false,
@@ -257,7 +252,7 @@ test('Round 4 E2E (Chrome + FastAPI): Kho đề 390x844 nút >= 36px, Kết nố
     });
     assert.ok(libBtnBox.btnHeight >= 36, `Nút trong .wb-library-card mobile phải >= 36px (hiện ${libBtnBox.btnHeight}px)`);
     assert.equal(libBtnBox.bodyOverflowX, false, 'Kho đề mobile không được tràn ngang');
-    await page.locator('#dialog [data-action="close"]').click();
+    await page.locator('.library-page [data-action="library-return"]').click();
 
     // 2. Desktop 1280x900: mở Kết nối AI (server-ai + nâng cao), kiểm 1-model, URL che, pill 401 và testChat=true
     await page.setViewportSize({width: 1280, height: 900});
@@ -461,7 +456,7 @@ test('Round 4.2 E2E (Chrome + FastAPI): Ctrl+Z 1 bước, Trang 1 Đáp án GV k
         },
       });
     });
-    await page.locator('header.top [data-action="menu"][data-menu="view"]').click();
+    await page.locator('.menubar [data-action="menu"][data-menu="view"]').click();
     await page.locator('.document-menu [data-action="matrix"]').click();
     await page.locator('#dialog[open]').waitFor();
     await page.getByRole('button', {name: 'Đọc ma trận từ tệp'}).click();
@@ -521,14 +516,8 @@ test('Round 4.2 E2E (Chrome + FastAPI): Ctrl+Z 1 bước, Trang 1 Đáp án GV k
     await page.waitForFunction(() => !document.querySelector('#dialog')?.open);
 
     // 5. Tab Thùng rác có preview thu gọn (<= 145px), checkbox không đè lên header .wb-exam-paper và nút Khôi phục nằm gọn trong 1280x720
-    const directLib = page.locator('header.top .design-rail [data-action="library"]');
-    if (await directLib.isVisible()) {
-      await directLib.click();
-    } else {
-      await page.locator('header.top [data-priority-more="header"]').click();
-      await page.locator('.priority-more-popover .priority-more-item').filter({hasText: /kho đề/i}).first().click();
-    }
-    await page.locator('#dialog[open] [data-action="library-tab"][data-tab="trash"]').click();
+    await openWorkspaceLibrary(page);
+    await page.locator('.library-page [data-action="library-tab"][data-tab="trash"]').click();
     await page.locator('.wb-library.is-trash .wb-exam-preview').first().waitFor();
     const trashCheck = await page.evaluate(() => {
       const preview = document.querySelector('.wb-library.is-trash .wb-exam-preview');

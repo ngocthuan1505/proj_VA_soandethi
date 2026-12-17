@@ -1,3 +1,4 @@
+import {openWorkspaceNotebook} from './open-workspace-notebook.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,readFile,writeFile,mkdir} from 'node:fs/promises';
@@ -20,7 +21,7 @@ test('OCR local: hủy/đọc tiếp, cửa sổ chỉ đọc và không tự x�
   browser=await dependency('playwright-core').chromium.launch({headless:true,executablePath:chromePath()});
   const page=await browser.newPage({viewport:{width:1600,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(base+'/#workspace');await page.locator('.paper').waitFor();
-  await page.locator('[data-notebook-tab]').first().click();await page.locator('.notebook-source-open').first().click();
+  await openWorkspaceNotebook(page);await page.locator('.notebook-source-open').first().click();
   assert.equal(await page.locator('[data-action="local-ocr-source"],[data-action="source-extract"],#textbook-ocr-run').count(),0);
   await page.waitForFunction(()=>document.querySelector('[data-source-read-state]'));
   await page.locator('header.top .saved[data-save-state="saved"]').waitFor();
@@ -33,7 +34,8 @@ test('OCR local: hủy/đọc tiếp, cửa sổ chỉ đọc và không tự x�
   assert.ok((await page.request.post(base+`/api/local-ocr/${jobId}/retry`,{headers:{Origin:base},data:{batchSize:0,pageRange:''}})).ok());
   await page.waitForFunction(()=>document.querySelector('[data-source-read-state]')?.textContent==='Đã đọc');
   await page.keyboard.press('Escape');await page.locator('.notebook-source-open').first().click();
-  assert.equal(await page.locator('.source-reader-tools,#source-text-form,[data-chapter-scope]').count(),0);
+  assert.equal(await page.locator('.source-reader-tools:visible,#source-text-form:visible,[data-chapter-scope]:visible').count(),0);
+  assert.equal(await page.locator('.source-reader-manual-edit:visible').count(),0);
   assert.ok((await page.locator('.source-reader-content').textContent()).length>0);
   for(const width of [1600,1280,1100,390]){
    await page.setViewportSize({width,height:1000});
@@ -59,7 +61,7 @@ test('Tài liệu tải lên tự đọc, viền chỉ chạy khi đang xử lý
   assert.ok((await fetch(base+'/api/kv',{method:'PUT',headers:{Origin:base,'Content-Type':'application/json'},body:JSON.stringify({key:'state',value:{version:1,current:exam.id,exams:[exam],prefs:[]}})})).ok);
   browser=await dependency('playwright-core').chromium.launch({headless:true,executablePath:chromePath()});
   const page=await browser.newPage({viewport:{width:1280,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.goto(base+'/#workspace');await page.locator('.paper').waitFor();await page.locator('[data-notebook-tab]').first().click();
+  await page.goto(base+'/#workspace');await page.locator('.paper').waitFor();await openWorkspaceNotebook(page);
   let header=await page.locator('header.top').elementHandle(),paper=await page.locator('.paper').elementHandle();
   await page.locator('.sidebar [data-action="import-notebook-source"]').first().click();
   await page.locator('#doc-file').setInputFiles({name:'scan-auto.png',mimeType:'image/png',buffer:await readFile(new URL('./fixtures/ocr-de-toan-mau.png',import.meta.url))});
@@ -83,7 +85,7 @@ test('Tài liệu tải lên tự đọc, viền chỉ chạy khi đang xử lý
   await page.emulateMedia({reducedMotion:'reduce'});assert.equal(await row.evaluate(el=>getComputedStyle(el,'::after').animationName),'none');await page.emulateMedia({reducedMotion:'no-preference'});
   await page.setViewportSize({width:1280,height:1000});
   await page.reload();await page.locator('.paper').waitFor();
-  if (!(await row.isVisible())) await page.locator('[data-notebook-tab]').first().click();
+  if (!(await row.isVisible())) await openWorkspaceNotebook(page);
   await row.locator('[data-source-read-state]').waitFor();assert.equal(await row.getAttribute('aria-busy'),'true');
   header=await page.locator('header.top').elementHandle();paper=await page.locator('.paper').elementHandle();
   await writeFile(path.join(dir,'ocr-release'),'release');
@@ -110,7 +112,10 @@ test('Tài liệu tải lên tự đọc, viền chỉ chạy khi đang xử lý
   await page.waitForFunction(()=>[...document.querySelectorAll('[data-source-row]')].some(el=>el.textContent.includes('broken.pdf')&&el.getAttribute('aria-busy')==='false'));
   const broken=page.locator('[data-source-row]').filter({hasText:'broken.pdf'});
   assert.ok(!(await broken.getAttribute('class')).includes('is-reading-source'));
-  await broken.locator('.notebook-source-open').click();await page.locator('.source-reader').waitFor();assert.equal(await page.locator('#source-text-form').count(),0);
+  await broken.locator('.notebook-source-open').click();await page.locator('.source-reader').waitFor();
+  assert.equal(await page.locator('.source-reader-manual-edit #source-text-form').count(),1);
+  assert.equal(await page.locator('.source-reader-manual-edit').getAttribute('open'),null);
+  assert.equal(await page.locator('#source-text-form textarea').inputValue(),'');
   const calls=await(await page.request.get(base+'/__qa/calls')).json();assert.equal(calls.count,0);assert.deepEqual(errors,[]);
  }finally{await browser?.close();await stop();}
 });

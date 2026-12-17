@@ -1,6 +1,5 @@
 import {prepareExamRichSync} from './editor.js';
 import {esc,uid} from './core.js';
-import {mergeAssistantSourceDraft} from './reference.js';
 import {allFiles,allWorkspaceExtras,put as putStorage} from './storage.js';
 
 export async function selectedExamBackup(selected){
@@ -484,45 +483,6 @@ export async function cloneCommunityExam(c,api,button){
    c.render();
   }
   c.toast('Đã lưu bản sao riêng về kho đề của thầy cô.');
- }finally{
-  if(button)button.disabled=false;
- }
-}
-
-export async function attachCommunitySource(c,api,button){
- if(button?.disabled)return;
- const token=button?.dataset?.token;
- if(!token)throw Error('Thiếu mã bản chia sẻ.');
- const form=button.closest?.('#community-filter'),examId=c.exam()?.id;
- const dlg=form?.closest?.('dialog')||document.querySelector('#dialog');
- const isLayer2=dlg?.id==='dialog-layer2';
- if(button)button.disabled=true;
- try{
-  const result=await api('/api/share/preview/'+encodeURIComponent(token));
-  if(!result.allowCopy||!result.exam)throw Error('Đề hiện chỉ cho xem hoặc đã thu hồi.');
-  if(!form?.isConnected||!dlg?.open||c.exam()?.id!==examId)return;
-  const exam=result.exam;
-  const passages=Array.isArray(exam.passages)?exam.passages.map(p=>p?.text||p?.content).filter(t=>typeof t==='string'&&t.trim()):[];
-  const head=[];
-  for(const part of [exam.quote?.text,...passages]){if(part&&!head.includes(part))head.push(part);}
-  const text=[...head,...(exam.questions||[]).map((q,i)=>
-   ['Câu '+(i+1)+'. '+(q.stem||''),...(q.options||[]).map((option,j)=>String.fromCharCode(65+j)+'. '+option)].join('\n')
-  )].filter(Boolean).join('\n\n');
-  if(!text.trim()||text.length>12000)throw Error('Nguồn trống hoặc vượt 12.000 ký tự.');
-  let addedDocId=null;
-  c.change('Gắn đề cộng đồng làm nguồn',current=>{
-   const existing=current.docs.find(doc=>doc.communityToken===token);
-   const id=existing?.id||uid();
-   addedDocId=id;
-   if(!existing)current.docs.push({id,kind:'text',name:exam.title+' · Đề cộng đồng',
-    version:1,text,pages:[{number:1,text}],communityToken:token});
-   current.assistantSources=[...new Set([...(current.assistantSources||[]),id])];
-   (current.assistantSourcePages??={})[id]=[1];
-  });
-  if(addedDocId)mergeAssistantSourceDraft(examId,[addedDocId],{[addedDocId]:[1]});
-  dlg.close();
-  if(isLayer2)await c.act?.('assistant-sources');
-  c.toast('Đã gắn đề cộng đồng làm nguồn.');
  }finally{
   if(button)button.disabled=false;
  }

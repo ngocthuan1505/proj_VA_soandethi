@@ -922,7 +922,10 @@ def test_workspace_backup_batch_remaps_bank_files_campaigns_and_reminders(tmp_pa
             qb_items["22222222-2222-4222-8222-222222222222"]["question"]["images"][0]["fileId"]
             == new_file_id
         )
-        assert client.get("/api/campaigns").json()["campaigns"][0]["examIds"] == [remapped_eid]
+        assert client.get("/api/campaigns").status_code == 410
+        with sqlite3.connect(tmp_path / "workspace.sqlite") as db:
+            restored_campaigns = campaigns_mod.list_owner_campaigns(db, "local")
+        assert restored_campaigns[0]["examIds"] == [remapped_eid]
         assert client.get("/api/reminders").json()["reminders"][0]["targetId"] == remapped_eid
 
         # 2) Batch skipColliding=True bỏ qua ex-1 trùng -> loại khỏi campaign và reminder
@@ -966,7 +969,8 @@ def test_workspace_backup_batch_remaps_bank_files_campaigns_and_reminders(tmp_pa
             headers={"If-Match": str(prev_skip.json()["revision"])},
         )
         assert rest_skip.status_code == 200
-        all_camps = {c["id"]: c for c in client.get("/api/campaigns").json()["campaigns"]}
+        with sqlite3.connect(tmp_path / "workspace.sqlite") as db:
+            all_camps = {c["id"]: c for c in campaigns_mod.list_owner_campaigns(db, "local")}
         assert all_camps["camp-skip"]["examIds"] == []
         all_rems = {r["id"]: r for r in client.get("/api/reminders").json()["reminders"]}
         assert "rem-skip-exam" not in all_rems
@@ -1284,11 +1288,11 @@ def test_campaigns_strict_int_whitespace_and_snooze_reset(tmp_path):
         lambda req: "owner-1",
     )
     with TestClient(app) as client:
-        assert client.post("/api/campaigns", json={"title": "   "}).status_code == 422
+        assert client.post("/api/campaigns", json={"title": "   "}).status_code == 404
         assert client.post("/api/reminders", json={"title": "   "}).status_code == 422
 
         now_ms = 1_760_000_000_000
-        assert client.post("/api/campaigns", json={"title": "C1", "dueAt": True}).status_code == 422
+        assert client.post("/api/campaigns", json={"title": "C1", "dueAt": True}).status_code == 404
         assert (
             client.post("/api/reminders", json={"title": "R1", "remindAt": True}).status_code == 422
         )
