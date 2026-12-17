@@ -1,3 +1,4 @@
+import {openWorkspaceNotebook} from './open-workspace-notebook.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp} from 'node:fs/promises';
@@ -15,7 +16,7 @@ test('Tick nguồn phản hồi ngay, gộp đồng bộ và giữ DOM bàn so�
   assert.ok((await fetch(base+'/api/kv',{method:'PUT',headers:{Origin:base,'Content-Type':'application/json'},body:JSON.stringify({key:'state',value:{version:1,current:exam.id,exams:[exam],prefs:[]}})})).ok);
   browser=await dependency('playwright-core').chromium.launch({headless:true,executablePath:chromePath()});const page=await browser.newPage({viewport:{width:1440,height:1000}});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(base+'/#workspace');await page.locator('.paper').waitFor();
-  if (!(await page.locator('[data-note-source]').first().isVisible())) await page.locator('[data-notebook-tab]').first().click();
+  if (!(await page.locator('[data-note-source]').first().isVisible())) await openWorkspaceNotebook(page);
   const result=await page.evaluate(async()=>{
    const header=document.querySelector('header.top'),paper=document.querySelector('.paper'),chat=document.querySelector('#chat-input');
    if(chat)chat.value='Nội dung đang gõ cần giữ';

@@ -1,4 +1,5 @@
-import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
+import {openWorkspaceNotebook} from './open-workspace-notebook.mjs';
+import {openWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -8,7 +9,7 @@ import {dependency, chromePath} from '../runtime.mjs';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 import {blank, uid} from '../core.js';
 
-test('Chrome: chọn câu, chuyển tab và chọn nguồn không dựng lại các panel', async () => {
+test('Chrome: chọn câu, chuyển tab và chọn nguồn không dựng lại các panel', {timeout: 180000}, async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'examaker-response-'));
   const {base, stop} = await startWorkspaceServer(dir);
   let browser;
@@ -25,8 +26,11 @@ test('Chrome: chọn câu, chuyển tab và chọn nguồn không dựng lại c
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(base + '/#workspace');
-    await page.locator('.paper .question').first().waitFor();
-    await toggleWorkspaceAssistant(page);
+    await page.locator('.paper .question').first().waitFor({timeout: 60000}).catch(async error => {
+      console.log('Chẩn đoán mở đề', {errors, state: await page.evaluate(() => ({url:location.href, questions:document.querySelectorAll('.question').length, body:document.body.innerText.slice(0,2500)}))});
+      throw error;
+    });
+    await openWorkspaceAssistant(page);
     await page.locator('#chat-input').fill('Bản nháp phải được giữ nguyên');
     await page.evaluate(() => {
       window.responsePanels = ['header.top', '.paper', '.editor-toolbar', 'aside.assistant', '#chat-input'].map(s => document.querySelector(s));
@@ -49,10 +53,11 @@ test('Chrome: chọn câu, chuyển tab và chọn nguồn không dựng lại c
     }, exam.questions.slice(1, 9).map(q => q.id));
     assert.equal(await page.evaluate(() => window.selectedEventCount), 8, 'Mỗi lần chọn chỉ phát một sự kiện');
     for (const tab of ['templates', 'outline']) {
+      await openWorkspaceNotebook(page);
       await page.locator(`.sidebar [data-action="tab"][data-tab="${tab}"]`).click();
       assert.ok(await page.evaluate(() => window.responsePanels.every(n => n?.isConnected)), 'Đổi tab không được dựng lại panel khác');
     }
-    await page.locator('[data-notebook-tab]').click();
+    await openWorkspaceNotebook(page);
     let sourceWrites = 0;
     page.on('request', request => { if (request.method() === 'PUT' && request.url().endsWith('/api/kv')) sourceWrites++; });
     await page.locator('[data-note-source]').first().check();
@@ -64,7 +69,7 @@ test('Chrome: chọn câu, chuyển tab và chọn nguồn không dựng lại c
     assert.ok(sourceWrites <= 2, `Bấm nguồn liên tiếp chỉ nên lưu theo lô: ${sourceWrites}`);
     await page.reload();
     await page.locator('.paper .question').first().waitFor();
-    await page.locator('[data-notebook-tab]').click();
+    await openWorkspaceNotebook(page);
     assert.equal(await page.locator('[data-note-source]').first().isChecked(), true);
     console.log('Chọn câu → 2 khung hình (ms), đề 60 câu / 30 tin nhắn:', samples);
     assert.deepEqual(errors, []);

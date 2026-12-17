@@ -3,7 +3,6 @@
 import asyncio
 import os
 import re
-import sqlite3
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +14,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from mach_backend.ai_contract import AIError
 from mach_backend.auth_rbac import AuthRBACStore, is_production_env
 from mach_backend.auth_routes import CSRF_COOKIE, install_auth_rbac_routes
-from mach_backend.exam_rooms import install_exam_rooms, is_public_room_path, retired_room_response
 from mach_backend.local_credentials import LocalConnectionStore
 from mach_backend.local_workspace import (
     EXPLICIT_MEDIA_TYPES,
@@ -25,6 +23,7 @@ from mach_backend.local_workspace import (
     workspace_request_size_limit,
 )
 from mach_backend.poc_connections import apply_config
+from mach_backend.retired_features import retired_room_response
 from mach_backend.team_accounts import SESSION_SECONDS, TeamAccounts, digest, identity
 from mach_backend.web_sources import DEFAULT_SEARCH
 from mach_backend.workspace_shares import install_shares
@@ -170,19 +169,6 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
             raise HTTPException(403, "Chỉ quản trị viên được đổi cấu hình hoặc mời thành viên.")
         return current
 
-    def _team_lan_rooms_enabled() -> bool:
-        if os.environ.get("MACH_ALLOW_LAN_ROOMS") == "1":
-            return True
-        try:
-            with accounts.connect() as db:
-                row = db.execute(
-                    "SELECT 1 FROM exam_rooms "
-                    "WHERE allow_lan = 1 AND status IN ('open', 'closed') LIMIT 1"
-                ).fetchone()
-                return row is not None
-        except sqlite3.OperationalError:
-            return False
-
     @app.middleware("http")
     async def boundary(request, call_next):
         removed = retired_room_response(request.url.path)
@@ -195,8 +181,7 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
             if item.strip() and item.strip() != "*"
         }
         if host.lower() not in {"127.0.0.1", "localhost", "testserver", *allowed}:
-            if not (is_public_room_path(request.url.path) and _team_lan_rooms_enabled()):
-                return JSONResponse({"error": "Chế độ nhóm này chỉ dùng tại máy."}, 403)
+            return JSONResponse({"error": "Chế độ nhóm này chỉ dùng tại máy."}, 403)
         base_origin = str(request.base_url).rstrip("/")
         allowed_origins = {base_origin.lower()}
         if os.environ.get("MACH_TEAM_HTTPS") == "1" and base_origin.lower().startswith("http://"):
@@ -404,14 +389,6 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
         read_file=lambda request, fid: _team_read_file_bytes(share_owner(request), fid),
         clock=accounts.clock,
         team_enabled=True,
-    )
-    install_exam_rooms(
-        app,
-        accounts.connect,
-        share_owner,
-        share_exam,
-        read_file_bytes=_team_read_file_bytes,
-        clock=accounts.clock,
     )
 
     class Dispatch:

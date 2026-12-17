@@ -1,3 +1,4 @@
+import {openWorkspaceLibrary, openLibraryExam} from './open-workspace-library.mjs';
 import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -264,9 +265,9 @@ test('t8 · Chrome E2E: SGK Hóa/Lý/Địa, fallback lớp có bài, gộp Tậ
     await page.waitForFunction(() => document.querySelector('.saved')?.dataset.saveState === 'saved', {timeout: 15000});
 
     const openPickerForExam = async (exam) => {
-      await page.locator('.header-actions [data-action="library"], [data-action="library"]:visible').first().click();
-      await page.locator('#dialog[open]').waitFor({state: 'visible', timeout: 10000});
-      await page.locator(`[data-action="open-exam"][data-id="${exam.id}"]`).click();
+      await openWorkspaceLibrary(page);
+      await page.locator('.library-page').waitFor({state: 'visible', timeout: 10000});
+      await openLibraryExam(page,exam.id);
       await page.waitForFunction(() => !document.getElementById('dialog')?.open);
       if (!(await page.locator('[data-action="lesson-sources"]:visible').count())) {
         await toggleWorkspaceAssistant(page);

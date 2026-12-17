@@ -522,11 +522,6 @@ def _docx_paragraph_segments_with_marks(
     return parts_text, parts_marks
 
 
-def _docx_paragraph_segments(node: ET.Element) -> list[str]:
-    """Tách đoạn Word theo ngắt trang `w:br[@w:type='page']` hoặc `w:lastRenderedPageBreak`."""
-    return _docx_paragraph_segments_with_marks(node)[0]
-
-
 def _strip_text_marks(text: str, marks: list[_RunMark | None]) -> tuple[str, list[_RunMark | None]]:
     if not text:
         return "", []
@@ -627,10 +622,6 @@ def _docx_normalize_cell_line_with_marks(
     return "".join(out_chars), out_marks
 
 
-def _docx_normalize_cell_line(text: str) -> str:
-    return re.sub(r"[\r\n\t]+", " ", text).strip()
-
-
 def _docx_format_table_row_with_marks(
     cells: list[tuple[str, list[_RunMark | None]]],
 ) -> tuple[str, list[_RunMark | None]] | None:
@@ -694,11 +685,6 @@ def _docx_cell_pages_with_marks(tc: ET.Element) -> list[tuple[str, list[_RunMark
     return normalized_pages
 
 
-def _docx_cell_pages(tc: ET.Element) -> list[str]:
-    """Đọc các đoạn trong một `<w:tc>`, gom cùng trang thành 1 dòng và giữ ngắt trang nếu có."""
-    return [txt for txt, _ in _docx_cell_pages_with_marks(tc)]
-
-
 def _docx_table_pages_with_marks(tbl: ET.Element) -> list[list[tuple[str, list[_RunMark | None]]]]:
     """Chuyển `<w:tbl>` thành danh sách dòng theo trang kèm định dạng theo ký tự."""
     table_pages: list[list[tuple[str, list[_RunMark | None]]]] = [[]]
@@ -718,11 +704,6 @@ def _docx_table_pages_with_marks(tbl: ET.Element) -> list[list[tuple[str, list[_
             if line is not None and line[0]:
                 table_pages[-1].append(line)
     return table_pages
-
-
-def _docx_table_pages(tbl: ET.Element) -> list[list[str]]:
-    """Chuyển `<w:tbl>` thành danh sách dòng theo trang (giữ bảng Markdown hoặc đáp án cột)."""
-    return [[txt for txt, _ in page_lines] for page_lines in _docx_table_pages_with_marks(tbl)]
 
 
 def _extract_docx_option_marks(text: str, marks: list[_RunMark | None]) -> list[dict[str, Any]]:

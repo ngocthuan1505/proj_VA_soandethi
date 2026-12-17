@@ -1,3 +1,5 @@
+import {openWorkspaceNotebook} from './open-workspace-notebook.mjs';
+import {openWorkspaceLibrary, openLibraryExam} from './open-workspace-library.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -623,8 +625,8 @@ test('Wave 9 Chrome + FastAPI E2E: Trích dẫn cắt trang NFD, Analytics richD
     await page.locator('.citation-popover [data-action="close"], body').first().click({position: {x: 5, y: 5}}).catch(() => {});
 
     // 2. Mở Analytics trên Đề A (câu chỉ có richDoc) -> hiển thị .analytics-modal[data-exam-id="w9-exam-a"]
-    await page.locator('.design-rail .teaching-nav summary').click();
-    await page.locator('.design-rail .teaching-nav-menu [data-action="exam-analytics"]').click();
+    await page.locator('.menubar [data-menu="tools"]').click();
+    await page.locator('.document-menu [data-action="exam-analytics"]').click();
     await page.locator('#dialog[open] .analytics-modal').waitFor({state: 'visible'});
     assert.equal(await page.locator('#dialog .analytics-modal').getAttribute('data-exam-id'), 'w9-exam-a');
     await page.locator('#dialog [data-action="close"]').first().click();
@@ -649,8 +651,8 @@ test('Wave 9 Chrome + FastAPI E2E: Trích dẫn cắt trang NFD, Analytics richD
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
 
     // Chuyển sang Đề B và chèn từ Ngân hàng -> phải cấp passageId mới và giữ nguyên Đề A
-    await page.locator('.header-actions [data-action="library"], [data-action="library"]:visible').first().click();
-    await page.locator(`#dialog [data-action="open-exam"][data-id="${examB.id}"]`).click();
+    await openWorkspaceLibrary(page);
+    await openLibraryExam(page, examB.id);
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
     await page.locator('nav.design-rail [data-action="question-bank"]').click();
     await page.locator('#dialog[open] #qbank-search').waitFor({state: 'visible'});
@@ -673,7 +675,7 @@ test('Wave 9 Chrome + FastAPI E2E: Trích dẫn cắt trang NFD, Analytics richD
     assert.ok(Array.isArray(savedExamB.passages) && savedExamB.passages.some((p) => p.id === clonedInserted.passageId && p.audio?.fileId === 'w9-aud-1'));
 
     // 4. Lesson picker layer 2: mở assistant-sources (#dialog) -> mở chọn nguồn (#dialog-layer2) -> gắn Mẫu ma trận -> tự làm mới #dialog
-    await page.locator('[data-notebook-tab]').click();
+    await openWorkspaceNotebook(page);
     const openSourcesBtn = page.locator('.notebook-summary [data-action="assistant-sources"]').first();
     await openSourcesBtn.waitFor({state: 'visible', timeout: 10000});
     await openSourcesBtn.click();

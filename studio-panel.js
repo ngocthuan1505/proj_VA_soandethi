@@ -1141,67 +1141,7 @@ export function mountStudioPanel(c,{onActivateStudio,onChooseSources}={}){
  studioTab=false;
  if(typeof document!=='undefined'){document.querySelector('.sidebar .studio-panel')?.remove();document.querySelector('[data-studio-tab]')?.remove();}
  return null;
- /* Studio đã ngừng hiển thị; giữ dữ liệu cũ để không mất nội dung. */
- if(typeof document==='undefined')return null;
- const side=document.querySelector('.sidebar'),tabs=side?.querySelector('.tabs'),content=side?.querySelector('.side-content');
- if(!tabs||!content)return null;
- side.querySelector('.studio-panel')?.remove();
- tabs.querySelector('[data-studio-tab]')?.remove();
 
- const exam=c.exam?.();
- if(!exam)return null;
- if(activeExamId!==exam.id){
-  closeStudioViewer();
-  activeExamId=exam.id;
- }
-
- const state=getExamState(exam.id);
- const tabBtn=document.createElement('button');
- tabBtn.type='button';
- tabBtn.dataset.studioTab='';
- tabBtn.innerHTML=`Studio <span class="notebook-tab-count" data-studio-tab-count>${state.artifacts.length}</span>`;
- tabBtn.setAttribute('aria-label',`Studio của đề, hiện có ${state.artifacts.length} học liệu`);
- tabs.append(tabBtn);
-
- const panel=document.createElement('section');
- panel.className='studio-panel';
- panel.setAttribute('aria-label','Studio của đề');
- panel.dataset.examId=exam.id;
- panel.hidden=!studioTab;
- content.before(panel);
-
- const ctx={...c,onChooseSources};
- const sync=()=>{
-  panel.hidden=!studioTab;
-  tabBtn.classList.toggle('active',studioTab);
-  tabBtn.setAttribute('aria-pressed',String(studioTab));
-  if(studioTab){
-   content.hidden=true;
-   const notebookPanel=side.querySelector('.notebook-sources');
-   if(notebookPanel)notebookPanel.hidden=true;
-   const notebookTab=tabs.querySelector('[data-notebook-tab]');
-   if(notebookTab){notebookTab.classList.remove('active');notebookTab.setAttribute('aria-pressed','false');}
-   tabs.querySelectorAll('[data-action="tab"]').forEach(n=>n.classList.remove('active'));
-  }
- };
-
- tabBtn.onclick=()=>{
-  studioTab=true;
-  onActivateStudio?.();
-  sync();
-  refreshPanelDom(ctx);
-  fetchStudioArtifacts(ctx,exam.id);
- };
-
- sync();
- refreshPanelDom(ctx);
- if(studioTab&&!state.loaded&&!state.loading){
-  fetchStudioArtifacts(ctx,exam.id);
- }
- if(openArtifactId&&studioTab){
-  renderViewer(ctx,exam.id);
- }
- return {panel,tabBtn,sync};
 }
 
 export function openStudioTab(c){

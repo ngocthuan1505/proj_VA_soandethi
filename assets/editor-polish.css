@@ -483,8 +483,8 @@
   .workspace :is(.font-size-control button, .notebook-note-toolbar button):hover:not(:disabled) { background: var(--bg-hover); }
   .workspace :is(button, select, input):focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
   @media (min-width: 1280px) {
-    .workspace:has(> .notebook-note) { grid-template-columns: var(--sidebar-w) minmax(0, 1fr) var(--assistant-w); }
-    .workspace.outline-collapsed:has(> .notebook-note) { grid-template-columns: 0 minmax(0, 1fr) var(--assistant-w); }
+    .workspace:has(> .notebook-note) { grid-template-columns: var(--sidebar-w) minmax(0, 1fr) var(--sidebar-w); }
+    .workspace.outline-collapsed:has(> .notebook-note) { grid-template-columns: 0 minmax(0, 1fr) var(--sidebar-w); }
     .workspace:has(> .notebook-note) > .assistant { display: none; }
     .workspace > .notebook-note {
       position: relative; inset: auto; grid-column: 3; grid-row: 1; width: auto;

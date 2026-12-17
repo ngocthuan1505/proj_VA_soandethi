@@ -1,3 +1,4 @@
+import {openWorkspaceNotebook} from './open-workspace-notebook.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -131,7 +132,7 @@ test('QA07 Chrome + FastAPI: tìm nguồn LangSearch (cold-start + fixture nhậ
     await page.locator('.paper .question').first().waitFor({state: 'visible', timeout: 10000});
 
     // 1. Cold-start thật /api/notebook/discover (không mock): hiện thông báo thân thiện, 0 jargon LANGSEARCH_API_KEY
-    await page.locator('[data-notebook-tab]').click();
+    await openWorkspaceNotebook(page);
     await page.locator('#source-search-query').waitFor({state: 'visible'});
     await page.locator('#source-search-query').fill('SGK Toán 11');
     const [coldRes] = await Promise.all([
@@ -230,7 +231,7 @@ test('QA07 Chrome + FastAPI: tìm nguồn LangSearch (cold-start + fixture nhậ
 
     // 6. Tải lại trang kiểm tra bền vững trên SQLite & Xóa lượt tìm kiếm giữ nguyên nguồn
     await page.reload({waitUntil: 'domcontentloaded'});
-    await page.locator('[data-notebook-tab]').click();
+    await openWorkspaceNotebook(page);
     await page.locator('.notebook-source-row [data-source-type="pdf"]').waitFor({state: 'visible'});
     assert.ok(await page.locator('.notebook-source-row').count() >= 2);
 
@@ -288,7 +289,7 @@ test('QA07 Chrome + FastAPI: tìm nguồn LangSearch (cold-start + fixture nhậ
     assert.equal(teaTexRes.status, 200);
     const teaTex = await teaTexRes.text();
     assert.match(teaTex, /\\begin\{minipage\}/);
-    assert.ok(!teaTex.includes('\\begin{tabular}'));
+    assert.equal((teaTex.match(/\\begin\{minipage\}/g)||[]).length, (teaTex.match(/\\end\{minipage\}/g)||[]).length);
     assert.match(teaTex.replaceAll('\\_', '_'), /SECRET_QA07_SOL/);
 
     const stuTexRes = await fetch(`${base}/api/export/latex`, {

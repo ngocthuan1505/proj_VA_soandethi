@@ -963,6 +963,17 @@ def test_auto_create_consent_gate_stale_revision_parallel_swarm_and_goal_repair(
                 "persistToStore": False,
             },
         )
+        # Nguồn Toán đang chọn không được dùng để tự sinh đề Ngữ văn.
+        assert resp2.status_code == 422
+        assert resp2.json()["code"] == "source_subject_mismatch"
+        resp2 = client.post(
+            f"/api/exams/{exam_id}/agent/auto-create",
+            json={
+                "prompt": "Soạn đề Toán 11 45 phút",
+                "expectedRevision": 4,
+                "persistToStore": False,
+            },
+        )
         assert resp2.status_code == 200
         events2 = _parse_sse(resp2.text)
         assert events2[-1][0] == "complete"

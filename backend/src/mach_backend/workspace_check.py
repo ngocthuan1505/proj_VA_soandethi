@@ -397,9 +397,7 @@ def install_workspace_check(app, store, provider, fixture_call, directory, *, ow
                     exam = store.read_single_exam(exam_id)
                 except AIError:
                     return None
-                question = next(
-                    (q for q in exam["questions"] if q["id"] == str(question_id)), None
-                )
+                question = next((q for q in exam["questions"] if q["id"] == str(question_id)), None)
                 if question is None:
                     return None
                 if (

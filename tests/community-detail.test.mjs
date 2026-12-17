@@ -17,8 +17,9 @@ test('Mở đề cộng đồng trong cửa sổ và chỉnh sửa bản sao ri�
   const shared=await post('/api/share',{examId:exam.id,baseRevision:1,community:true,consentPublic:true,allowCopy:true,answers:true});
   browser=await dependency('playwright-core').chromium.launch({executablePath:chromePath(),headless:true});
   const page=await browser.newPage({viewport:{width:1440,height:900}});
-  await page.goto(base+'/#community-exams');
-  await page.locator('[data-action=share]').click();
+  await page.goto(base+'/#library');
+  await page.locator('.library-card-menu summary').first().click();
+  await page.locator('[data-action=library-share]').click();
   await page.locator('#share-form').waitFor();
   assert.equal(await page.locator('#share-form [name=series]').count(),0);
   await page.locator('#share-form [name=community]').check();
@@ -28,6 +29,7 @@ test('Mở đề cộng đồng trong cửa sổ và chỉnh sửa bản sao ri�
   assert.equal(await page.locator('#share-form [name=consentPublic]').isChecked(),false);
   assert.match(await page.locator('[data-public-consent-label]').innerText(),/đáp án/);
   await page.locator('#dialog [data-action=close]').click();
+  await page.goto(base+'/#community-exams');
   await page.locator('.community-card h3').click();
   const frame=page.locator('.community-detail-frame');await frame.waitFor();
   assert.equal(await frame.getAttribute('src'),'/s/'+shared.token+'?mode=student');

@@ -39,7 +39,6 @@ const WF_LABELS = {
 
 let cachedDigest = null;
 let cachedSeedStatus = null;
-let cachedRooms = null;
 let homeRefreshCtx = null;
 let homeDemoCleanup = () => {};
 
@@ -875,31 +874,6 @@ export function formatLocalDateTimeInput(ts) {
 export function renderProactiveCardsHTML(digest, state = null) {
   const cards = [];
 
-  for (const camp of digest.activeCampaigns || []) {
-    const pct = Math.min(100, Math.round((camp.completedCount / Math.max(1, camp.targetCount)) * 100));
-    const metaParts = [
-      camp.subject ? String(camp.subject) : '',
-      camp.grade ? `Lớp ${camp.grade}` : '',
-      camp.dueAt ? `Hạn: ${formatDateShort(camp.dueAt)}` : '',
-    ].filter(Boolean);
-    cards.push(`
-      <article class="proactive-card" data-campaign-id="${esc(camp.id)}">
-        <div class="proactive-card-head">
-          <h3 class="proactive-card-title"><button type="button" class="proactive-card-link" data-action="home-open-campaign" data-id="${esc(camp.id)}">${esc(camp.title)}</button></h3>
-          <span class="pill">${camp.completedCount}/${camp.targetCount} đề</span>
-        </div>
-        ${metaParts.length ? `<p class="proactive-card-msg">${esc(metaParts.join(' · '))}</p>` : ''}
-        <div class="proactive-progress" aria-label="Tiến độ ${pct}%"><span style="width:${pct}%"></span></div>
-        <p class="proactive-card-msg">${esc(camp.message || `Đã xong ${camp.completedCount}/${camp.targetCount} đề — Bấm soạn tiếp đề ${camp.nextOrdinal}`)}</p>
-        <div class="buttons">
-          <button type="button" class="primary tiny-btn" data-action="home-continue-campaign" data-id="${esc(camp.id)}" data-title="${esc(camp.title)}" data-subject="${esc(camp.subject || '')}" data-grade="${esc(camp.grade || '')}" data-ordinal="${camp.nextOrdinal}">Soạn tiếp đề ${camp.nextOrdinal}</button>
-          ${camp.completedCount >= camp.targetCount ? `<button type="button" class="tiny-btn" data-action="proactive-complete-campaign" data-id="${esc(camp.id)}">Hoàn thành</button>` : ''}
-          <button type="button" class="tiny-btn ghost" data-action="proactive-archive-campaign" data-id="${esc(camp.id)}">Lưu trữ</button>
-        </div>
-      </article>
-    `);
-  }
-
   for (const nudge of digest.nextDayReviewNudges || []) {
     cards.push(`
       <article class="proactive-card is-warn" data-review-exam="${esc(nudge.examId)}">
@@ -916,10 +890,8 @@ export function renderProactiveCardsHTML(digest, state = null) {
   }
 
   for (const dl of digest.urgentDeadlines || []) {
+    if (dl.source === 'campaign' || ['campaign','room'].includes(dl.targetType)) continue;
     const isRem = dl.source === 'reminder';
-    const campaignId = isRem
-      ? (dl.targetType === 'campaign' ? String(dl.targetId || '').trim() : '')
-      : dl.id;
     const attachedExamId =
       isRem && (dl.targetType === 'exam' || (!dl.targetType && dl.targetId))
         ? String(dl.targetId || '').trim()
@@ -932,7 +904,7 @@ export function renderProactiveCardsHTML(digest, state = null) {
     cards.push(`
       <article class="proactive-card is-urgent" data-deadline-id="${esc(dl.id)}">
         <div class="proactive-card-head">
-          <h3 class="proactive-card-title"><button type="button" class="proactive-card-link" data-action="${attachedExamId ? 'home-open-exam' : campaignId ? 'home-open-campaign' : 'open-proactive-center'}" data-id="${esc(attachedExamId || campaignId || dl.id)}">${esc(dl.title)}</button></h3>
+          <h3 class="proactive-card-title"><button type="button" class="proactive-card-link" data-action="${attachedExamId ? 'home-open-exam' : 'open-proactive-center'}" data-id="${esc(attachedExamId || dl.id)}">${esc(dl.title)}</button></h3>
           <span class="pill is-danger">${dl.overdue ? 'Quá hạn' : 'Sắp đến hạn'}</span>
         </div>
         <p class="proactive-card-msg">${esc(dl.message)}${dl.dueAt ? ` · ${esc(formatDateShort(dl.dueAt))}` : ''}</p>
@@ -942,7 +914,6 @@ export function renderProactiveCardsHTML(digest, state = null) {
             : ''
         }
         <div class="buttons">
-          ${campaignId ? `<button type="button" class="tiny-btn" data-action="home-open-campaign" data-id="${esc(campaignId)}">Mở chiến dịch</button>` : ''}
           ${
             isRem
               ? `${attachedExamId ? `<button type="button" class="tiny-btn primary" data-action="home-open-exam" data-id="${esc(attachedExamId)}">Mở đề</button>` : ''}
@@ -957,54 +928,29 @@ export function renderProactiveCardsHTML(digest, state = null) {
 
 
   if (!cards.length) {
-    return `<span class="home-proactive-empty-note">Chưa có chiến dịch hay nhắc lịch nào.</span>`;
+    return `<span class="home-proactive-empty-note">Chưa có nhắc lịch nào.</span>`;
   }
   return `<div class="home-proactive-grid">${cards.join('')}</div>`;
-}
-
-async function fetchHomeRoomsList() { return []; }
-
-function pickPreferredActiveRoom(rooms, currentExamId = '') {
-  const list = Array.isArray(rooms) ? rooms.filter((r) => r && r.id) : [];
-  if (!list.length) return null;
-  const openRooms = list.filter((r) => r.status === 'open');
-  const pool = openRooms.length ? openRooms : list;
-  return (
-    (currentExamId ? pool.find((r) => r.examId === currentExamId) : null) ||
-    pool.find((r) => Number(r.needsManualCount || 0) > 0) ||
-    pool.find((r) => Number(r.attemptCount || 0) > 0) ||
-    pool[0]
-  );
 }
 
 function computeHomeKpiSnapshot(
   state,
   digest = getCachedProactiveDigest(),
   seedStatus = cachedSeedStatus,
-  rooms = cachedRooms,
 ) {
   const localExamsCount = Array.isArray(state?.exams) ? state.exams.length : 0;
   const serverCounts = seedStatus?.counts || seedStatus?.seeded || seedStatus || {};
   const examCount = Math.max(localExamsCount, Number(serverCounts.exams || 0));
   const bankCount = serverCounts.question_bank ?? serverCounts.questionBank ?? null;
-  const liveRoomsCount = Array.isArray(rooms) ? rooms.length : null;
-  const roomCount = Math.max(
-    Number(serverCounts.exam_rooms ?? serverCounts.examRooms ?? digest?.pendingRoomGrading?.rooms?.length ?? 0),
-    liveRoomsCount ?? 0,
-  );
-  const submissionCount = serverCounts.submissions ?? digest?.pendingRoomGrading?.count ?? 0;
-  const openRoom = pickPreferredActiveRoom(rooms, state?.current || '');
-  const activeOpenRoom = openRoom && openRoom.status === 'open' ? openRoom : null;
   const reminderCount =
     (digest?.urgentDeadlines?.length || 0) +
-    (digest?.nextDayReviewNudges?.length || 0) +
-    (digest?.activeCampaigns?.length || 0);
-  return {examCount, bankCount, roomCount, submissionCount, reminderCount, activeOpenRoom};
+    (digest?.nextDayReviewNudges?.length || 0);
+  return {examCount, bankCount, reminderCount};
 }
 
-function updateHomeKpiDom(state, digest, seedStatus, rooms = cachedRooms) {
+function updateHomeKpiDom(state, digest, seedStatus) {
   if (typeof document === 'undefined') return;
-  const kpi = computeHomeKpiSnapshot(state, digest, seedStatus, rooms);
+  const kpi = computeHomeKpiSnapshot(state, digest, seedStatus);
   const examsEl = document.querySelector('[data-home-kpi="exams"]');
   if (examsEl) examsEl.textContent = String(kpi.examCount);
   const bankEl = document.querySelector('[data-home-kpi="bank"]');
@@ -1130,7 +1076,6 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
               <p>Trợ lý Chủ động: chiến dịch nhiều đề, nhắc rà soát và hạn nộp.</p>
             </div>
             <div class="buttons">
-              <button type="button" class="tiny-btn primary" data-action="open-new-campaign">Chiến dịch mới</button>
               <button type="button" class="tiny-btn primary" data-action="open-new-reminder">Nhắc lịch</button>
             </div>
           </div>
@@ -1170,7 +1115,6 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
           </div>
 
         </section>
-
 
 
         ${exams.length ? '' : recentSectionHTML}
@@ -1249,17 +1193,16 @@ export function mountHomeView(ctx) {
         void Promise.all([
           refreshProactiveUI(active),
           fetchWorkshopSeedStatus(hdrs),
-          fetchHomeRoomsList(hdrs),
-        ]).then(([, st, rms]) => {
-          updateHomeKpiDom(active?.getState?.(), getCachedProactiveDigest(), st, rms);
+        ]).then(([, st]) => {
+          updateHomeKpiDom(active?.getState?.(), getCachedProactiveDigest(), st);
         });
       });
     }
   }
   const headers = ctx?.workspaceHeaders?.() || {};
   void refreshProactiveUI(ctx);
-  void Promise.all([fetchWorkshopSeedStatus(headers), fetchHomeRoomsList(headers)]).then(([st, rms]) => {
-    updateHomeKpiDom(ctx?.getState?.(), getCachedProactiveDigest(), st, rms);
+  void fetchWorkshopSeedStatus(headers).then((st) => {
+    updateHomeKpiDom(ctx?.getState?.(), getCachedProactiveDigest(), st);
   });
 }
 
@@ -1348,7 +1291,6 @@ export async function openProactiveCenterModal(ctx) {
       <div class="proactive-center-head">
         <p class="hint" style="margin:0">${esc(digest.greeting)} · ${digest.badgeCount} mục cần chú ý</p>
         <div class="buttons">
-          <button type="button" class="tiny-btn" data-action="open-new-campaign">+ Chiến dịch mới</button>
           <button type="button" class="tiny-btn" data-action="open-new-reminder">+ Nhắc lịch</button>
         </div>
       </div>
@@ -1366,27 +1308,6 @@ export async function openProactiveCenterModal(ctx) {
   head.querySelector('.hint').textContent=`${latest.greeting} · ${latest.badgeCount} mục cần chú ý`;
   while(head.nextSibling)head.nextSibling.remove();
   head.insertAdjacentHTML('afterend',renderProactiveCardsHTML(latest,ctx?.getState?.()));
-}
-
-function openNewCampaignModal(ctx) {
-  const cur = ctx.exam?.() || {};
-  const returnProactive =
-    typeof document !== 'undefined' &&
-    Boolean(document.getElementById('dialog')?.open && document.querySelector('#dialog .proactive-center-head'));
-  ctx.modal(
-    'Tạo chiến dịch soạn nhiều đề',
-    `<form id="new-campaign-form" data-return-proactive="${returnProactive ? '1' : '0'}" style="display:flex;flex-direction:column;gap:10px">
-      <label>Tên chiến dịch<input name="title" required maxlength="200" placeholder="Ví dụ: Bộ 10 đề ôn tập Toán 9"></label>
-      <div class="grid3">
-        <label>Môn học<input name="subject" maxlength="80" value="${esc(cur.subject || 'Toán')}"></label>
-        <label>Lớp<input name="grade" maxlength="40" value="${esc(cur.grade || '9')}"></label>
-        <label>Số đề mục tiêu<input name="targetCount" type="number" min="1" max="200" value="10" required></label>
-      </div>
-      <label>Hạn hoàn thành (tùy chọn)<input name="dueAtLocal" type="datetime-local"></label>
-      <label>Ghi chú (tùy chọn)<textarea name="note" rows="2" maxlength="1000" placeholder="Ví dụ: Bám sát cấu trúc đề Sở GD&ĐT"></textarea></label>
-      <div class="modal-foot"><button type="button" data-action="close">Hủy</button><button type="submit" class="primary">Tạo chiến dịch</button></div>
-    </form>`,
-  );
 }
 
 export function openNewReminderModal(ctx) {
@@ -1475,39 +1396,6 @@ export function openNewReminderModal(ctx) {
   }
 }
 
-async function patchCampaignAction(cid, payload, successMessage, ctx) {
-  if (!cid) return;
-  let res;
-  try {
-    res = await fetch(`/api/campaigns/${encodeURIComponent(cid)}`, {
-      method: 'PATCH',
-      headers: {'Content-Type': 'application/json', ...(ctx?.workspaceHeaders?.() || {})},
-      body: JSON.stringify(payload),
-    });
-  } catch {
-    ctx?.toast?.('Không thể kết nối máy chủ để cập nhật chiến dịch. Thầy cô vui lòng thử lại.');
-    return;
-  }
-  if (!res || !res.ok) {
-    let detailMsg = '';
-    try {
-      const errData = await res.json();
-      detailMsg = errData?.detail || errData?.error || '';
-    } catch {}
-    ctx?.toast?.(
-      detailMsg
-        ? `Không thể cập nhật chiến dịch: ${detailMsg}`
-        : 'Không thể cập nhật chiến dịch. Vui lòng thử lại.',
-    );
-    return;
-  }
-  await refreshProactiveUI(ctx);
-  if (typeof document !== 'undefined' && document.getElementById('dialog')?.open) {
-    await openProactiveCenterModal(ctx);
-  }
-  ctx?.toast?.(successMessage);
-}
-
 async function patchReminderAction(rid, payload, successMessage, ctx) {
   if (!rid) return;
   let res;
@@ -1546,10 +1434,6 @@ export async function handleHomeAction(action, node, ctx) {
   if (action === 'home-new-matrix') { ctx.setViewMode('teaching-tools'); await ctx.act('teaching-matrix-new'); return true; }
   if (action === 'open-proactive-center') {
     await openProactiveCenterModal(ctx);
-    return true;
-  }
-  if (action === 'open-new-campaign') {
-    openNewCampaignModal(ctx);
     return true;
   }
   if (action === 'open-new-reminder') {
@@ -1666,9 +1550,8 @@ export async function handleHomeAction(action, node, ctx) {
       void refreshProactiveUI(ctx);
       void Promise.all([
         fetchWorkshopSeedStatus(ctx.workspaceHeaders?.() || {}),
-        fetchHomeRoomsList(ctx.workspaceHeaders?.() || {}),
-      ]).then(([st, rms]) => {
-        updateHomeKpiDom(ctx.getState?.(), getCachedProactiveDigest(), st, rms);
+      ]).then(([st]) => {
+        updateHomeKpiDom(ctx.getState?.(), getCachedProactiveDigest(), st);
       });
     } catch (err) {
       ctx.toast?.(err?.message || 'Chưa mở được bộ đề mẫu các môn.');
@@ -1748,71 +1631,6 @@ export async function handleHomeAction(action, node, ctx) {
     await openLessonPicker(ctx);
     return true;
   }
-  if (action === 'home-open-campaign') {
-    const cid = node?.dataset?.id || '';
-    const headers = ctx.workspaceHeaders?.() || {};
-    const digest = await fetchProactiveDigest(headers);
-    let campaign = digest.activeCampaigns?.find((item) => item.id === cid) || null;
-    if (!campaign && cid) {
-      try {
-        const res = await fetch('/api/campaigns', {headers});
-        if (!res.ok) throw new Error(String(res.status));
-        const {campaigns} = await res.json();
-        campaign = campaigns.find((item) => item.id === cid);
-      } catch {
-        ctx.toast?.('Không tải được danh sách chiến dịch. Vui lòng thử lại.');
-        return true;
-      }
-    }
-    if (campaign) {
-      ensureHomeStyles();
-      ctx.modal('Chi tiết chiến dịch', renderProactiveCardsHTML({activeCampaigns: [campaign]}, ctx.getState?.()));
-    } else {
-      ctx.toast?.('Không tìm thấy chiến dịch tương ứng. Vui lòng mở Trung tâm Trợ lý Chủ động để làm mới.');
-    }
-    return true;
-  }
-  if (action === 'home-continue-campaign') {
-    const cid = node.dataset.id;
-    const cTitle = node.dataset.title || 'Chiến dịch ôn tập';
-    const subject = node.dataset.subject || 'Toán';
-    const grade = node.dataset.grade || '10';
-    const ordinal = Number(node.dataset.ordinal || 1);
-    const examTitle = `${cTitle} · Đề số ${ordinal}`;
-    const createdExam = ctx.createBlankExamForHome?.({subject, grade, title: examTitle});
-    if (createdExam && cid) {
-      try {
-        await fetch(`/api/campaigns/${encodeURIComponent(cid)}/link-exam`, {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json', ...(ctx.workspaceHeaders?.() || {})},
-          body: JSON.stringify({examId: createdExam.id}),
-        });
-      } catch {}
-    }
-    const prompt = `Soạn đề số ${ordinal} cho chiến dịch "${cTitle}" môn ${subject} lớp ${grade}, bám sát chuẩn GDPT 2018.`;
-    const detail = {prompt, examId: createdExam?.id || null, campaignId: cid || null, subject, grade};
-    ctx.onAutoCreateExam?.(detail);
-    void refreshProactiveUI(ctx);
-    return true;
-  }
-  if (action === 'proactive-complete-campaign') {
-    await patchCampaignAction(
-      node.dataset.id,
-      {status: 'completed'},
-      'Đã đánh dấu hoàn thành chiến dịch.',
-      ctx,
-    );
-    return true;
-  }
-  if (action === 'proactive-archive-campaign') {
-    await patchCampaignAction(
-      node.dataset.id,
-      {status: 'archived'},
-      'Đã lưu trữ chiến dịch.',
-      ctx,
-    );
-    return true;
-  }
   if (action === 'proactive-done-reminder') {
     await patchReminderAction(
       node.dataset.id,
@@ -1858,67 +1676,11 @@ export async function handleHomeSubmit(form, ctx) {
     const createdExam = ctx.createBlankExamForHome?.({
       subject: intent.subject,
       grade: intent.grade,
-      title: intent.campaignTarget > 0 ? `${intent.title} · Đề số 1` : intent.title,
+      title: intent.title,
     });
-    let campaignId = null;
-    if (intent.campaignTarget >= 2) {
-      try {
-        const res = await fetch('/api/campaigns', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json', ...(ctx.workspaceHeaders?.() || {})},
-          body: JSON.stringify({
-            title: intent.title,
-            subject: intent.subject,
-            grade: intent.grade,
-            targetCount: intent.campaignTarget,
-            examIds: createdExam ? [createdExam.id] : [],
-          }),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          campaignId = data?.campaign?.id || null;
-        }
-      } catch {}
-    }
-    const detail = {prompt, examId: createdExam?.id || null, campaignId, subject: intent.subject, grade: intent.grade};
+    const detail = {prompt, examId: createdExam?.id || null, subject: intent.subject, grade: intent.grade};
     ctx.onAutoCreateExam?.(detail);
     void refreshProactiveUI(ctx);
-    return true;
-  }
-
-  if (form.id === 'new-campaign-form') {
-    const fd = new FormData(form);
-    const title = String(fd.get('title') || '').trim();
-    if (!title) throw Error('Nhập tên chiến dịch.');
-    const dueStr = String(fd.get('dueAtLocal') || '').trim();
-    const dueAt = dueStr ? new Date(dueStr).getTime() : null;
-    if (dueStr && !Number.isFinite(dueAt)) throw Error('Thời điểm hạn hoàn thành chưa hợp lệ.');
-    let res;
-    try {
-      res = await fetch('/api/campaigns', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json', ...(ctx.workspaceHeaders?.() || {})},
-        body: JSON.stringify({
-          title,
-          subject: String(fd.get('subject') || '').trim(),
-          grade: String(fd.get('grade') || '').trim(),
-          targetCount: Math.max(1, Number(fd.get('targetCount') || 5)),
-          dueAt: Number.isFinite(dueAt) ? dueAt : null,
-          note: String(fd.get('note') || '').trim(),
-        }),
-      });
-    } catch {
-      throw Error('Không thể kết nối máy chủ để tạo chiến dịch mới. Vui lòng thử lại.');
-    }
-    if (!res.ok) {
-      let detailMsg = '';
-      try {
-        const errData = await res.json();
-        detailMsg = errData?.detail || errData?.error || '';
-      } catch {}
-      throw Error(detailMsg ? `Chưa tạo được chiến dịch: ${detailMsg}` : 'Chưa tạo được chiến dịch mới. Vui lòng thử lại.');
-    }
-    await finishProactiveFormSubmit(form, ctx, 'Đã tạo chiến dịch soạn đề mới.');
     return true;
   }
 

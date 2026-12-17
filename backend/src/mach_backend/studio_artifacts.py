@@ -1526,6 +1526,7 @@ def register_studio_artifact_routes(
                 "Cần xác nhận quyền gửi tài liệu nguồn trước khi tạo học liệu Studio.",
                 http_status=403,
             )
+
         def _load_exam_and_facts():
             loaded_exam = store.read_single_exam(exam_id)
             with store.connect() as db:
@@ -1568,6 +1569,7 @@ def register_studio_artifact_routes(
         validated_payload = _validate_generated_payload(body.kind, payload)
         artifact_id = str(uuid4())
         now = time.time()
+
         def _save_artifact():
             with store.connect() as db:
                 ensure_studio_schema(db)

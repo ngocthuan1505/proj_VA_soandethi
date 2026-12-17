@@ -1,3 +1,4 @@
+import {openWorkspaceAssistant, toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir} from 'node:fs/promises';
@@ -14,14 +15,14 @@ for(const theme of ['light','dark']) test(`Bot AI và panel chia cửa sổ: ${t
   const page=await browser.newPage({viewport:{width:1600,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(base+'/#workspace');await page.locator('.paper').waitFor();
   await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;localStorage.setItem('mach_theme',theme);},theme);
-  const bot=page.locator('header.top .ai-button');await bot.waitFor();
+  const bot=page.locator('header.top .ai-button');await bot.waitFor({state:'attached'});
   assert.equal(await bot.locator('.ai-bot').count(),1);
   for(const width of [1600,1280,1270,1200,1100,960,768,760,640,390]){
    await page.setViewportSize({width,height:1000});
    await page.waitForFunction(()=>innerWidth>1270||!document.querySelector('.sidebar.open'));
-   await bot.click();await page.waitForFunction(()=>document.querySelector('aside.assistant')?.classList.contains('open'));
+   await openWorkspaceAssistant(page);await page.waitForFunction(()=>!document.querySelector('.workspace')?.classList.contains('chat-hidden'));
    assert.equal(await bot.getAttribute('aria-expanded'),'true');
-   await page.locator('aside.assistant [data-action="toggle-ai"],aside.assistant [data-action="toggle-chat"]').first().click();
+   await toggleWorkspaceAssistant(page);
    await page.waitForFunction(()=>document.querySelector('.workspace')?.classList.contains('chat-hidden'));
    if(width===1600&&process.env.PANEL_CAPTURE){await mkdir(process.env.PANEL_CAPTURE,{recursive:true});await page.screenshot({path:path.join(process.env.PANEL_CAPTURE,`bot-${theme}-1600.png`)});}
    if(width<=1270){
@@ -36,18 +37,18 @@ for(const theme of ['light','dark']) test(`Bot AI và panel chia cửa sổ: ${t
     if(width>760){assert.equal(geometry.position,'relative',JSON.stringify({width,geometry}));assert.ok(geometry.right<=geometry.mainLeft+1,JSON.stringify({width,geometry}));assert.ok(geometry.mainWidth>=300);}
     else{assert.equal(geometry.paperVisible,'hidden');assert.ok(geometry.top>=geometry.barBottom-1,JSON.stringify({width,geometry}));}
     if(process.env.PANEL_CAPTURE){await mkdir(process.env.PANEL_CAPTURE,{recursive:true});await page.screenshot({path:path.join(process.env.PANEL_CAPTURE,`panels-${theme}-${width}.png`)});}
-    await page.locator('.sidebar [data-action="collapse-outline"]').click();
+    await page.locator('[data-action="toggle-left"]:visible').first().click();
     await page.waitForFunction(()=>!document.querySelector('.sidebar.open'));
    }
   }
   await page.setViewportSize({width:960,height:1000});
   await page.locator('[data-action="toggle-left"]:visible').first().click();await page.locator('.sidebar.open').waitFor();
-  await page.setViewportSize({width:1440,height:1000});await bot.click();
+  await page.setViewportSize({width:1440,height:1000});await openWorkspaceAssistant(page);
   assert.equal(await page.locator('.sidebar.open').count(),1);
   await page.setViewportSize({width:960,height:1000});
   await page.waitForFunction(()=>!document.querySelector('.sidebar.open'));
-  assert.equal(await page.locator('aside.assistant.open').count(),1);
-  await page.locator('aside.assistant [data-action="toggle-ai"],aside.assistant [data-action="toggle-chat"]').first().click();
+  assert.equal(await page.locator('aside.assistant:visible').count(),1);
+  await toggleWorkspaceAssistant(page);
   await page.locator('[data-action="toggle-left"]:visible').first().click();await page.locator('.sidebar.open').waitFor();
   await page.setViewportSize({width:640,height:1000});
   await page.waitForFunction(()=>!document.querySelector('.sidebar.open'));

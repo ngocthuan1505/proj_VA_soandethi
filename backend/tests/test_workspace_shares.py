@@ -847,4 +847,3 @@ def test_state_for_campaigns_caches_by_revision_and_seed_status_uses_sql_count(
     monkeypatch.setattr(workshop_seed, "_kv_get", guard_kv_get)
     status = workshop_seed.get_workshop_seed_status(store, "local")
     assert status["counts"]["exams"] == 2
-

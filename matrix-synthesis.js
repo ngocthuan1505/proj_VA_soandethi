@@ -11,6 +11,16 @@ import { citationContextHTML } from './citation-context.js';
 import { requireMatrixJob, serverAiSummary } from './server-ai.js';
 import { renderMarkdownKatexHTML, dualSolutionGridHTML } from './reference.js';
 
+export function partialMatrixResultHTML(job) {
+  if (job?.status !== 'early_stopped') return '';
+  const questions = Array.isArray(job.partialQuestions) ? job.partialQuestions.filter(q => q && typeof q === 'object') : [];
+  if (!questions.length) return '<p>Đã dừng trước khi có câu hỏi đạt kiểm. Hãy thử lại hoặc kiểm tra kết nối AI.</p>';
+  return '<section class="matrix-partial-result"><h3>Đã kiểm xong ' + questions.length + '/' + esc(job.totalSlots ?? questions.length) + ' câu</h3><p>Đề chưa hoàn tất. Phần dưới đây chỉ để xem lại, chưa được lưu vào đề. Hãy tạo lại để có bộ đề đầy đủ.</p>' +
+    questions.map((q,i) => '<section class="matrix-review-question"><h4>Câu ' + (i+1) + '</h4>' + renderMarkdownKatexHTML(String(q.stem || '')) +
+      (Array.isArray(q.options) ? '<ol type="A">' + q.options.map(o => '<li>' + renderMarkdownKatexHTML(String(o)) + '</li>').join('') + '</ol>' : '') +
+      renderMarkdownKatexHTML(String(q.explanation || '')) + '</section>').join('') + '</section>';
+}
+
 let cachedAutoPilot = null;
 
 export const AUTO_CREATE_STEPS = [
@@ -1331,7 +1341,7 @@ export async function openMatrixSynthesis(c, options = {}) {
     const questions = job?.proposal?.questions || [];
     const unresolved = status.matrixAgent ? Object.entries(reviews).some(([i, r]) => r.observed !== questions[Number(i)]?.level || !r.contentOk) : questions.some((q, i) => reviews[String(i)]?.observed !== q.level || !reviews[String(i)]?.contentOk);
     $('matrix-review-summary').textContent = unresolved ? 'Còn góp ý chưa được xử lý. Mở “Góp ý câu này” ở các câu có nhận xét trước khi xác nhận lưu.' : '';
-    $('matrix-confirm-save').disabled = deciding || !sameExam() || job?.saved || lastCandidate?.jobId !== job?.jobId || !$('matrix-poll-retry').hidden || !questions.length || unresolved || (!inline && !$('matrix-final-check').checked);
+    $('matrix-confirm-save').disabled = deciding || job?.status !== 'complete' || !sameExam() || job?.saved || lastCandidate?.jobId !== job?.jobId || !$('matrix-poll-retry').hidden || !questions.length || unresolved || (!inline && !$('matrix-final-check').checked);
     if (!sameExam() && questions.length) $('matrix-review-summary').textContent = 'Đề đã thay đổi. Giữ bản vừa sửa và tạo lượt sinh mới trước khi chấp nhận.';
     syncPhase();
   }
@@ -1475,12 +1485,32 @@ export async function openMatrixSynthesis(c, options = {}) {
         paintTelemetry({ ...telemetryState, status: job.status || 'error' });
       }
       $('matrix-stop').disabled = true;
-      if (status.matrixAgent) showChecks(await api(base() + '/report'));
-      if (status.matrixAgent && canDownloadLog) { const audit = await api(base() + '/audit'); $('matrix-audit').textContent = audit.traceVerified ? 'Đã đối chiếu lời gọi công cụ với biên bản chi tiết' + (audit.successfulRepairObserved ? ' · có nhận lỗi, đổi nội dung và kiểm lại.' : '.') : 'Chưa xác minh đầy đủ biên bản chi tiết của lượt này.'; }
       lockSources(false); $('matrix-start').disabled = false; $('matrix-download').disabled = false;
       $('matrix-review-pack').disabled = job.status !== 'complete' || !status.matrixAgent;
-      if (job.status === 'complete') { setStatus('Đã soạn ' + job.proposal.questions.length + ' câu và tự kiểm. Đề xuất đang ở trên trang; chưa thay đề đã lưu.'); showProposal(); }
-      else { setStatus(job.status === 'cancelled' ? 'Đã dừng. Đề được giữ nguyên.' : 'Chưa hoàn tất. ' + (errorNames[job.errorCode] || job.errorCode) + '. Đề được giữ nguyên.'); syncPhase(); }
+      if (job.status === 'complete') {
+        setStatus('Đã soạn ' + job.proposal.questions.length + ' câu và tự kiểm. Đề xuất đang ở trên trang; chưa thay đề đã lưu.'); showProposal();
+      } else if (job.status === 'early_stopped') {
+        $('matrix-preview').innerHTML = partialMatrixResultHTML(job);
+        if (inline) { $('matrix-view-proposal').hidden = true; options.preview($('matrix-preview')); }
+        setStatus('Đã dừng sớm · ' + (job.partialQuestions?.length || 0) + '/' + (job.totalSlots || count) + ' câu đã kiểm. Đề chưa hoàn tất và chưa được lưu.');
+        updateConfirm();
+      } else {
+        const timedOut = ['timeout', 'provider_timeout'].includes(job.errorCode);
+        setStatus(job.status === 'cancelled' ? 'Đã dừng. Đề được giữ nguyên.' : timedOut ? 'Đã hết thời gian. AI chưa trả được bộ câu hỏi đạt kiểm; hãy thử lại hoặc kiểm tra kết nối AI. Đề được giữ nguyên.' : 'Chưa hoàn tất. ' + (errorNames[job.errorCode] || job.errorCode) + '. Đề được giữ nguyên.');
+        updateConfirm();
+      }
+      // Kết quả cuối phải hiện trước; lỗi tải báo cáo phụ không làm mất kết quả hoặc khóa nút.
+      const finishedId = job.jobId, finishedBase = base();
+      if (status.matrixAgent) {
+        void api(finishedBase + '/report').then(report => {
+          if (report && !closed && job?.jobId === finishedId) showChecks(report);
+        }).catch(() => {});
+      }
+      if (status.matrixAgent && canDownloadLog) {
+        void api(finishedBase + '/audit').then(audit => {
+          if (audit && !closed && job?.jobId === finishedId) $('matrix-audit').textContent = audit.traceVerified ? 'Đã đối chiếu lời gọi công cụ với biên bản chi tiết' + (audit.successfulRepairObserved ? ' · có nhận lỗi, đổi nội dung và kiểm lại.' : '.') : 'Chưa xác minh đầy đủ biên bản chi tiết của lượt này.';
+        }).catch(() => {});
+      }
     } catch {
       if (!closed) {
         $('matrix-status').dataset.error = 'true';

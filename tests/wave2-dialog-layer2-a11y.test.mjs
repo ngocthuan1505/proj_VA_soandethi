@@ -1,3 +1,4 @@
+import {openWorkspaceNotebook} from './open-workspace-notebook.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -83,7 +84,7 @@ test('Wave 2 Chrome + FastAPI: #dialog và #dialog-layer2 hỗ trợ aria-modal,
     await page.goto(`${base}/?view=workspace`, {waitUntil: 'domcontentloaded'});
     await page.locator('.paper .question').first().waitFor({state: 'visible', timeout: 10000});
 
-    await page.locator('[data-notebook-tab]').click();
+    await openWorkspaceNotebook(page);
     const openSourcesBtn = page.locator('.notebook-summary [data-action="assistant-sources"]').first();
     await openSourcesBtn.waitFor({state: 'visible', timeout: 10000});
     await openSourcesBtn.focus();

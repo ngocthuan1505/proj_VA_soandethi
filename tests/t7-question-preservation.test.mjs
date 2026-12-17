@@ -1,3 +1,4 @@
+import {openWorkspaceNotebook} from './open-workspace-notebook.mjs';
 import test from 'node:test';
 import {openExportWithPreflight} from './export-controls.mjs';
 import assert from 'node:assert/strict';
@@ -524,6 +525,7 @@ test('t7 · Chrome E2E + FastAPI restore: giữ E/F, bỏ chọn null, chuyển 
     const openQuestionMeta = async (qid) => {
       const card = page.locator(`#q-${qid}`);
       await card.scrollIntoViewIfNeeded();
+      await openWorkspaceNotebook(page);
       await page.locator('.sidebar [data-tab="outline"]').click();
       await page.locator(`.outline-item[data-id="${qid}"]`).click();
       await page.locator('.menu-button[data-menu="edit"]').click();
@@ -693,6 +695,7 @@ test('t7 · Chrome E2E + FastAPI restore: giữ E/F, bỏ chọn null, chuyển 
     await page.locator('[data-action="design-new-subject"][data-subject="Hoá học"]').click();
     await page.locator('[data-action="create-blank"]').click();
     await waitSaved();
+    await openWorkspaceNotebook(page);
     await page.locator('[data-action="tab"][data-tab="templates"]').click();
     const frameBtn = page.locator('[data-action="template-frame"]').first();
     await frameBtn.waitFor({state: 'visible'});
@@ -711,6 +714,7 @@ test('t7 · Chrome E2E + FastAPI restore: giữ E/F, bỏ chọn null, chuyển 
     await page.locator('[data-action="design-new-subject"][data-subject="Tiếng Anh"]').click();
     await page.locator('[data-action="create-blank"]').click();
     await waitSaved();
+    await openWorkspaceNotebook(page);
     await page.locator('[data-action="tab"][data-tab="templates"]').click();
     const englishFrame = page.locator('[data-action="template-frame"][data-subject="Tiếng Anh"]').first();
     await englishFrame.waitFor({state: 'visible'});

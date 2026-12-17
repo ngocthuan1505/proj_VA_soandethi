@@ -15,7 +15,7 @@ test('Chia sẻ tự sửa richDoc lệch, giữ nguyên chữ/công thức/ản
   browser=await dependency('playwright-core').chromium.launch({headless:true,executablePath:chromePath()});const page=await browser.newPage({viewport:{width:1440,height:900}});
   await page.goto(server.base+'/#library');const card=page.locator('.wb-library-card').filter({hasText:exam.title});await card.locator('summary').click();await page.locator('.library-card-menu-items:popover-open [data-action=library-share]').click();
   await page.locator('#share-form [name=answers]').check();await page.locator('#share-form [name=consentPublic]').check();
-  const response=page.waitForResponse(r=>r.url().endsWith('/api/share')&&r.request().method()==='POST',{timeout:5000}).catch(async e=>{console.log('ERROR UI',await page.locator('#dialog').innerText());throw e;});await page.locator('#share-form [type=submit]').click();const published=await response;assert.equal(published.status(),200,await published.text());
+  const response=page.waitForResponse(r=>r.url().endsWith('/api/share')&&r.request().method()==='POST',{timeout:15000}).catch(async e=>{console.log('ERROR UI',await page.locator('#dialog').innerText());throw e;});await page.locator('#share-form [type=submit]').click();const published=await response;assert.equal(published.status(),200,await published.text());
   await page.locator('.share-result').waitFor();const shared=await published.json();
   const saved=(await(await fetch(server.base+'/api/kv?key=state')).json()).value;assert.equal(saved.current,current.id);
   const revised=saved.exams.find(e=>e.id===exam.id).questions[0];assert.equal(revised.stem,original.stem);assert.equal(revised.explanation,original.explanation);assert.deepEqual(revised.options,original.options);

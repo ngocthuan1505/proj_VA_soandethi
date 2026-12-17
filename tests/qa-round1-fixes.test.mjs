@@ -287,7 +287,7 @@ test('QA-R1 Browser E2E (1280×720): #home gọn khoảng trắng, ảnh trong �
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
 
     // 5. Preflight ở 1280×720: có ngữ cảnh (đang mở Đáp án · GV), nút Sửa Câu X -> giữ bên phải, nút Word/PDF dễ thấy
-    await page.locator('header.top [data-action="menu"][data-menu="file"]').click();
+    await page.locator('.menubar [data-action="menu"][data-menu="file"]').click();
     await page.locator('.document-menu [data-action="export"]').click();
     await page.waitForSelector('#export-preflight-panel[data-preflight-loaded="true"]', {state:'attached'});
     assert.equal(await page.locator('#export-preflight-panel').isVisible(),false,'Kiểm tra trước xuất đã được ẩn theo giao diện hiện tại');

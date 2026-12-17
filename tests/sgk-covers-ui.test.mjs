@@ -1,3 +1,4 @@
+import {openWorkspaceNotebook} from './open-workspace-notebook.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp} from 'node:fs/promises';
@@ -14,6 +15,7 @@ test('Thêm nguồn: bìa SGK hiển thị và mở đúng PDF trên desktop/mob
   browser=await dependency('playwright-core').chromium.launch({headless:true,executablePath:chrome});
   const page=await browser.newPage({viewport:{width:1440,height:900}});
   await page.goto(server.base+'/#workspace');
+  await openWorkspaceNotebook(page);
   await page.locator('.notebook-actions [data-action="import-notebook-source"]').click();
   await page.locator('[data-source-picker="book"]').click();
   await page.locator('.textbook-card').first().waitFor();

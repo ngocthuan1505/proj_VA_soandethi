@@ -1633,24 +1633,39 @@ async def run_chunked_matrix_agent(
         )
 
         batch_job = job.model_copy(update={"slots": tuple(slot for _, slot in batch_items)})
-        batch_res = await _run_matrix_agent_single(
-            batch_job,
-            call,
-            emit,
-            max_attempts=max_attempts,
-            max_turns=per_batch_turns,
-            recheck_level_drift=recheck_level_drift,
-            reuse_passed_reviews=reuse_passed_reviews,
-            skip_explanation_on_blind_fail=skip_explanation_on_blind_fail,
-            prior_stems=running_prior,
-            should_stop=_effective_should_stop,
-            auto_finish_on_ok=auto_finish_on_ok,
-            _validate_full_plan=False,
-            ordinal_start=batch_items[0][0],
-            max_batch_calls=allocated_batch_calls,
-            loop_repeat_limit=4,
-            budget=budget,
-        )
+        try:
+            batch_res = await _run_matrix_agent_single(
+                batch_job,
+                call,
+                emit,
+                max_attempts=max_attempts,
+                max_turns=per_batch_turns,
+                recheck_level_drift=recheck_level_drift,
+                reuse_passed_reviews=reuse_passed_reviews,
+                skip_explanation_on_blind_fail=skip_explanation_on_blind_fail,
+                prior_stems=running_prior,
+                should_stop=_effective_should_stop,
+                auto_finish_on_ok=auto_finish_on_ok,
+                _validate_full_plan=False,
+                ordinal_start=batch_items[0][0],
+                max_batch_calls=allocated_batch_calls,
+                loop_repeat_limit=4,
+                budget=budget,
+            )
+        except AIError as error:
+            if not collected_by_index or error.code not in {
+                "timeout",
+                "provider_timeout",
+                "call_budget",
+            }:
+                raise
+            early_stopped = True
+            break
+        except TimeoutError:
+            if not collected_by_index:
+                raise
+            early_stopped = True
+            break
         batch_sec = round(time.perf_counter() - batch_started, 3)
         b_timings = batch_res.get("timings") if isinstance(batch_res.get("timings"), dict) else {}
         b_attempts = int(batch_res.get("generationAttempts", 0) or 0)

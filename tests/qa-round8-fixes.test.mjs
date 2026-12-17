@@ -1,3 +1,4 @@
+import {openWorkspaceNotebook} from './open-workspace-notebook.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -68,7 +69,7 @@ test('Round 8 Chrome + FastAPI: NFD diffText không tách dấu, xóa trắng ti
     await page.locator('.header-title').waitFor({state: 'visible'});
 
     // 1. NFD tiếng Việt trong diffText / Đối chiếu đoạn trích không cắt rời dấu tổ hợp
-    await page.locator('.menubar [data-menu="tools"]').click();
+    await page.locator('.menubar [data-menu="insert"]').click();
     await page.locator('.floating-panel [data-action="quotes"]').click();
     await page.locator('.version-text').first().waitFor({state: 'visible'});
     const diffAudit = await page.evaluate(() => {
@@ -169,7 +170,7 @@ test('Round 8 Chrome + FastAPI: NFD diffText không tách dấu, xóa trắng ti
       mimeType: 'image/png',
       buffer: pngBytes,
     });
-    await page.locator('[data-notebook-tab]').first().click();
+    await openWorkspaceNotebook(page);
     await page.locator('.notebook-source-open').filter({hasText:'scan-r8.png'}).click();
     await page.locator('.source-reader-original').waitFor({state:'visible'});
     assert.equal(await page.locator('#source-ocr-form,[data-action="source-extract"],[data-action="local-ocr-source"]').count(),0);

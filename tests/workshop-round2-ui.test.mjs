@@ -1,4 +1,5 @@
-import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
+import {openWorkspaceNotebook} from './open-workspace-notebook.mjs';
+import {openWorkspaceAssistant, toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
@@ -339,13 +340,13 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
 
     // W5 top-rail: 4 core buttons + command + dropdown Mở rộng chứa Ma trận & đặc tả và Phân tích chất lượng đề (bỏ Phòng thi)
     const railDirectCount = await page.locator('.design-rail > button').count();
-    assert.equal(railDirectCount, 5); // Trang chủ, Soạn đề, Kho đề, Ngân hàng, Tìm nhanh
-    assert.equal(await page.locator('.design-rail .teaching-nav > summary').innerText().then((s) => s.trim()), 'Mở rộng');
+    assert.equal(railDirectCount, 4); // Trang chủ, Soạn đề, Kho đề, Ngân hàng, Tìm nhanh
+    assert.equal(await page.locator('.design-rail .teaching-nav > summary').innerText().then((s) => s.trim()), 'Kho đề');
     assert.deepEqual(await page.locator('.design-rail .teaching-nav-menu button').evaluateAll(
       buttons => buttons.map(button => button.dataset.action).sort()),
-      ['design-teaching-tools', 'exam-analytics']);
-    await page.locator('.design-rail .teaching-nav > summary').click();
-    await page.locator('.teaching-nav-menu [data-action="exam-analytics"]').click();
+      ['community-exams', 'library']);
+    await page.locator('.menubar [data-menu="tools"]').click();
+    await page.locator('.document-menu [data-action="exam-analytics"]').click();
     await page.locator('#dialog[open] .analytics-modal').waitFor({state: 'visible'});
     await page.locator('#dialog [data-action="close"]').first().click();
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
@@ -383,7 +384,7 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
     assert.equal(await page.evaluate(() => Boolean(window.__xss1)), false);
 
     // W5 export .tex button calls POST /api/export/latex & downloads real .tex
-    await page.locator('header.top [data-action="menu"][data-menu="file"]').click();
+    await page.locator('.menubar [data-action="menu"][data-menu="file"]').click();
     await page.locator('.document-menu [data-action="export"]').click();
     await revealExportControl(page, '#dialog [data-action="export-latex"][data-teacher="true"]');
     await page.locator('#dialog[open] [data-action="export-latex"][data-teacher="true"]').waitFor({state: 'visible'});
@@ -416,7 +417,7 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
 
     // W5 toggles & payload + W9 selected question sync (compact composer hides quick chips)
-    await toggleWorkspaceAssistant(page);
+    await openWorkspaceAssistant(page);
     await page.locator('#chat-input').waitFor({state: 'visible'});
     await page.locator('#q-q-r2-2 .q-label').click();
     assert.equal(await page.locator('#workbench-quick-chips').isVisible(), false);
@@ -433,7 +434,7 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
       'Sửa đáp án câu 2',
     ]);
 
-    await page.locator('[data-notebook-tab]').click();
+    await openWorkspaceNotebook(page);
     await page.locator('.notebook-summary [data-action="assistant-sources"]').click();
     await page.locator('#assistant-source-form [name="strictTeacherOnly"]').check();
     await page.locator('#assistant-source-form [name="curriculumCustomSource"]').check();
@@ -481,13 +482,16 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
     await page.keyboard.press('Backspace');
     await page.keyboard.press('Backspace');
 
+    const beforeLocalUndo = await qNewStemEditor.innerText();
     await page.keyboard.press('ControlOrMeta+z');
     assert.equal(await page.locator('.paper .question').count(), 2, 'Ctrl+Z trong editor tuyệt đối không được xóa câu hỏi');
     const afterLocalUndo = await qNewStemEditor.innerText();
-    assert.ok(!afterLocalUndo.includes('Dong thu h'), `Ctrl+Z phải hoàn tác văn bản cục bộ, nhận được: ${afterLocalUndo}`);
+    assert.notEqual(afterLocalUndo, beforeLocalUndo, 'Ctrl+Z phải đổi văn bản trong editor');
+    assert.ok(afterLocalUndo.startsWith('Van ban thu nghiem'), 'Hoàn tác phải giữ nhóm văn bản trước đó');
 
     await page.keyboard.press('ControlOrMeta+y');
     assert.equal(await page.locator('.paper .question').count(), 2, 'Ctrl+Y trong editor không được nổi bọt làm lệch đề');
+    assert.equal(await qNewStemEditor.innerText(), beforeLocalUndo, 'Ctrl+Y phải khôi phục đúng văn bản trước hoàn tác');
 
     assert.deepEqual(pageErrors, []);
   } finally {

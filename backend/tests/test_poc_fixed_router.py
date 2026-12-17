@@ -706,8 +706,8 @@ def test_chat_endpoint_routes_via_fixed_task_router_agy_gemini_deepseek_ollama(
             assert r3.status_code == 200, r3.text
             assert r3.json()["providerUsed"] == "gemini_flash"
             assert r3.json()["modelUsed"] == "gemini-4-hydrogen"
+            # AGY vừa mất kết nối ở lượt trước: bỏ qua ngay trong thời gian tạm nghỉ.
             assert order == [
-                "agy",
                 "gateway:deepseek-v4-pro",
                 "gateway:deepseek-v4.1-flash",
                 "gemini:gemini-4-hydrogen",

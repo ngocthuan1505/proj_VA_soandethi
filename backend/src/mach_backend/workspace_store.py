@@ -173,9 +173,7 @@ class WorkspaceStore:
             raise AIError("exam_not_found", "Chưa có workspace để sinh đề.")
         rev, raw_exam = int(row[0]), row[1]
         if raw_exam is None:
-            type_row = db.execute(
-                "SELECT json_type(value) FROM kv WHERE key='state'"
-            ).fetchone()
+            type_row = db.execute("SELECT json_type(value) FROM kv WHERE key='state'").fetchone()
             if not type_row or type_row[0] != "object":
                 raise AIError("exam_not_found", "Chưa có workspace để sinh đề.")
             raise AIError("exam_not_found", "Không tìm thấy đề đang mở.")

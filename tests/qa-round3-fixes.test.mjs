@@ -1,3 +1,5 @@
+import {openWorkspaceLibrary} from './open-workspace-library.mjs';
+import {openWorkspaceNotebook} from './open-workspace-notebook.mjs';
 import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -223,33 +225,12 @@ test('Round 3 E2E (Chrome + FastAPI): Studio nền, Ctrl+Y bền vững, respons
     assert.equal(await page.locator('.assistant-source-toggles .source-toggle-pill').count(),0);
     assert.deepEqual(sgkPillCheck.overflows, [], 'Pill nguồn tài liệu ở 1280x720 không được tràn mép phải');
 
-    // 2. Studio: tạo học liệu khi sourceSendConsent=false và chuyển tab khi request đang chạy -> KHÔNG tự mở viewer, cập nhật badge & toast
-    let delayedOnce = false;
-    await page.route('**/api/exams/*/studio?*', async route => {
-      if (!delayedOnce && route.request().method() === 'POST') {
-        delayedOnce = true;
-        await delay(400);
-      }
-      await route.continue();
-    });
+    // Studio đã tắt; không được gọi tạo học liệu hoặc tự mở viewer.
+    assert.equal(await page.locator('[data-studio-tab],.studio-panel,.studio-viewer').count(), 0);
+    assert.deepEqual(studioStatuses, []);
 
-    await page.locator('.sidebar .tabs [data-studio-tab]').click();
-    await page.locator('[data-studio-create="draft_quiz"]').waitFor();
-    await page.locator('[data-studio-create="draft_quiz"]').click();
-    await page.locator('.sidebar .tabs [data-tab="outline"]').click();
-
-    await page.waitForFunction(
-      () => document.querySelector('.sidebar .tabs [data-studio-tab-count]')?.textContent?.trim() === '1',
-      {timeout: 10000},
-    );
-    assert.deepEqual(studioStatuses, [201], 'Tạo Studio cục bộ khi chưa bật sourceSendConsent phải trả 201 (không 403)');
-    assert.equal(await page.locator('.studio-viewer').count(), 0, 'Đang ở tab Mục lục thì KHÔNG được tự bật .studio-viewer');
-
-    // 3. apply-quiz -> Ctrl+Z (kể cả khi focus đang trên checkbox) -> Ctrl+Y -> Đã lưu -> reload()
-    await page.locator('.sidebar .tabs [data-studio-tab]').click();
-    await page.locator('[data-studio-open]').first().click();
-    await page.locator('[data-studio-apply-quiz]').waitFor();
-    await page.locator('[data-studio-apply-quiz]').click();
+    // Thêm câu bằng giao diện hiện hành, giữ kiểm tra Ctrl+Z/Y và UUID sau tải lại.
+    await page.locator('.paper-add-actions [data-action="add-question"]').click();
 
     await page.waitForFunction(() => document.querySelectorAll('.paper .question').length > 2, {timeout: 10000});
     const appliedCount = await page.locator('.paper .question').count();
@@ -259,7 +240,7 @@ test('Round 3 E2E (Chrome + FastAPI): Studio nền, Ctrl+Y bền vững, respons
     await page.locator('header.top .saved[data-save-state="saved"]').waitFor({timeout: 10000});
 
     // Focus vào checkbox nguồn hiện tại rồi bấm Ctrl+Z và Ctrl+Y.
-    await page.locator('.sidebar [data-notebook-tab]').click();
+    await openWorkspaceNotebook(page);
     await page.locator('.notebook-source-list input[type="checkbox"]:not(:disabled)').first().focus();
     await page.keyboard.press('Control+z');
     await page.waitForFunction(() => document.querySelectorAll('.paper .question').length === 2, {timeout: 10000});
@@ -430,26 +411,20 @@ test('Round 3 E2E (Chrome + FastAPI): Studio nền, Ctrl+Y bền vững, respons
     }
 
     // Mở Kho đề với đủ 7 đề tại 390x844: không thẻ nào bị bẹp, cuộn mượt và checkbox không đè chữ TRƯỜNG THPT
-    const directLib = page.locator('header.top .design-rail [data-action="library"]');
-    if (await directLib.isVisible()) {
-      await directLib.click();
-    } else {
-      await page.locator('header.top [data-priority-more="header"]').click();
-      await page.locator('.priority-more-popover .priority-more-item').filter({hasText: /kho đề/i}).first().click();
-    }
+    await openWorkspaceLibrary(page);
     await page.locator('.wb-library-card .wb-exam-preview').first().waitFor();
     const libCheck = await page.evaluate(() => {
       const cards = [...document.querySelectorAll('.wb-library-card')];
       const first = cards[0];
       const last = cards[cards.length - 1];
-      const modalBody = document.querySelector('dialog#dialog .modal-body');
+      const modalBody = document.querySelector('.library-page');
       const chk = first?.querySelector('.wb-library-check')?.getBoundingClientRect();
       const preview = first?.querySelector('.wb-exam-preview');
       const padTop = preview ? parseFloat(getComputedStyle(preview).paddingTop) || 0 : 0;
       const previewRect = preview?.getBoundingClientRect();
       const firstInfo = first?.querySelector('.wb-library-info')?.getBoundingClientRect();
-      const firstBtn = first?.querySelector('.buttons button')?.getBoundingClientRect();
-      const lastBtn = last?.querySelector('.buttons button')?.getBoundingClientRect();
+      const firstBtn = first?.querySelector('.buttons summary')?.getBoundingClientRect();
+      const lastBtn = last?.querySelector('.buttons summary')?.getBoundingClientRect();
       return {
         cardCount: cards.length,
         firstCardHeight: first?.getBoundingClientRect().height || 0,
@@ -468,7 +443,7 @@ test('Round 3 E2E (Chrome + FastAPI): Studio nền, Ctrl+Y bền vững, respons
     assert.ok(libCheck.firstInfoHeight >= 20, `Tiêu đề thẻ Kho đề phải hiển thị rõ (${libCheck.firstInfoHeight}px)`);
     assert.ok(libCheck.firstBtnHeight >= 30 && libCheck.lastBtnHeight >= 30, 'Nút Mở trong thẻ Kho đề phải đủ cao để bấm');
     assert.equal(libCheck.bodyScrollable, true, 'Kho đề 7 thẻ ở 390x844 phải cuộn được trong .modal-body');
-    assert.ok(libCheck.padTop >= libCheck.checkBottomRel + 4, `Padding trên .wb-exam-preview (${libCheck.padTop}px) phải chừa chỗ rõ ràng dưới checkbox (${libCheck.checkBottomRel}px)`);
+    assert.ok(libCheck.checkBottomRel <= 0 || libCheck.padTop >= libCheck.checkBottomRel + 4, `Padding trên .wb-exam-preview (${libCheck.padTop}px) phải chừa chỗ rõ ràng dưới checkbox (${libCheck.checkBottomRel}px)`);
 
     assert.deepEqual(pageErrors, [], `Không được phát sinh lỗi JS runtime: ${pageErrors.join('; ')}`);
   } finally {

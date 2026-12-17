@@ -220,6 +220,43 @@ def _parse_grade_int(value: Any, fallback: int = 9) -> int:
     return fallback
 
 
+def source_request_context(prompt: str, sources: list[dict]) -> tuple[str | None, bool]:
+    """Môn từ tiêu đề/học phần của nguồn; không lấy môn của đề đang mở làm căn cứ."""
+    subjects: set[str] = set()
+    university = False
+    for source in sources:
+        name = str(source.get("name") or "")
+        header = str(source.get("text") or "")[:600]
+        course = re.search(
+            r"(?:tên học phần|học phần|môn học)\s*[:：]\s*([^\n]{1,100})", header, re.I
+        )
+        title = name + (" " + course.group(1) if course else "")
+        if re.search(r"vi tích phân|calculus|giải tích|đại số tuyến tính", title, re.I):
+            subjects.add("Toán")
+        else:
+            subjects.update(
+                label for pattern, label in _SUBJECT_PATTERNS if re.search(pattern, title, re.I)
+            )
+        university |= bool(
+            re.search(r"đại học|học phần|vi tích phân|calculus", title + " " + header, re.I)
+        )
+    if len(subjects) > 1:
+        raise AIError(
+            "source_subject_mismatch",
+            "Nguồn đã chọn thuộc nhiều môn. Hãy chọn nguồn cùng môn để tạo đề.",
+        )
+    subject = next(iter(subjects), None)
+    explicit = next(
+        (label for pattern, label in _SUBJECT_PATTERNS if re.search(pattern, prompt, re.I)), None
+    )
+    if subject and explicit and explicit != subject:
+        raise AIError(
+            "source_subject_mismatch",
+            "Môn trong yêu cầu khác tài liệu đã chọn. Hãy kiểm tra lại nguồn và môn.",
+        )
+    return subject, university
+
+
 def infer_exam_request_params(
     prompt: str,
     *,
@@ -1760,8 +1797,10 @@ async def _run_auto_independent_checks(
             used_same_family_fallback = False
             try:
                 if active_agent_call is not None:
-                    out = active_agent_call(M06_BLIND_SOLVE, blind_body)
-                    raw_res = await out if inspect.isawaitable(out) else out
+                    remaining = getattr(budget, "remaining", None)
+                    async with asyncio.timeout(remaining() if callable(remaining) else None):
+                        out = active_agent_call(M06_BLIND_SOLVE, blind_body)
+                        raw_res = await out if inspect.isawaitable(out) else out
                 elif router is not None and has_live:
                     try:
                         raw_res = await router(
@@ -2147,13 +2186,6 @@ def register_auto_create_routes(
                 duration_minutes=body.durationMinutes,
                 exam=stored_exam,
             )
-            validate_gdpt2018_text(
-                body.prompt,
-                subject=inferred["subject"],
-                grade=inferred["grade"],
-                curriculum_mode=curriculum_mode,
-                context_label="Yêu cầu tạo đề",
-            )
         except AIError as err:
             return JSONResponse({"code": err.code, "error": str(err)}, status_code=422)
 
@@ -2171,6 +2203,39 @@ def register_auto_create_routes(
             sources = _collect_sources_for_request(
                 body, stored_exam, strict_teacher_only=strict_teacher
             )
+        try:
+            source_subject, university_source = source_request_context(body.prompt, sources)
+            if source_subject:
+                inferred["subject"] = source_subject
+            if university_source:
+                curriculum_mode = "custom_source"
+            wants_source = bool(
+                re.search(
+                    r"(?:theo|từ|dựa).{0,100}(?:file|tệp|pdf|tài liệu|nguồn)",
+                    body.prompt,
+                    re.I,
+                )
+            )
+            if (
+                body.sourceIds
+                or body.sources
+                or (stored_exam or {}).get("assistantSources")
+                or wants_source
+            ) and not sources:
+                raise AIError(
+                    "missing_source",
+                    "Tài liệu đã chọn chưa có nội dung đọc được. "
+                    "Chờ đọc/OCR xong trước khi tạo đề.",
+                )
+            validate_gdpt2018_text(
+                body.prompt,
+                subject=inferred["subject"],
+                grade=inferred["grade"],
+                curriculum_mode=curriculum_mode,
+                context_label="Yêu cầu tạo đề",
+            )
+        except AIError as error:
+            return JSONResponse({"code": error.code, "error": str(error)}, status_code=422)
         if strict_teacher and not sources:
             return JSONResponse(
                 {
@@ -2222,6 +2287,18 @@ def register_auto_create_routes(
                 if cleaned and cleaned not in models_used:
                     models_used.append(cleaned)
 
+            if active_lock.locked():
+                yield _sse_frame(
+                    "error",
+                    {
+                        "code": "job_limit",
+                        "error": (
+                            "Đang có tác vụ AI khác. Chờ lượt đó kết thúc rồi tạo lại; "
+                            "yêu cầu này chưa chạy."
+                        ),
+                    },
+                )
+                return
             async with active_lock:
                 run_log = RunLog(Path(log_root) / "auto-create-logs" / str(uuid4()))
                 ext_policy = ext_policy_outer
@@ -2356,9 +2433,9 @@ def register_auto_create_routes(
                         plan = None
                         # Hợp đồng đề xuất cơ cấu qua AI chỉ nhận tối đa 30 câu.
                         if (
-                            plan_req.count or 0
-                        ) <= AUTO_AI_PLANNING_MAX_QUESTIONS and not budget.near_deadline(
-                            reserve_seconds=deadline_reserve
+                            time_preset_outer != "fast"
+                            and (plan_req.count or 0) <= AUTO_AI_PLANNING_MAX_QUESTIONS
+                            and not budget.near_deadline(reserve_seconds=deadline_reserve)
                         ):
                             try:
                                 # Luồng có cơ cấu dự phòng tại máy. Dành phần lớn thời gian
@@ -2394,15 +2471,35 @@ def register_auto_create_routes(
                         plan_seconds = round(time.perf_counter() - plan_started, 3)
 
                         matrix_rows: list[dict[str, Any]] = list(plan["matrix"])
+                        source_course = (
+                            str(sources[0].get("name") or "Tài liệu học phần")[:100]
+                            if sources
+                            else ""
+                        )
+                        if university_source and plan_fallback:
+                            matrix_rows = [
+                                {**row, "topic": f"{source_course} · Mục {idx + 1}"}
+                                for idx, row in enumerate(matrix_rows)
+                            ]
                         slots = matrix_slots(matrix_rows)
                         meta = plan.get("metadata") or {}
                         default_title = (
                             f"Đề kiểm tra {inferred['term']} · "
                             f"{inferred['subject']} {inferred['grade']}"
                         )
-                        exam_title = str(meta.get("title") or default_title)
-                        exam_subject = str(meta.get("subject") or inferred["subject"])
-                        exam_grade = str(meta.get("grade") or inferred["grade"])
+                        exam_title = (
+                            f"Đề theo học phần · {source_course}"
+                            if university_source
+                            else str(meta.get("title") or default_title)
+                        )
+                        exam_subject = str(
+                            source_subject or meta.get("subject") or inferred["subject"]
+                        )
+                        exam_grade = (
+                            "Đại học"
+                            if university_source
+                            else str(meta.get("grade") or inferred["grade"])
+                        )
                         exam_minutes = int(meta.get("minutes") or inferred["minutes"])
 
                         yield _sse_frame(
@@ -2808,15 +2905,30 @@ def register_auto_create_routes(
                             try:
                                 while True:
                                     try:
-                                        item = await asyncio.wait_for(queue.get(), timeout=15.0)
+                                        item = await asyncio.wait_for(
+                                            queue.get(),
+                                            timeout=min(
+                                                15.0,
+                                                max(
+                                                    0.01,
+                                                    budget.seconds
+                                                    - (time.monotonic() - budget.started),
+                                                ),
+                                            ),
+                                        )
                                     except TimeoutError:
+                                        if budget.near_deadline(reserve_seconds=0):
+                                            budget_stopped = True
+                                            stop_reason = "timeout"
+                                            break
                                         yield ": ping\n\n"
                                         continue
                                     if item is None:
                                         break
                                     ev_name, ev_data = item
                                     yield _sse_frame(ev_name, ev_data)
-                                await all_batches
+                                if not budget_stopped:
+                                    await all_batches
                             finally:
                                 with anyio.CancelScope(shield=True):
                                     for task in [*batch_tasks, signal_task]:
