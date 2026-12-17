@@ -17,13 +17,6 @@ from typing import Any
 from uuid import UUID, uuid5
 
 from mach_backend.campaigns import VN_TZ, ensure_campaign_tables
-from mach_backend.exam_rooms import (
-    _ensure_schema as ensure_exam_rooms_schema,
-)
-from mach_backend.exam_rooms import (
-    _grade_attempt_tx,
-    _snapshot_exam_for_room,
-)
 from mach_backend.matrix_templates import (
     MatrixTemplateCreate,
     _compute_totals,
@@ -40,9 +33,6 @@ from mach_backend.workspace_shares import search_text as share_search_text
 
 WORKSHOP_NAMESPACE = UUID("8b7d4e10-2026-4c12-9a01-771122334455")
 WORKSHOP_SEEDED_KEY = "workshop_seeded"
-DEMO_ROOM_ID = "ws-demo-room-bgd2025"
-DEMO_ROOM_CODE = "WS2025"
-DEMO_CAMPAIGN_ID = "ws-demo-campaign-workshop-2026"
 _QUESTION_BLOCK_FIELDS: tuple[str, ...] = (
     "answer",
     "answerText",
@@ -131,13 +121,6 @@ def _owner_suffix(owner_id: str) -> str:
     if owner_id == "local":
         return ""
     return "-" + hashlib.sha256(owner_id.encode("utf-8")).hexdigest()[:8]
-
-
-def _demo_room_identity(owner_id: str) -> tuple[str, str]:
-    if owner_id == "local":
-        return DEMO_ROOM_ID, DEMO_ROOM_CODE
-    tag = hashlib.sha256(owner_id.encode("utf-8")).hexdigest()[:8]
-    return f"{DEMO_ROOM_ID}-{tag}", f"{DEMO_ROOM_CODE}{tag.upper()}"
 
 
 def _ensure_shares_schema(db: sqlite3.Connection) -> None:
@@ -2825,347 +2808,7 @@ def _render_simple_share_html(exam: dict[str, Any]) -> str:
     )
 
 
-def _seed_exam_room_and_submissions(
-    db: sqlite3.Connection,
-    owner_id: str,
-    math_exam: dict[str, Any],
-    now_ms: int,
-) -> tuple[int, int]:
-    ensure_exam_rooms_schema(db)
-    inserted_rooms = 0
-    inserted_attempts = 0
-    room_id_target, room_code_target = _demo_room_identity(owner_id)
-
-    existing_room = db.execute(
-        "SELECT id, teacher_snapshot_json FROM exam_rooms WHERE id = ? OR room_code = ?",
-        (room_id_target, room_code_target),
-    ).fetchone()
-
-    if existing_room is None:
-        snap, total_p100 = _snapshot_exam_for_room(math_exam)
-        db.execute(
-            """
-            INSERT INTO exam_rooms (
-                id, owner_id, exam_id, exam_revision, room_code, pin_hash, pin_salt,
-                mode, title, class_label, status, allow_lan, duration_minutes,
-                opens_at, deadline_at, max_attempts, shuffle_questions, shuffle_options,
-                variant_config_json, result_policy, release_results_after_close,
-                require_fullscreen, max_tab_switches, teacher_snapshot_json,
-                total_points_p100, created_at, updated_at
-            ) VALUES (
-                ?, ?, ?, ?, ?, '', '',
-                'exam', ?, ?, 'open', 0, ?,
-                NULL, NULL, 1, 0, 0,
-                '{}', 'score_and_answers', 0,
-                0, 3, ?,
-                ?, ?, ?
-            )
-            """,
-            (
-                room_id_target,
-                owner_id,
-                math_exam["id"],
-                int(math_exam.get("revision") or 1),
-                room_code_target,
-                "Phòng thi Workshop BGD 2025 · Toán 12",
-                "12A1 · Workshop",
-                int(math_exam.get("minutes") or 90),
-                json.dumps(snap, ensure_ascii=False, allow_nan=False),
-                total_p100,
-                now_ms - 7_200_000,
-                now_ms - 3_600_000,
-            ),
-        )
-        room_id = room_id_target
-        inserted_rooms = 1
-    else:
-        room_id = str(existing_room[0])
-        snap = json.loads(existing_room[1])
-
-    questions = [q for q in (snap.get("questions") or []) if isinstance(q, dict)]
-    mcq_qs = [q for q in questions if q.get("type") == "mcq"]
-    tf_qs = [q for q in questions if q.get("type") == "truefalse"]
-    short_qs = [q for q in questions if q.get("type") == "short"]
-    essay_qs = [q for q in questions if q.get("type") == "essay"]
-
-    def _tf_with_matches(truth: list[bool], match_count: int) -> list[bool]:
-        out = list(truth)
-        flips = max(0, min(4, 4 - match_count))
-        for idx in range(flips):
-            pos = 3 - idx
-            out[pos] = not out[pos]
-        return out
-
-    # 7 bài nộp thực tế phủ đều phổ điểm 0–10, có câu Đ/S đúng 3/4 ý & 1 bài tự luận đang chờ chấm.
-    profiles: list[dict[str, Any]] = [
-        {
-            "id": "ws-demo-attempt-01",
-            "name": "Nguyễn Minh Anh",
-            "code": "250101",
-            "cls": "12A1",
-            "mcq_correct": 12,
-            "tf_matches": [4, 4, 4, 4],
-            "short_correct": 5,
-            "essay_text": (
-                "a) Với m = 1, y' = 3x² - 6x = 0 ⇔ x = 0 (CĐ y = 0) hoặc x = 2 (CT y = "
-                "-4).\nb) Đường thẳng qua hai điểm cực trị là 2x + y - m(m² - 1) = 0; tính "
-                "được AB = 2√5 và giải phương trình diện tích tìm đúng m."
-            ),
-            "essay_score_p100": 150,
-            "tab_switches": 0,
-            "offset_min": 55,
-        },
-        {
-            "id": "ws-demo-attempt-02",
-            "name": "Trần Quốc Bảo",
-            "code": "250102",
-            "cls": "12A1",
-            "mcq_correct": 10,
-            "tf_matches": [4, 3, 4, 4],  # 3/4 ý đúng ở câu Đ/S số 2!
-            "short_correct": 4,
-            "essay_text": (
-                "a) Tìm đúng cực đại (0; 0) và cực tiểu (2; -4).\nb) Lập đúng phương trình "
-                "đường thẳng đi qua hai điểm cực trị, còn thiếu bước kết luận trường hợp âm."
-            ),
-            "essay_score_p100": 125,
-            "tab_switches": 0,
-            "offset_min": 50,
-        },
-        {
-            "id": "ws-demo-attempt-03",
-            "name": "Lê Thảo Nguyên",
-            "code": "250103",
-            "cls": "12A1",
-            "mcq_correct": 9,
-            "tf_matches": [4, 3, 4, 2],  # 3/4 ý đúng ở câu Đ/S số 2 + chờ chấm tự luận!
-            "short_correct": 4,
-            "essay_text": (
-                "a) Khi m = 1 ta có y = x³ - 3x², y' = 3x² - 6x. Bảng biến thiên cho cực đại "
-                "tại x = 0 (y = 0) và cực tiểu tại x = 2 (y = -4).\nb) Với mọi m, y' = 3(x - "
-                "m + 1)(x - m - 1) = 0 có hai nghiệm phân biệt x₁ = m - 1, x₂ = m + 1. Đường "
-                "thẳng AB: y = -2x + m³ - m. Em tính d(O, AB) = |m³ - m|/√5 và giải "
-                "S_OAB = 2."
-            ),
-            "essay_score_p100": None,  # Chờ giáo viên chấm trên Cockpit!
-            "tab_switches": 1,
-            "offset_min": 42,
-        },
-        {
-            "id": "ws-demo-attempt-04",
-            "name": "Phạm Gia Huy",
-            "code": "250104",
-            "cls": "12A1",
-            "mcq_correct": 8,
-            "tf_matches": [4, 3, 3, 2],  # 2 câu đúng 3/4 ý
-            "short_correct": 3,
-            "essay_text": (
-                "a) Tính đúng đạo hàm và tìm được 2 cực trị (0;0), (2;-4).\nb) Lập được "
-                "phương trình đường thẳng qua 2 cực trị nhưng chưa hoàn thành bước giải tìm "
-                "m."
-            ),
-            "essay_score_p100": 100,
-            "tab_switches": 0,
-            "offset_min": 38,
-        },
-        {
-            "id": "ws-demo-attempt-05",
-            "name": "Hoàng Khánh Linh",
-            "code": "250105",
-            "cls": "12A2",
-            "mcq_correct": 6,
-            "tf_matches": [3, 3, 2, 2],
-            "short_correct": 2,
-            "essay_text": (
-                "a) Em tìm được y' = 3x² - 6x, x = 0 và x = 2 là hai điểm cực trị.\nb) Chưa "
-                "kịp làm xong phần b."
-            ),
-            "essay_score_p100": 75,
-            "tab_switches": 0,
-            "offset_min": 30,
-        },
-        {
-            "id": "ws-demo-attempt-06",
-            "name": "Vũ Đức Mạnh",
-            "code": "250106",
-            "cls": "12A2",
-            "mcq_correct": 4,
-            "tf_matches": [2, 1, 1, 0],
-            "short_correct": 1,
-            "essay_text": "a) Tính được đạo hàm y' = 3x² - 6x khi m = 1.",
-            "essay_score_p100": 50,
-            "tab_switches": 2,
-            "offset_min": 24,
-        },
-        {
-            "id": "ws-demo-attempt-07",
-            "name": "Đỗ Hải Yến",
-            "code": "250107",
-            "cls": "12A2",
-            "mcq_correct": 2,
-            "tf_matches": [1, 0, 0, 0],
-            "short_correct": 0,
-            "essay_text": "Em mới viết lại đề bài câu a, chưa kịp biến đổi.",
-            "essay_score_p100": 25,
-            "tab_switches": 0,
-            "offset_min": 18,
-        },
-    ]
-
-    delivery_map = {
-        "questionOrder": [str(q["id"]) for q in questions],
-        "optionOrder": {str(q["id"]): list(range(len(q.get("options") or []))) for q in mcq_qs},
-    }
-    delivery_json = json.dumps(delivery_map, ensure_ascii=False)
-
-    owner_suffix = _owner_suffix(owner_id)
-    for idx, prof in enumerate(profiles):
-        att_id = f"{prof['id']}{owner_suffix}"
-        exists = db.execute("SELECT 1 FROM room_attempts WHERE id = ?", (att_id,)).fetchone()
-        if exists is not None:
-            continue
-
-        started_at = now_ms - (90 + idx * 5) * 60_000
-        submitted_at = started_at + int(prof["offset_min"]) * 60_000
-        token_hash = hashlib.sha256(f"ws-demo-token:{att_id}".encode()).hexdigest()
-
-        db.execute(
-            """
-            INSERT INTO room_attempts (
-                id, room_id, token_hash, student_name, student_code, student_class,
-                attempt_no, variant_offset, variant_code, delivery_map_json, status,
-                started_at, expires_at, submitted_at, auto_score_p100, manual_score_p100,
-                score_adjustment_p100, adjustment_note, total_score_p100, grading_status,
-                tab_switch_count, fullscreen_exit_count, last_heartbeat_at
-            ) VALUES (
-                ?, ?, ?, ?, ?, ?,
-                1, 0, '101', ?, 'submitted',
-                ?, ?, ?, 0, 0,
-                0, '', 0, 'auto_graded',
-                ?, 0, ?
-            )
-            """,
-            (
-                att_id,
-                room_id,
-                token_hash,
-                prof["name"],
-                prof["code"],
-                prof["cls"],
-                delivery_json,
-                started_at,
-                started_at + 90 * 60_000,
-                submitted_at,
-                int(prof["tab_switches"]),
-                submitted_at,
-            ),
-        )
-
-        # Ghi câu trả lời MCQ
-        for m_idx, q in enumerate(mcq_qs):
-            key_ans = int(q.get("answer") or 0)
-            chosen = key_ans if m_idx < int(prof["mcq_correct"]) else (key_ans + 1) % 4
-            db.execute(
-                """
-                INSERT INTO attempt_answers (
-                    attempt_id, question_id, question_type, max_points_p100,
-                    response_json, is_auto_graded, earned_points_p100,
-                    grader_note, graded_by, graded_at, updated_at
-                ) VALUES (?, ?, 'mcq', ?, ?, 1, NULL, '', '', NULL, ?)
-                """,
-                (att_id, str(q["id"]), int(q["_maxPointsP100"]), json.dumps(chosen), submitted_at),
-            )
-
-        # Ghi câu trả lời Đúng/Sai
-        tf_plan: list[int] = list(prof["tf_matches"])
-        for t_idx, q in enumerate(tf_qs):
-            truth = [bool(v) for v in (q.get("truthValues") or [True, True, False, True])]
-            match_cnt = tf_plan[t_idx] if t_idx < len(tf_plan) else 2
-            resp = _tf_with_matches(truth, match_cnt)
-            db.execute(
-                """
-                INSERT INTO attempt_answers (
-                    attempt_id, question_id, question_type, max_points_p100,
-                    response_json, is_auto_graded, earned_points_p100,
-                    grader_note, graded_by, graded_at, updated_at
-                ) VALUES (?, ?, 'truefalse', ?, ?, 1, NULL, '', '', NULL, ?)
-                """,
-                (att_id, str(q["id"]), int(q["_maxPointsP100"]), json.dumps(resp), submitted_at),
-            )
-
-        # Ghi câu trả lời Trả lời ngắn
-        for s_idx, q in enumerate(short_qs):
-            ans_txt = str(q.get("answerText") or "0")
-            resp_txt = ans_txt if s_idx < int(prof["short_correct"]) else "999"
-            db.execute(
-                """
-                INSERT INTO attempt_answers (
-                    attempt_id, question_id, question_type, max_points_p100,
-                    response_json, is_auto_graded, earned_points_p100,
-                    grader_note, graded_by, graded_at, updated_at
-                ) VALUES (?, ?, 'short', ?, ?, 1, NULL, '', '', NULL, ?)
-                """,
-                (
-                    att_id,
-                    str(q["id"]),
-                    int(q["_maxPointsP100"]),
-                    json.dumps(resp_txt),
-                    submitted_at,
-                ),
-            )
-
-        # Ghi câu Tự luận (1 bài giữ NULL để demo Cockpit chấm tay!)
-        for q in essay_qs:
-            e_score = prof["essay_score_p100"]
-            db.execute(
-                """
-                INSERT INTO attempt_answers (
-                    attempt_id, question_id, question_type, max_points_p100,
-                    response_json, is_auto_graded, earned_points_p100,
-                    grader_note, graded_by, graded_at, updated_at
-                ) VALUES (?, ?, 'essay', ?, ?, 0, ?, ?, ?, ?, ?)
-                """,
-                (
-                    att_id,
-                    str(q["id"]),
-                    int(q["_maxPointsP100"]),
-                    json.dumps(str(prof["essay_text"]), ensure_ascii=False),
-                    e_score,
-                    "Đã đối chiếu barem chấm chi tiết." if e_score is not None else "",
-                    owner_id if e_score is not None else "",
-                    submitted_at + 60_000 if e_score is not None else None,
-                    submitted_at,
-                ),
-            )
-
-        auto_s, manual_s, total_s, g_status = _grade_attempt_tx(
-            db, att_id, snap, delivery_map, submitted_at
-        )
-        db.execute(
-            """
-            UPDATE room_attempts
-            SET auto_score_p100 = ?, manual_score_p100 = ?, total_score_p100 = ?,
-                grading_status = ?
-            WHERE id = ?
-            """,
-            (auto_s, manual_s, total_s, g_status, att_id),
-        )
-        db.execute(
-            "INSERT INTO attempt_events(attempt_id, event_type, detail_json, created_at) "
-            "VALUES (?, 'submit', '{\"source\":\"workshop_seed\"}', ?)",
-            (att_id, submitted_at),
-        )
-        if int(prof["tab_switches"]) > 0:
-            db.execute(
-                "INSERT INTO attempt_events(attempt_id, event_type, detail_json, created_at) "
-                "VALUES (?, 'tab_hidden', '{\"durationSec\":12}', ?)",
-                (att_id, started_at + 15 * 60_000),
-            )
-        inserted_attempts += 1
-
-    return inserted_rooms, inserted_attempts
-
-
-def _seed_reminders_and_campaign(
+def _seed_reminders(
     db: sqlite3.Connection,
     owner_id: str,
     math_exam_id: str,
@@ -3174,49 +2817,11 @@ def _seed_reminders_and_campaign(
 ) -> int:
     ensure_campaign_tables(db)
     now_dt = datetime.now(VN_TZ)
-    day_1_ms = int((now_dt + timedelta(days=1)).timestamp() * 1000)
     day_3_ms = int((now_dt + timedelta(days=3)).timestamp() * 1000)
     day_5_ms = int((now_dt + timedelta(days=5)).timestamp() * 1000)
-    day_7_ms = int((now_dt + timedelta(days=7)).timestamp() * 1000)
 
     suffix = _owner_suffix(owner_id)
-    campaign_id = f"{DEMO_CAMPAIGN_ID}{suffix}"
-    room_id, _ = _demo_room_identity(owner_id)
-
-    # 1 chiến dịch mẫu gắn 2 đề Toán & Tin
-    camp_exists = db.execute("SELECT 1 FROM exam_campaigns WHERE id = ?", (campaign_id,)).fetchone()
-    if camp_exists is None:
-        db.execute(
-            """
-            INSERT INTO exam_campaigns (
-                id, owner_id, title, subject, grade, target_count, exam_ids_json,
-                due_at, status, note, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)
-            """,
-            (
-                campaign_id,
-                owner_id,
-                "Bộ đề Kiểm tra Cuối kì I · Workshop 2026",
-                "Toán",
-                "12",
-                4,
-                json.dumps([math_exam_id, it_exam_id], ensure_ascii=False),
-                day_7_ms,
-                "Chiến dịch mẫu chuẩn hóa ma trận và xuất mã đề A–D cho đợt kiểm tra định kỳ.",
-                now_ms,
-                now_ms,
-            ),
-        )
-
     reminders = [
-        (
-            "ws-demo-reminder-01",
-            "Chấm bài tự luận Phòng thi WS2025 · Toán 12",
-            "grading",
-            "room",
-            room_id,
-            day_1_ms,
-        ),
         (
             "ws-demo-reminder-02",
             "Duyệt ma trận & xuất PDF/Word đề Toán 12 BGD 2025",
@@ -3462,13 +3067,8 @@ def seed_workshop_demo_data(conn_or_store: Any, owner_id: str = "local") -> dict
             )
             inserted_tpls += 1
 
-        # 4. Phòng thi Demo + 7 bài nộp
-        inserted_rooms, inserted_attempts = _seed_exam_room_and_submissions(
-            db, owner_id, demo_exams[0], now_ms
-        )
-
-        # 5. Nhắc việc tương lai + Chiến dịch
-        inserted_reminders = _seed_reminders_and_campaign(
+        # Nhắc việc cho soạn và xuất đề
+        inserted_reminders = _seed_reminders(
             db, owner_id, demo_exams[0]["id"], demo_exams[1]["id"], now_ms
         )
 
@@ -3511,9 +3111,9 @@ def seed_workshop_demo_data(conn_or_store: Any, owner_id: str = "local") -> dict
                 "exams": len(demo_exams),
                 "question_bank": len(demo_qb),
                 "matrix_templates": len(demo_tpls),
-                "exam_rooms": 1,
-                "submissions": 7,
-                "reminders": 3,
+                "exam_rooms": 0,
+                "submissions": 0,
+                "reminders": 2,
                 "community_shares": 3,
             },
         }
@@ -3542,13 +3142,28 @@ def get_workshop_seed_status(conn_or_store: Any, owner_id: str = "local") -> dic
             except (sqlite3.OperationalError, ValueError, TypeError):
                 return None
 
+        def _state_exams_count() -> int:
+            if not _has_table("kv"):
+                return 0
+            try:
+                row = db.execute(
+                    "SELECT CASE "
+                    "WHEN json_valid(value) AND json_type(value) = 'object' "
+                    "     AND json_type(value, '$.exams') = 'array' "
+                    "THEN json_array_length(value, '$.exams') ELSE 0 END "
+                    "FROM kv WHERE key = 'state'"
+                ).fetchone()
+                return int(row[0]) if row and row[0] is not None else 0
+            except sqlite3.OperationalError:
+                state_val = _safe_kv_get("state")
+                return (
+                    len(state_val.get("exams") or [])
+                    if isinstance(state_val, dict) and isinstance(state_val.get("exams"), list)
+                    else 0
+                )
+
         marker = _safe_kv_get(_workshop_seeded_key(owner_id))
-        state_val = _safe_kv_get("state")
-        exams_count = (
-            len(state_val.get("exams") or [])
-            if isinstance(state_val, dict) and isinstance(state_val.get("exams"), list)
-            else 0
-        )
+        exams_count = _state_exams_count()
 
         def _table_count(table: str, where_sql: str = "", params: tuple[Any, ...] = ()) -> int:
             if not _has_table(table):

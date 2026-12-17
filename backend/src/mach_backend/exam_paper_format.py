@@ -626,15 +626,11 @@ def _short_answer_display(q: dict[str, Any]) -> str:
 
 def _tf_answer_tuple(q: dict[str, Any]) -> tuple[bool, ...] | None:
     ans = saved_answer(q)
-    if isinstance(ans, tuple) and len(ans) >= 4 and all(isinstance(v, bool) for v in ans[:4]):
-        return tuple(bool(v) for v in ans[:4])
+    if isinstance(ans, tuple) and 2 <= len(ans) <= 6 and all(type(v) is bool for v in ans):
+        return tuple(bool(v) for v in ans)
     raw = q.get("truthValues") if q.get("truthValues") is not None else q.get("answer")
-    if (
-        isinstance(raw, (list, tuple))
-        and len(raw) >= 4
-        and all(isinstance(v, bool) for v in raw[:4])
-    ):
-        return tuple(bool(v) for v in raw[:4])
+    if isinstance(raw, (list, tuple)) and 2 <= len(raw) <= 6 and all(type(v) is bool for v in raw):
+        return tuple(bool(v) for v in raw)
     return None
 
 
@@ -656,15 +652,25 @@ def build_teacher_answer_summary(
         q_type = normalize_question_type(q.get("type"))
         if q_type == "mcq":
             ans_idx = saved_answer(q)
-            ans_lbl = (
-                chr(65 + ans_idx)
-                if type(ans_idx) is int and 0 <= ans_idx < 8
-                else _nfc(saved_answer_label(q))
-            )
+            if type(ans_idx) is int and 0 <= ans_idx < 8:
+                ans_lbl = chr(65 + ans_idx)
+            elif (
+                isinstance(ans_idx, tuple)
+                and ans_idx
+                and all(type(v) is int and 0 <= v < 8 for v in ans_idx)
+            ):
+                ans_lbl = ", ".join(chr(65 + int(v)) for v in ans_idx)
+            else:
+                ans_lbl = _nfc(saved_answer_label(q))
             mcq_rows.append({"num": str(q_num), "answer": ans_lbl or "—"})
         elif q_type == "truefalse":
             tf_vals = _tf_answer_tuple(q)
-            cells = ["Đ" if bool(v) else "S" for v in tf_vals[:4]] if tf_vals else ["—"] * 4
+            if tf_vals:
+                cells = ["Đ" if bool(v) else "S" for v in tf_vals]
+                while len(cells) < 4:
+                    cells.append("—")
+            else:
+                cells = ["—"] * 4
             tf_rows.append({"num": str(q_num), "cells": cells})
         elif q_type == "short":
             val = _short_answer_display(q)

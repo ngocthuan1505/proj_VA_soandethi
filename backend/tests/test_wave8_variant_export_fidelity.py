@@ -822,9 +822,16 @@ def test_uppercase_outside_math_preserves_latex_commands_in_headers(
         header_config={"officialHeader": True, "variantCode": "101"},
     )
     with zipfile.ZipFile(io.BytesIO(docx_bytes)) as zf:
-        doc_text = "".join(ET.fromstring(zf.read("word/document.xml")).itertext())
+        document = ET.fromstring(zf.read("word/document.xml"))
+        doc_text = "".join(document.itertext())
     assert "ĐỀ ÔN TẬP " in doc_text
-    assert r"\frac{1}{2}" in doc_text
+    math = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
+    fractions = document.findall(f".//{math}f")
+    assert any(
+        "".join(fraction.find(f"{math}num").itertext()) == "1"
+        and "".join(fraction.find(f"{math}den").itertext()) == "2"
+        for fraction in fractions
+    ), "Word phải giữ phân số 1/2 bằng công thức OMML bản địa"
     assert r"\FRAC" not in doc_text
 
 

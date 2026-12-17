@@ -28,7 +28,7 @@ export function refreshDesign(){
 }
 
 const commands=[
- ['design-home','Trang chủ Cá Voi Xanh','Tạo đề nhanh, chiến dịch nhiều đề và đề gần đây','⌂'],
+ ['design-home','Trang chủ ExaMaker','Tạo đề nhanh, chiến dịch nhiều đề và đề gần đây','⌂'],
  ['design-teaching-tools','Công cụ giảng dạy','4 mẫu ma trận GDPT 2018, soạn ma trận và công cụ giáo viên','▦'],
  ['design-alignment','Khớp ma trận & YCCĐ','Đối chiếu ô thiếu, lệch điểm, bù ô và sinh lời giải trên Bàn soạn','▥'],
  ['question-bank','Ngân hàng câu hỏi','Tìm không dấu, lọc, lưu và chèn lại câu hỏi','★'],
@@ -66,9 +66,10 @@ export function setActiveWorkspaceNav(action='design-workspace'){
  });
  const teachingActive=action==='design-teaching-tools'||action==='exam-analytics';
  document.querySelectorAll('.design-rail .teaching-nav').forEach(nav=>{
-  nav.classList.toggle('rail-active',teachingActive);
+  const navActive = nav.classList.contains('library-nav') ? ['library','community-exams'].includes(action) : teachingActive;
+  nav.classList.toggle('rail-active',navActive);
   const summary=nav.querySelector(':scope > summary');
-  if(summary)summary.classList.toggle('rail-active',teachingActive);
+  if(summary)summary.classList.toggle('rail-active',navActive);
  });
 }
 

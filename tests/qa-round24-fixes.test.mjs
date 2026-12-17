@@ -243,13 +243,7 @@ test('Round 24 Chrome + FastAPI: click .q-label chọn câu & chặn page-break 
     await page.waitForTimeout(150);
 
     const openMobileInsertMenu = async () => {
-      const directInsert = page.locator('.editor-toolbar [data-action="menu"][data-menu="insert"]:visible');
-      if (await directInsert.count()) {
-        await directInsert.first().click();
-      } else {
-        await page.locator('.editor-toolbar .priority-more-toolbar-btn').click();
-        await page.locator('.priority-more-popover .priority-more-item').filter({hasText: 'Thêm công cụ'}).click();
-      }
+      await page.locator('.menubar [data-menu="insert"]').click();
       await page.locator('.studio-insert-menu').waitFor({state: 'visible'});
     };
 
@@ -257,7 +251,7 @@ test('Round 24 Chrome + FastAPI: click .q-label chọn câu & chặn page-break 
     const menuText = await page.locator('.studio-insert-menu').innerText();
     assert.match(menuText, /Thiết lập trang \(bố cục\)/);
     assert.match(menuText, /Đối chiếu đoạn trích/);
-    assert.match(menuText, /Rút trích đề thi/);
+    assert.doesNotMatch(menuText, /Rút trích đề thi/);
 
     await page.locator('.studio-insert-menu [data-action="studio-layout"]').click();
     await page.locator('#dialog[open] #studio-layout-form').waitFor({state: 'visible'});

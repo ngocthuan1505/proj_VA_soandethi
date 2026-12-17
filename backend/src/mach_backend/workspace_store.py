@@ -1,8 +1,11 @@
 """Kho workspace cục bộ tương thích dữ liệu bàn soạn hiện có."""
 
+import asyncio
 import json
 import sqlite3
+import threading
 import time
+from collections import OrderedDict
 from contextlib import contextmanager
 from copy import deepcopy
 from pathlib import Path
@@ -55,6 +58,9 @@ class WorkspaceStore:
         directory.mkdir(parents=True, exist_ok=True)
         self.owner = owner
         self.file = directory / "workspace.sqlite"
+        self._single_exam_lock = threading.Lock()
+        self._single_exam_cache: OrderedDict[tuple[int, str], str] = OrderedDict()
+        self._campaign_state_cache: tuple[int, dict[str, Any]] | None = None
         with self.connect() as db:
             db.executescript("""
                 PRAGMA journal_mode=WAL;
@@ -103,15 +109,17 @@ class WorkspaceStore:
             with self.connect() as connection:
                 connection.execute("BEGIN IMMEDIATE")
                 return self.put(key, value, base, connection, skip_unchanged=skip_unchanged)
-        current = db.execute("SELECT value,rev FROM kv WHERE key=?", (key,)).fetchone()
-        revision = current[1] if current else 0
+        # Bình thường chỉ cần revision; không kéo lại JSON workspace/ảnh lớn từ SQLite.
+        columns = "rev,value" if skip_unchanged else "rev"
+        current = db.execute(f"SELECT {columns} FROM kv WHERE key=?", (key,)).fetchone()
+        revision = current[0] if current else 0
         if base is not None and revision != base:
             raise AIError(
                 "stale_snapshot",
                 "Có bản mới ở cửa sổ khác. Hãy chọn bản đề để tiếp tục hoặc tải bản đang soạn.",
             )
         encoded = json.dumps(value, ensure_ascii=False, allow_nan=False)
-        if skip_unchanged and current and current[0] == encoded:
+        if skip_unchanged and current and current[1] == encoded:
             return revision
         revision += 1
         db.execute(
@@ -134,6 +142,104 @@ class WorkspaceStore:
         if exam is None:
             raise AIError("exam_not_found", "Không tìm thấy đề đang mở.")
         return state, exam
+
+    def read_single_exam(self, exam_id: UUID | str, db=None) -> dict[str, Any]:
+        if db is None:
+            with self.connect() as connection:
+                return self.read_single_exam(exam_id, connection)
+        target_id = str(exam_id)
+        with self._single_exam_lock:
+            has_cached_for_target = any(eid == target_id for _, eid in self._single_exam_cache)
+        if has_cached_for_target:
+            cur_rev = self.get_revision("state", db)
+            if cur_rev == 0:
+                raise AIError("exam_not_found", "Chưa có workspace để sinh đề.")
+            with self._single_exam_lock:
+                cached_json = self._single_exam_cache.get((cur_rev, target_id))
+                if cached_json is not None:
+                    self._single_exam_cache.move_to_end((cur_rev, target_id))
+                    return json.loads(cached_json)
+        try:
+            row = db.execute(
+                "SELECT kv.rev, "
+                "(SELECT e.value FROM json_each(kv.value, '$.exams') AS e "
+                " WHERE json_extract(e.value, '$.id') = ? LIMIT 1) "
+                "FROM kv WHERE kv.key = 'state'",
+                (target_id,),
+            ).fetchone()
+        except sqlite3.OperationalError:
+            return self.exam(exam_id, db)[1]
+        if row is None:
+            raise AIError("exam_not_found", "Chưa có workspace để sinh đề.")
+        rev, raw_exam = int(row[0]), row[1]
+        if raw_exam is None:
+            type_row = db.execute("SELECT json_type(value) FROM kv WHERE key='state'").fetchone()
+            if not type_row or type_row[0] != "object":
+                raise AIError("exam_not_found", "Chưa có workspace để sinh đề.")
+            raise AIError("exam_not_found", "Không tìm thấy đề đang mở.")
+        parsed = json.loads(raw_exam)
+        if not isinstance(parsed, dict):
+            raise AIError("exam_not_found", "Không tìm thấy đề đang mở.")
+        with self._single_exam_lock:
+            stale_keys = [k for k in self._single_exam_cache if k[0] != rev]
+            for k in stale_keys:
+                self._single_exam_cache.pop(k, None)
+            self._single_exam_cache[(rev, target_id)] = raw_exam
+            self._single_exam_cache.move_to_end((rev, target_id))
+            while len(self._single_exam_cache) > 16:
+                self._single_exam_cache.popitem(last=False)
+        return parsed
+
+    def state_for_campaigns(self, db=None) -> dict[str, Any]:
+        if db is None:
+            with self.connect() as connection:
+                return self.state_for_campaigns(connection)
+        cur_rev = self.get_revision("state", db)
+        if cur_rev == 0:
+            return {}
+        with self._single_exam_lock:
+            cached = self._campaign_state_cache
+            if cached is not None and cached[0] == cur_rev:
+                return cached[1]
+        entry = self.get("state", db)
+        rev = int(entry.get("revision") or 0)
+        raw_state = entry.get("value")
+        if not isinstance(raw_state, dict):
+            return {}
+        slim_trash = [
+            {"id": item["id"]}
+            for item in (raw_state.get("trash") or [])
+            if isinstance(item, dict) and isinstance(item.get("id"), str)
+        ]
+        exam_keys = (
+            "id",
+            "title",
+            "subject",
+            "grade",
+            "sample",
+            "deleted",
+            "trashed",
+            "updated",
+            "updatedAt",
+            "workflowStatus",
+        )
+        q_keys = ("approvalStatus", "v", "approval", "check", "approved", "approvedAt")
+        slim_exams: list[dict[str, Any]] = []
+        for ex in raw_state.get("exams") or []:
+            if not isinstance(ex, dict):
+                continue
+            slim_ex = {k: ex[k] for k in exam_keys if k in ex}
+            raw_qs = ex.get("questions")
+            if isinstance(raw_qs, list):
+                slim_ex["questions"] = [
+                    {qk: q[qk] for qk in q_keys if qk in q} if isinstance(q, dict) else q
+                    for q in raw_qs
+                ]
+            slim_exams.append(slim_ex)
+        slim_state = {"trash": slim_trash, "exams": slim_exams}
+        with self._single_exam_lock:
+            self._campaign_state_cache = (rev, slim_state)
+        return slim_state
 
     def plan(self, exam_id, db=None):
         value = self.get("matrix:" + str(exam_id), db)["value"]
@@ -213,40 +319,47 @@ class WorkspaceStore:
         return approved
 
     async def is_current(self, job) -> bool:
-        with self.connect() as db:
-            db.execute("BEGIN")
-            _, exam = self.exam(job.examId, db)
-            plan = self.plan(job.examId, db)
-            try:
-                return (
-                    exam["revision"] == job.baseRevision
-                    and plan is not None
-                    and plan.model_dump()
-                    == job.model_dump(include=set(GenerationPlan.model_fields))
-                    and self.current_sources(exam, db) == job.sources
-                )
-            except AIError:
-                return False
+        def _check() -> bool:
+            with self.connect() as db:
+                db.execute("BEGIN")
+                exam = self.read_single_exam(job.examId, db)
+                plan = self.plan(job.examId, db)
+                try:
+                    return (
+                        exam["revision"] == job.baseRevision
+                        and plan is not None
+                        and plan.model_dump()
+                        == job.model_dump(include=set(GenerationPlan.model_fields))
+                        and self.current_sources(exam, db) == job.sources
+                    )
+                except AIError:
+                    return False
+
+        return await asyncio.to_thread(_check)
 
     async def store_pending(self, pending) -> bool:
         if not isinstance(pending, PendingGeneration):
             return False
-        with self.connect() as db:
-            db.execute("BEGIN IMMEDIATE")
-            _, exam = self.exam(pending.job.examId, db)
-            try:
-                if (
-                    exam["revision"] != pending.job.baseRevision
-                    or self.current_sources(exam, db) != pending.job.sources
-                ):
+
+        def _store() -> bool:
+            with self.connect() as db:
+                db.execute("BEGIN IMMEDIATE")
+                exam = self.read_single_exam(pending.job.examId, db)
+                try:
+                    if (
+                        exam["revision"] != pending.job.baseRevision
+                        or self.current_sources(exam, db) != pending.job.sources
+                    ):
+                        return False
+                except AIError:
                     return False
-            except AIError:
-                return False
-            db.execute(
-                "INSERT INTO matrix_pending(job_id,owner,payload) VALUES(?,?,?)",
-                (str(pending.job.jobId), pending.job.ownerId, pending.model_dump_json()),
-            )
-        return True
+                db.execute(
+                    "INSERT INTO matrix_pending(job_id,owner,payload) VALUES(?,?,?)",
+                    (str(pending.job.jobId), pending.job.ownerId, pending.model_dump_json()),
+                )
+            return True
+
+        return await asyncio.to_thread(_store)
 
     def trace(self, job_id, entry=None):
         with self.connect() as db:

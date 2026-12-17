@@ -295,6 +295,10 @@ def test_word_and_html_pdf_do_not_duplicate_truefalse_or_mcq_option_labels(
                 "c. c.",
                 "d) d:",
                 "d. d:",
+                "a) a)",
+                "b) b)",
+                "c) c.",
+                "d) d:",
                 "A. A.",
                 "B. B)",
             ):

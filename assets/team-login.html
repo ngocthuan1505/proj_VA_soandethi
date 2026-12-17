@@ -4,25 +4,291 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0F4C81">
 <link rel="icon" type="image/svg+xml" href="/assets/exam-icon.svg">
-<title>Đăng nhập · Soạn đề thi</title>
+<title>Đăng nhập · ExaMaker</title>
+<link rel="stylesheet" href="/assets/tokens.css">
 <link rel="stylesheet" href="/assets/team-login.css">
-<main>
-  <a class="brand" href="/login"><img src="/assets/exam-icon.svg" alt="" width="24" height="24"> Soạn đề thi</a>
-  <h1>Mở bàn soạn của bạn</h1>
-  <p class="intro">Đề, nguồn tài liệu và hội thoại được lưu riêng theo tài khoản trên máy chạy app.</p>
-  <div class="tabs" role="group" aria-label="Tài khoản">
-    <button type="button" aria-pressed="true" data-mode="login">Đăng nhập</button>
-    <button type="button" aria-pressed="false" data-mode="register">Nhận lời mời</button>
+<body>
+<div class="auth-stage">
+  <!-- Tầng nền xa: lưới ô ly mờ dần về 4 mép + 2 cụm Blueprint Line Art in chìm -->
+  <div class="bp-grid-layer" aria-hidden="true"></div>
+
+  <svg class="bp-art bp-art--tl" viewBox="0 0 460 360" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <!-- Cung tròn compa nét đứt -->
+    <circle cx="150" cy="170" r="134" stroke="currentColor" stroke-width="1" stroke-dasharray="5 5"/>
+    <circle cx="150" cy="170" r="88" stroke="currentColor" stroke-width="1" stroke-dasharray="3 6"/>
+    <path d="M56 64 A154 154 0 0 1 288 118" stroke="currentColor" stroke-width="1"/>
+    <!-- Hệ trục Oxy mảnh -->
+    <line x1="22" y1="170" x2="348" y2="170" stroke="currentColor" stroke-width="1"/>
+    <polyline points="341,166 348,170 341,174" stroke="currentColor" stroke-width="1"/>
+    <line x1="150" y1="322" x2="150" y2="22" stroke="currentColor" stroke-width="1"/>
+    <polyline points="146,29 150,22 154,29" stroke="currentColor" stroke-width="1"/>
+    <!-- Đường dựng hình & tam giác nội tiếp -->
+    <polygon points="150,82 262,170 98,236" stroke="currentColor" stroke-width="1" stroke-dasharray="4 4"/>
+    <line x1="150" y1="82" x2="150" y2="236" stroke="currentColor" stroke-width="0.9" stroke-dasharray="2 4"/>
+    <!-- Các dấu giao điểm chữ thập (+) -->
+    <g stroke="currentColor" stroke-width="1">
+      <line x1="257" y1="170" x2="267" y2="170"/><line x1="262" y1="165" x2="262" y2="175"/>
+      <line x1="93" y1="236" x2="103" y2="236"/><line x1="98" y1="231" x2="98" y2="241"/>
+      <line x1="222" y1="98" x2="232" y2="98"/><line x1="227" y1="93" x2="227" y2="103"/>
+      <line x1="64" y1="108" x2="74" y2="108"/><line x1="69" y1="103" x2="69" y2="113"/>
+    </g>
+    <!-- Ký hiệu toán học mảnh -->
+    <text x="157" y="186" fill="currentColor" font-size="11" font-family="Times New Roman, serif" font-style="italic">O(0; 0)</text>
+    <text x="336" y="160" fill="currentColor" font-size="12" font-family="Times New Roman, serif" font-style="italic">x</text>
+    <text x="160" y="34" fill="currentColor" font-size="12" font-family="Times New Roman, serif" font-style="italic">y</text>
+    <text x="236" y="92" fill="currentColor" font-size="13" font-family="Times New Roman, serif">Δ</text>
+    <text x="108" y="160" fill="currentColor" font-size="11" font-family="Times New Roman, serif" font-style="italic">R = 1</text>
+  </svg>
+
+  <svg class="bp-art bp-art--br" viewBox="0 0 480 370" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <!-- Khối hình chóp không gian nét liền & nét đứt -->
+    <polygon points="292,52 210,224 316,258 408,208" stroke="currentColor" stroke-width="1"/>
+    <line x1="292" y1="52" x2="316" y2="258" stroke="currentColor" stroke-width="1"/>
+    <line x1="210" y1="224" x2="300" y2="188" stroke="currentColor" stroke-width="1" stroke-dasharray="4 4"/>
+    <line x1="300" y1="188" x2="408" y2="208" stroke="currentColor" stroke-width="1" stroke-dasharray="4 4"/>
+    <line x1="292" y1="52" x2="300" y2="188" stroke="currentColor" stroke-width="1" stroke-dasharray="4 4"/>
+    <line x1="292" y1="52" x2="292" y2="220" stroke="currentColor" stroke-width="0.9" stroke-dasharray="2 4"/>
+    <!-- Ngoặc vuông ma trận mỏng -->
+    <path d="M98 118 L86 118 L86 226 L98 226" stroke="currentColor" stroke-width="1.1"/>
+    <path d="M174 118 L186 118 L186 226 L174 226" stroke="currentColor" stroke-width="1.1"/>
+    <g stroke="currentColor" stroke-width="1" stroke-dasharray="14 14">
+      <line x1="104" y1="142" x2="168" y2="142"/>
+      <line x1="104" y1="172" x2="168" y2="172"/>
+      <line x1="104" y1="202" x2="168" y2="202"/>
+    </g>
+    <!-- Đường cong hàm số mảnh & tiếp tuyến -->
+    <path d="M44 318 C118 312, 162 232, 232 252 C298 270, 344 334, 444 268" stroke="currentColor" stroke-width="1"/>
+    <line x1="184" y1="234" x2="296" y2="276" stroke="currentColor" stroke-width="0.9" stroke-dasharray="4 4"/>
+    <!-- Dấu chữ thập giao điểm -->
+    <g stroke="currentColor" stroke-width="1">
+      <line x1="287" y1="52" x2="297" y2="52"/><line x1="292" y1="47" x2="292" y2="57"/>
+      <line x1="227" y1="252" x2="237" y2="252"/><line x1="232" y1="247" x2="232" y2="257"/>
+      <line x1="403" y1="208" x2="413" y2="208"/><line x1="408" y1="203" x2="408" y2="213"/>
+    </g>
+    <text x="298" y="48" fill="currentColor" font-size="12" font-family="Times New Roman, serif" font-style="italic">S</text>
+    <text x="196" y="232" fill="currentColor" font-size="11" font-family="Times New Roman, serif" font-style="italic">A</text>
+    <text x="314" y="274" fill="currentColor" font-size="11" font-family="Times New Roman, serif" font-style="italic">B</text>
+    <text x="415" y="212" fill="currentColor" font-size="11" font-family="Times New Roman, serif" font-style="italic">C</text>
+  </svg>
+
+  <!-- 4 thẻ kính nổi đặt ngẫu nhiên trong vùng an toàn quanh thẻ chính (ẩn < 1280px, không bao giờ đè thẻ) -->
+  <div class="bp-chip" data-bp-chip="0" aria-hidden="true">
+    <span class="bp-chip-icon">
+      <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+    </span>
+    <div class="bp-chip-text">
+      <strong>Mã đề 101 → 104</strong>
+      <span>Trộn câu &amp; khóa vị trí</span>
+    </div>
   </div>
-  <form id="team-login">
-    <label data-registration hidden>Họ tên<input name="name" autocomplete="name" maxlength="100" disabled required></label>
-    <label><span data-login-identity-label>Tài khoản hoặc email</span><input name="email" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="login-identity-hint" maxlength="254" required><small id="login-identity-hint" aria-live="polite">Nhập tên tài khoản hoặc email đã được cấp.</small></label>
-    <label>Mật khẩu<input name="password" type="password" autocomplete="current-password" minlength="10" maxlength="200" required></label>
-    <label data-registration hidden>Mã mời<input name="inviteCode" autocomplete="off" minlength="20" maxlength="100" disabled required></label>
-    <p id="login-feedback" role="alert" aria-live="polite"></p>
-    <button class="primary" type="submit">Đăng nhập</button>
-  </form>
-  <p class="note">Đây là chế độ nhóm tại máy, chỉ mở tài khoản qua lời mời. Quên mật khẩu: liên hệ người quản lý máy chạy app. Không gửi mật khẩu hoặc khóa API vào chat nhóm.</p>
-</main>
+
+  <div class="bp-chip" data-bp-chip="1" aria-hidden="true">
+    <span class="bp-chip-graph">
+      <svg viewBox="0 0 54 34" width="54" height="34" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <line x1="4" y1="27" x2="50" y2="27" stroke="currentColor" stroke-opacity="0.34" stroke-width="1.1"/>
+        <line x1="14" y1="4" x2="14" y2="31" stroke="currentColor" stroke-opacity="0.34" stroke-width="1.1"/>
+        <path d="M6 26 C16 26, 20 8, 28 11 C35 14, 38 25, 48 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="27" cy="10.8" r="2.3" fill="currentColor"/>
+      </svg>
+    </span>
+    <div class="bp-chip-text">
+      <strong class="bp-math">∫ f(x) dx</strong>
+      <span>Đồ thị &amp; cực trị tự động</span>
+    </div>
+  </div>
+
+  <div class="bp-chip" data-bp-chip="2" aria-hidden="true">
+    <span class="bp-chip-icon">
+      <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+    </span>
+    <div class="bp-chip-text">
+      <strong>Ma trận 4 mức độ</strong>
+      <span>Nhận biết → Vận dụng cao</span>
+    </div>
+  </div>
+
+  <div class="bp-chip" data-bp-chip="3" aria-hidden="true">
+    <span class="bp-chip-icon">
+      <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+    </span>
+    <div class="bp-chip-text">
+      <strong>Xuất bộ đề chuẩn</strong>
+      <span>DOCX · PDF · Đáp án</span>
+    </div>
+  </div>
+
+  <!-- Khối trung tâm: 2 tờ đề thi lấp ló phía sau thẻ đăng nhập chính -->
+  <div class="auth-stack">
+    <!-- Tờ 1: Đề thi lấp ló nghiêng nhẹ sang trên-trái -->
+    <div class="paper-sheet paper-sheet--left" aria-hidden="true">
+      <div class="sheet-left-header">
+        <span class="sheet-code-badge">MÃ ĐỀ 101</span>
+        <span class="sheet-line sheet-line--short"></span>
+      </div>
+      <div class="sheet-skeleton-col">
+        <span class="sheet-line sheet-line--md"></span>
+        <span class="sheet-line sheet-line--lg"></span>
+        <span class="sheet-line sheet-line--sm"></span>
+        <div class="sheet-gap"></div>
+        <span class="sheet-line sheet-line--md"></span>
+        <span class="sheet-line sheet-line--lg"></span>
+        <span class="sheet-line sheet-line--sm"></span>
+        <div class="sheet-gap"></div>
+        <span class="sheet-line sheet-line--md"></span>
+        <span class="sheet-line sheet-line--lg"></span>
+      </div>
+    </div>
+
+    <!-- Tờ 2: Phiếu tô trắc nghiệm lấp ló nghiêng nhẹ sang dưới-phải -->
+    <div class="paper-sheet paper-sheet--right" aria-hidden="true">
+      <div class="sheet-omr-col">
+        <div class="omr-head">
+          <span>A</span><span>B</span><span>C</span><span>D</span>
+        </div>
+        <div class="omr-row"><i></i><i class="filled"></i><i></i><i></i></div>
+        <div class="omr-row"><i></i><i></i><i></i><i class="filled"></i></div>
+        <div class="omr-row"><i class="filled"></i><i></i><i></i><i></i></div>
+        <div class="omr-row"><i></i><i></i><i class="filled"></i><i></i></div>
+        <div class="omr-row"><i></i><i class="filled"></i><i></i><i></i></div>
+        <div class="omr-row"><i></i><i></i><i></i><i class="filled"></i></div>
+        <div class="omr-row"><i></i><i></i><i class="filled"></i><i></i></div>
+        <div class="omr-row"><i class="filled"></i><i></i><i></i><i></i></div>
+      </div>
+    </div>
+
+    <!-- Thẻ đăng nhập chính -->
+    <div class="auth-frame">
+      <aside class="auth-aside" aria-label="Giới thiệu ExaMaker">
+        <div class="aside-top">
+          <a class="aside-brand" href="/#home">
+            <img src="/assets/exam-icon.svg" alt="" width="30" height="30">
+            <span>ExaMaker</span>
+          </a>
+          <a class="aside-back" href="/#home" id="aside-back-link">← Quay lại trang chủ</a>
+        </div>
+
+        <div class="aside-main">
+          <div class="aside-copy">
+            <p class="aside-eyebrow">Không gian soạn đề thông minh</p>
+            <h2>Soạn đề chuẩn mực,<br>trọn thời gian cho bài giảng</h2>
+            <p class="aside-lead">Gom trọn ma trận, đề thi, đồ thị đa môn và bảng đáp án trong một không gian làm việc gọn gàng, mạch lạc</p>
+          </div>
+
+          <div class="aside-preview" aria-hidden="true">
+            <div class="preview-bar">
+              <span class="preview-pill">Toán 12 · Học kì I</span>
+              <span class="preview-meta">4 mã đề · 90 phút</span>
+            </div>
+            <div class="preview-body">
+              <div class="preview-doc">
+                <div class="preview-doc-title">Bài 1 · Khảo sát và vẽ đồ thị hàm số</div>
+                <div class="preview-formula">y = x³ − 3x + 2</div>
+                <div class="preview-lines">
+                  <span></span>
+                  <span></span>
+                  <span></span>
+                </div>
+              </div>
+              <div class="preview-graph">
+                <svg viewBox="0 0 156 98" fill="none" xmlns="http://www.w3.org/2000/svg">
+                  <line x1="14" y1="74" x2="144" y2="74" stroke="rgba(255,255,255,0.28)" stroke-width="1"/>
+                  <line x1="78" y1="10" x2="78" y2="88" stroke="rgba(255,255,255,0.28)" stroke-width="1"/>
+                  <path d="M22 86 C38 78, 44 22, 60 22 C74 22, 82 74, 98 74 C112 74, 122 36, 136 12" stroke="#7cc4ff" stroke-width="2.5" stroke-linecap="round"/>
+                  <circle cx="60" cy="22" r="4" fill="#ffffff"/>
+                  <circle cx="98" cy="74" r="4" fill="#4ade80"/>
+                </svg>
+                <div class="preview-graph-caption">Đồ thị tự động · Điểm cực trị</div>
+              </div>
+            </div>
+            <div class="preview-metrics">
+              <div class="metric-item">
+                <strong>Đa môn</strong>
+                <span>Toán · Lí · Hóa · Địa</span>
+              </div>
+              <div class="metric-item">
+                <strong>Chia mã đề</strong>
+                <span>Trộn câu &amp; đáp án</span>
+              </div>
+              <div class="metric-item">
+                <strong>Xuất file</strong>
+                <span>Word · PDF · ZIP</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <p class="aside-foot">ExaMaker · Đồng hành cùng giáo viên Việt Nam</p>
+      </aside>
+
+      <main class="auth-panel">
+        <div class="auth-card">
+          <div class="card-top-row">
+            <a class="brand" href="/#home">
+              <img src="/assets/exam-icon.svg" alt="" width="26" height="26">
+              <span>ExaMaker</span>
+            </a>
+            <a class="mobile-back" href="/#home">← Trang chủ</a>
+          </div>
+
+          <header class="card-head">
+            <h1 id="login-heading">Chào mừng trở lại</h1>
+            <p class="intro" id="login-intro">Đăng nhập để mở kho đề và tiếp tục công việc của bạn</p>
+          </header>
+
+          <div class="tabs" role="tablist" aria-label="Tài khoản">
+            <button type="button" role="tab" aria-pressed="true" data-mode="login">Đăng nhập</button>
+            <button type="button" role="tab" aria-pressed="false" data-mode="register" id="register-tab-btn">Nhận lời mời</button>
+          </div>
+
+          <form id="team-login" novalidate>
+            <div class="form-fields">
+              <label class="field" data-registration hidden>
+                <span class="field-label">Họ và tên</span>
+                <input name="name" autocomplete="name" maxlength="100" placeholder="Nguyễn Minh Anh" disabled required>
+              </label>
+
+              <label class="field">
+                <span class="field-label" data-login-identity-label>Tài khoản hoặc email</span>
+                <input name="email" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="login-identity-hint" maxlength="254" placeholder="nguyenvana hoặc ten@truonghoc.edu.vn" required>
+                <small id="login-identity-hint" class="field-hint" aria-live="polite"></small>
+              </label>
+
+              <label class="field">
+                <span class="field-label">Mật khẩu</span>
+                <div class="pw-field">
+                  <input id="login-password" name="password" type="password" autocomplete="current-password" minlength="10" maxlength="200" placeholder="Nhập mật khẩu" required>
+                  <button type="button" class="pw-toggle" data-pw-toggle="login-password" aria-label="Hiện mật khẩu" title="Hiện mật khẩu" aria-pressed="false">
+                    <svg class="eye-open" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+                    <svg class="eye-closed" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><path d="M10.6 5.1A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.3"/><path d="M6.6 6.6A17.7 17.7 0 0 0 2 12s3.6 7 10 7a10.4 10.4 0 0 0 5.4-1.5"/><path d="M14.1 14.1a3 3 0 0 1-4.2-4.2"/><line x1="2" y1="2" x2="22" y2="22"/></svg>
+                  </button>
+                </div>
+                <small class="field-hint" data-registration hidden>Tối thiểu 10 ký tự gồm chữ, số hoặc ký hiệu</small>
+              </label>
+
+              <label class="field" data-registration data-invite-only hidden>
+                <span class="field-label">Mã mời</span>
+                <input name="inviteCode" autocomplete="off" minlength="20" maxlength="100" placeholder="Dán mã mời được cấp" disabled required>
+              </label>
+            </div>
+
+            <p id="login-feedback" role="alert" aria-live="polite"></p>
+            <button class="primary" type="submit">Đăng nhập</button>
+            <a class="secondary-action" id="guest-continue-link" href="/" hidden>Tiếp tục dùng thử không cần đăng nhập</a>
+          </form>
+
+          <p class="switch-prompt" id="switch-prompt">
+            <span id="switch-prompt-text">Chưa có tài khoản?</span>
+            <button type="button" class="link-btn" id="switch-prompt-btn">Nhận lời mời</button>
+          </p>
+
+          <p class="note" id="login-note">Chế độ nhóm chỉ mở tài khoản qua lời mời từ quản trị viên</p>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <footer class="page-footer">ExaMaker · Không gian soạn đề thông minh</footer>
+</div>
 <script type="module" src="/assets/team-login.js"></script>
+</body>
 </html>

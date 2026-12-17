@@ -291,7 +291,10 @@ def test_team_owner_guest_and_other_owner_permissions(tmp_path, exam):
         assert second.get("/api/share", params={"examId": exam["id"]}).json()["shares"] == []
         assert second.get("/api/community-exams").json()["exams"] == []
         assert guest.get("/api/community-exams").status_code == 401
-        assert create(first, exam, community=True, answers=True).status_code == 409
+        assert (
+            create(first, exam, community=True, answers=True, consentPublic=False).status_code
+            == 400
+        )
         listed = create(first, exam, community=True, allowCopy=True).raise_for_status().json()
         assert listed["community"]
         public_token = listed["token"]
@@ -574,3 +577,273 @@ def test_share_view_only_link_succeeds_when_exam_has_empty_question_or_empty_tex
         page = client.get("/s/" + token)
         assert page.status_code == 200
         assert "Đề kiểm tra có câu trống" in page.text
+
+
+def test_community_library_owner_filters_sort_and_revoke(tmp_path, monkeypatch, exam):
+    from mach_backend import workspace_shares
+
+    def export_stub(body, directory, base):
+        (directory / "view.html").write_text("<body>Đề thử</body>", encoding="utf-8")
+        return {"filename": "view.html"}
+
+    monkeypatch.setattr(workspace_shares, "export_file", export_stub)
+    monkeypatch.setenv("MACH_TEAM_ADMIN_PASSWORD", PASSWORD)
+    app = create_team_app(tmp_path)
+    accounts = app.state.accounts
+    member = accounts.create("community@example.test", PASSWORD, "Giáo viên", accounts.invite())
+    with TestClient(app, headers=ORIGIN) as author, TestClient(app, headers=ORIGIN) as reader:
+        author.post(
+            "/api/account/login", json={"email": "dev_test", "password": PASSWORD}
+        ).raise_for_status()
+        reader.post(
+            "/api/account/login", json={"email": member["email"], "password": PASSWORD}
+        ).raise_for_status()
+        tokens = []
+        for client, count in ((author, 1), (reader, 3)):
+            item = deepcopy(exam)
+            item["id"] = str(uuid4())
+            item["title"] = f"Cộng đồng thử {count}"
+            item["questions"] = [
+                dict(deepcopy(exam["questions"][0]), id=str(uuid4())) for _ in range(count)
+            ]
+            seed(client, item)
+            response = create(client, item, community=True, consentPublic=True, allowCopy=True)
+            response.raise_for_status()
+            tokens.append(response.json()["token"])
+        mine = author.get("/api/community-exams?mine=true").raise_for_status().json()["exams"]
+        assert [row["token"] for row in mine] == [tokens[0]]
+        assert mine[0]["mine"] is True and "owner" not in mine[0]
+        ordered = (
+            author.get("/api/community-exams?sort=questions").raise_for_status().json()["exams"]
+        )
+        assert [row["questions"] for row in ordered] == [3, 1]
+        assert ordered[0]["mine"] is False
+        found = (
+            author.get(
+                "/api/community-exams", params={"scope": "content", "q": "van toc", "mine": "true"}
+            )
+            .raise_for_status()
+            .json()["exams"]
+        )
+        assert [row["token"] for row in found] == [tokens[0]]
+        assert reader.post("/api/share/revoke", json={"token": tokens[0]}).status_code in (403, 404)
+        author.post("/api/share/revoke", json={"token": tokens[0]}).raise_for_status()
+        assert author.get("/api/community-exams?mine=true").json()["exams"] == []
+        assert author.get("/api/community-exams?sort=invalid").status_code == 422
+
+
+def test_community_content_search_stops_after_page_and_lookahead(tmp_path, monkeypatch, exam):
+    from mach_backend import workspace_shares
+
+    def export_stub(body, directory, base):
+        (directory / "view.html").write_text("<body>Đề thử</body>", encoding="utf-8")
+        return {"filename": "view.html"}
+
+    monkeypatch.setattr(workspace_shares, "export_file", export_stub)
+    monkeypatch.setattr(workspace_shares, "PAGE_SIZE", 1)
+    original_search = workspace_shares._snapshot_search_blob
+    calls = []
+
+    def count_search(raw):
+        calls.append(1)
+        return original_search(raw)
+
+    monkeypatch.setattr(workspace_shares, "_snapshot_search_blob", count_search)
+    with TestClient(create_app(tmp_path), headers=ORIGIN) as client:
+        seed(client, exam)
+        for _ in range(4):
+            create(client, exam, community=True, consentPublic=True).raise_for_status()
+        result = (
+            client.get("/api/community-exams", params={"q": "van toc", "scope": "content"})
+            .raise_for_status()
+            .json()
+        )
+        assert len(result["exams"]) == 1 and result["hasMore"] is True
+        assert len(calls) == 2
+        second = (
+            client.get(
+                "/api/community-exams", params={"q": "van toc", "scope": "content", "page": 2}
+            )
+            .raise_for_status()
+            .json()
+        )
+        assert second["exams"][0]["token"] != result["exams"][0]["token"]
+        assert second["hasMore"] is True
+
+
+def test_share_reads_single_exam_without_deserializing_full_workspace_state(
+    tmp_path, monkeypatch, exam
+):
+    from mach_backend import workspace_shares
+    from mach_backend.ai_contract import AIError
+    from mach_backend.workspace_store import WorkspaceStore
+
+    def export_stub(body, directory, base):
+        (directory / "view.html").write_text("<body>Đề thử</body>", encoding="utf-8")
+        return {"filename": "view.html"}
+
+    monkeypatch.setattr(workspace_shares, "export_file", export_stub)
+
+    empty_store = WorkspaceStore(tmp_path / "empty")
+    with pytest.raises(AIError) as empty_err:
+        empty_store.read_single_exam(exam["id"])
+    assert empty_err.value.code == "exam_not_found"
+
+    app = create_app(tmp_path)
+    other_exam = deepcopy(exam)
+    other_exam["id"] = str(uuid4())
+    other_exam["title"] = "Đề lớn kèm lịch sử"
+    other_exam["history"] = [{"blob": "X" * 200_000}]
+
+    with TestClient(app, headers=ORIGIN) as client:
+        client.put(
+            "/api/kv",
+            json={
+                "key": "state",
+                "value": {"exams": [other_exam, exam], "prefs": [], "current": other_exam["id"]},
+            },
+        ).raise_for_status()
+
+        original_get = app.state.store.get
+
+        def forbid_full_state_get(key, db=None):
+            if key == "state":
+                raise AssertionError("POST /api/share không được giải mã toàn bộ kv['state']")
+            return original_get(key, db)
+
+        monkeypatch.setattr(app.state.store, "get", forbid_full_state_get)
+        res = create(client, exam, community=True, consentPublic=True, allowCopy=True)
+        assert res.status_code == 200, res.text
+        assert res.json()["community"] is True
+
+        with pytest.raises(AIError) as missing_err:
+            app.state.store.read_single_exam(str(uuid4()))
+        assert missing_err.value.code == "exam_not_found"
+
+
+@pytest.mark.parametrize("allow_copy", [True, False])
+def test_shared_preview_without_copy_permission(tmp_path, monkeypatch, exam, allow_copy):
+    from mach_backend import workspace_shares
+
+    def export_stub(body, directory, base):
+        (directory / "view.html").write_text("<body>Đề thử</body>", encoding="utf-8")
+        return {"filename": "view.html"}
+
+    monkeypatch.setattr(workspace_shares, "export_file", export_stub)
+    with TestClient(create_app(tmp_path), headers=ORIGIN) as client:
+        seed(client, exam)
+        shared = (
+            create(
+                client, exam, community=True, consentPublic=True, allowCopy=allow_copy, answers=True
+            )
+            .raise_for_status()
+            .json()
+        )
+        token = shared["token"]
+        preview = client.get(f"/api/share/preview/{token}").raise_for_status().json()["exam"]
+        assert preview["title"] == exam["title"]
+        assert len(preview["questions"]) == min(4, len(exam["questions"]))
+        assert all(set(q) <= {"id", "stem", "options"} for q in preview["questions"])
+        if not allow_copy:
+            assert "exam" not in client.get(f"/api/share/read/{token}").json()
+        assert client.get(f"/api/share/stats/{token}").json() == {"views": 0, "uses": 0}
+        client.get(f"/s/{token}").raise_for_status()
+        assert client.get(f"/api/share/stats/{token}").json()["views"] == 1
+        if allow_copy:
+            client.post(f"/api/community-exams/{token}/clone", json={}).raise_for_status()
+            assert client.get(f"/api/share/stats/{token}").json()["uses"] == 1
+        client.post("/api/share/revoke", json={"token": token}).raise_for_status()
+        assert client.get(f"/api/share/preview/{token}").status_code == 404
+
+
+def test_shared_student_teacher_modes_and_student_cache(tmp_path, monkeypatch, exam):
+    from mach_backend import workspace_shares
+
+    exported = []
+
+    def export_stub(body, directory, base):
+        exported.append(body)
+        text = "TEACHER_CONTENT" if body["teacher"] else "STUDENT_CONTENT"
+        (directory / "view.html").write_text("<body>" + text + "</body>", encoding="utf-8")
+        return {"filename": "view.html"}
+
+    monkeypatch.setattr(workspace_shares, "export_file", export_stub)
+    with TestClient(create_app(tmp_path), headers=ORIGIN) as client:
+        seed(client, exam)
+        shared = create(client, exam, community=True, answers=True, consentPublic=True).json()
+        token = shared["token"]
+        assert "TEACHER_CONTENT" in client.get(f"/s/{token}?mode=teacher").text
+        student = client.get(f"/s/{token}?mode=student").raise_for_status().text
+        assert "STUDENT_CONTENT" in student and "TEACHER_CONTENT" not in student
+        assert exported[-1]["teacher"] is False
+        assert exported[-1]["exam"]["questions"][0]["stem"] == exam["questions"][0]["stem"]
+        for q in exported[-1]["exam"]["questions"]:
+            assert q["answer"] is None and q["answerKnown"] is False
+            assert not q["explanation"] and not q["solutionSteps"] and not q["rubric"]
+        listing = client.get("/api/community-exams").json()["exams"]
+        assert next(e for e in listing if e["token"] == token)["answers"] is True
+        calls = len(exported)
+        client.get(f"/s/{token}?mode=student").raise_for_status()
+        assert len(exported) == calls
+        plain = create(client, exam, answers=False).json()["token"]
+        assert "TEACHER_CONTENT" not in client.get(f"/s/{plain}?mode=teacher").text
+        client.post("/api/share/revoke", json={"token": token}).raise_for_status()
+        assert client.get(f"/s/{token}?mode=student").status_code == 404
+
+
+def test_state_for_campaigns_caches_by_revision_and_seed_status_uses_sql_count(
+    tmp_path, monkeypatch, exam
+):
+    from mach_backend import workshop_seed
+    from mach_backend.workspace_store import WorkspaceStore
+
+    store = WorkspaceStore(tmp_path)
+    heavy_exam = deepcopy(exam)
+    heavy_exam["history"] = [{"id": "h1", "snapshot": "X" * 50_000}]
+    heavy_exam["undo"] = [{"id": "u1", "snapshot": "Y" * 50_000}]
+    rev1 = store.put(
+        "state",
+        {
+            "version": 1,
+            "current": heavy_exam["id"],
+            "exams": [heavy_exam],
+            "trash": [{"id": "trashed-1", "title": "Old"}],
+        },
+    )
+    assert rev1 == 1
+
+    first = store.state_for_campaigns()
+    assert len(first["exams"]) == 1
+    assert "history" not in first["exams"][0]
+    assert "undo" not in first["exams"][0]
+    assert first["trash"] == [{"id": "trashed-1"}]
+
+    def fail_get(*_args, **_kwargs):
+        raise AssertionError("state_for_campaigns must hit revision cache when rev is unchanged")
+
+    orig_get = store.get
+    monkeypatch.setattr(store, "get", fail_get)
+    cached = store.state_for_campaigns()
+    assert cached == first
+    monkeypatch.setattr(store, "get", orig_get)
+
+    second_exam = deepcopy(exam)
+    second_exam["id"] = str(uuid4())
+    store.put(
+        "state",
+        {"version": 1, "current": heavy_exam["id"], "exams": [heavy_exam, second_exam]},
+        base=rev1,
+    )
+    updated = store.state_for_campaigns()
+    assert len(updated["exams"]) == 2
+
+    orig_kv_get = workshop_seed._kv_get
+
+    def guard_kv_get(db, key):
+        if key == "state":
+            raise AssertionError("get_workshop_seed_status must not load full kv['state']")
+        return orig_kv_get(db, key)
+
+    monkeypatch.setattr(workshop_seed, "_kv_get", guard_kv_get)
+    status = workshop_seed.get_workshop_seed_status(store, "local")
+    assert status["counts"]["exams"] == 2

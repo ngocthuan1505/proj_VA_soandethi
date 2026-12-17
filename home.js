@@ -1,3 +1,4 @@
+import {renderHomeGuidesHTML, renderGuideHTML} from './home-guides.js';
 /**
  * Trang chủ Cá Voi Xanh + Trợ lý Chủ động (Chiến dịch nhiều đề, nhắc rà soát hôm sau, hạn nộp).
  */
@@ -8,7 +9,7 @@ import {mountVoiceButton} from './voice-input.js';
 import {openSchoolResources} from './school-resources.js';
 import {SCHOOL_MATRIX_PRESETS} from './assets/school-resources.js';
 
-const WHALE_BADGE_SVG = `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 13c0-4.2 3.8-7 8.8-7 3.6 0 6.2 1.8 6.8 4.4l2.9-1.7c.3-.2.7.1.6.4-.5 2-1.4 3.4-2.8 4.2-.8 2.4-3.7 3.7-7.7 3.7C6.6 17 3 15.6 3 13z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="7.5" cy="11.8" r="1" fill="currentColor"/><path d="M4 19.2c2.2 1.1 4.4 1.1 6.6 0s4.4-1.1 6.6 0c1.1.5 2 .7 2.8.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
+const WHALE_BADGE_SVG = `<img src="/assets/exam-icon.svg" width="16" height="16" alt="">`;
 
 const EXAMPLE_PROMPTS = [
   'Đề Toán 11 CK1 chuẩn GDPT 2018',
@@ -38,7 +39,6 @@ const WF_LABELS = {
 
 let cachedDigest = null;
 let cachedSeedStatus = null;
-let cachedRooms = null;
 let homeRefreshCtx = null;
 let homeDemoCleanup = () => {};
 
@@ -57,7 +57,14 @@ export function getCachedProactiveDigest() {
   return cachedDigest || emptyDigest();
 }
 
-export async function fetchProactiveDigest(headers = {}) {
+const digestRequests=new Map();
+export function fetchProactiveDigest(headers = {}) {
+  const key=JSON.stringify([...new Headers(headers).entries()].sort());
+  if(digestRequests.has(key))return digestRequests.get(key);
+  const pending=loadProactiveDigest(headers).finally(()=>{if(digestRequests.get(key)===pending)digestRequests.delete(key);});
+  digestRequests.set(key,pending);return pending;
+}
+async function loadProactiveDigest(headers) {
   try {
     const res = await fetch('/api/proactive/digest', {headers});
     if (!res.ok) {
@@ -801,7 +808,7 @@ function ensureHomeStyles() {
     .home-view .home-kpi-arrow { display:inline-flex; align-items:center; opacity:1; color:var(--ink-muted); transform:none; transition:color 160ms ease; }
     .home-view .home-kpi-arrow svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
     .home-view .home-kpi-card:is(:hover,:focus-visible) .home-kpi-arrow { color:var(--brand); transform:none; }
-    .home-view .home-bento-row { grid-template-columns:minmax(0,1.7fr) minmax(0,1fr); gap:40px; }
+    .home-view .home-bento-row { grid-template-columns:minmax(0,1fr); width:100%; max-width:1000px; margin-inline:auto; gap:24px; }
     .home-view .home-subject-panel { padding:0; gap:24px; background:transparent; border:0; border-radius:0; box-shadow:none; }
     .home-view .home-subject-panel .home-section-head { margin-bottom:0; }
     .home-view .home-quick-subjects { gap:0; border-top:1px solid var(--line); }
@@ -867,36 +874,11 @@ export function formatLocalDateTimeInput(ts) {
 export function renderProactiveCardsHTML(digest, state = null) {
   const cards = [];
 
-  for (const camp of digest.activeCampaigns || []) {
-    const pct = Math.min(100, Math.round((camp.completedCount / Math.max(1, camp.targetCount)) * 100));
-    const metaParts = [
-      camp.subject ? String(camp.subject) : '',
-      camp.grade ? `Lớp ${camp.grade}` : '',
-      camp.dueAt ? `Hạn: ${formatDateShort(camp.dueAt)}` : '',
-    ].filter(Boolean);
-    cards.push(`
-      <article class="proactive-card" data-campaign-id="${esc(camp.id)}">
-        <div class="proactive-card-head">
-          <h3 class="proactive-card-title">${esc(camp.title)}</h3>
-          <span class="pill">${camp.completedCount}/${camp.targetCount} đề</span>
-        </div>
-        ${metaParts.length ? `<p class="proactive-card-msg">${esc(metaParts.join(' · '))}</p>` : ''}
-        <div class="proactive-progress" aria-label="Tiến độ ${pct}%"><span style="width:${pct}%"></span></div>
-        <p class="proactive-card-msg">${esc(camp.message || `Đã xong ${camp.completedCount}/${camp.targetCount} đề — Bấm soạn tiếp đề ${camp.nextOrdinal}`)}</p>
-        <div class="buttons">
-          <button type="button" class="primary tiny-btn" data-action="home-continue-campaign" data-id="${esc(camp.id)}" data-title="${esc(camp.title)}" data-subject="${esc(camp.subject || '')}" data-grade="${esc(camp.grade || '')}" data-ordinal="${camp.nextOrdinal}">Soạn tiếp đề ${camp.nextOrdinal}</button>
-          ${camp.completedCount >= camp.targetCount ? `<button type="button" class="tiny-btn" data-action="proactive-complete-campaign" data-id="${esc(camp.id)}">Hoàn thành</button>` : ''}
-          <button type="button" class="tiny-btn ghost" data-action="proactive-archive-campaign" data-id="${esc(camp.id)}">Lưu trữ</button>
-        </div>
-      </article>
-    `);
-  }
-
   for (const nudge of digest.nextDayReviewNudges || []) {
     cards.push(`
       <article class="proactive-card is-warn" data-review-exam="${esc(nudge.examId)}">
         <div class="proactive-card-head">
-          <h3 class="proactive-card-title">Rà soát: ${esc(nudge.title)}</h3>
+          <h3 class="proactive-card-title"><button type="button" class="proactive-card-link" data-action="home-open-exam" data-id="${esc(nudge.examId)}">Rà soát: ${esc(nudge.title)}</button></h3>
           <span class="pill warn">${nudge.draftQuestionCount} câu chưa duyệt</span>
         </div>
         <p class="proactive-card-msg">${esc(nudge.message)}</p>
@@ -908,10 +890,8 @@ export function renderProactiveCardsHTML(digest, state = null) {
   }
 
   for (const dl of digest.urgentDeadlines || []) {
+    if (dl.source === 'campaign' || ['campaign','room'].includes(dl.targetType)) continue;
     const isRem = dl.source === 'reminder';
-    const campaignId = isRem
-      ? (dl.targetType === 'campaign' ? String(dl.targetId || '').trim() : '')
-      : dl.id;
     const attachedExamId =
       isRem && (dl.targetType === 'exam' || (!dl.targetType && dl.targetId))
         ? String(dl.targetId || '').trim()
@@ -922,19 +902,18 @@ export function renderProactiveCardsHTML(digest, state = null) {
         : null;
     const attachedExamTitle = String(dl.targetTitle || dl.examTitle || localExam?.title || '').trim();
     cards.push(`
-      <article class="proactive-card ${dl.overdue ? 'is-warn is-overdue' : 'is-due'}" data-deadline-id="${esc(dl.id)}">
+      <article class="proactive-card is-urgent" data-deadline-id="${esc(dl.id)}">
         <div class="proactive-card-head">
-          <h3 class="proactive-card-title">${esc(dl.title)}</h3>
-          <span class="pill proactive-due-pill ${dl.overdue ? 'warn is-overdue' : 'is-due'}">${dl.overdue ? 'Quá hạn' : 'Sắp đến hạn'}</span>
+          <h3 class="proactive-card-title"><button type="button" class="proactive-card-link" data-action="${attachedExamId ? 'home-open-exam' : 'open-proactive-center'}" data-id="${esc(attachedExamId || dl.id)}">${esc(dl.title)}</button></h3>
+          <span class="pill is-danger">${dl.overdue ? 'Quá hạn' : 'Sắp đến hạn'}</span>
         </div>
         <p class="proactive-card-msg">${esc(dl.message)}${dl.dueAt ? ` · ${esc(formatDateShort(dl.dueAt))}` : ''}</p>
         ${
           isRem && attachedExamId
-            ? `<p class="proactive-card-msg" data-reminder-exam="${esc(attachedExamId)}"><strong>Đề gắn kèm:</strong> ${esc(attachedExamTitle || attachedExamId)}</p>`
+            ? `<p class="proactive-card-msg" data-reminder-exam="${esc(attachedExamId)}"><strong>Đề gắn kèm:</strong> ${esc(attachedExamTitle || 'Đề thi đã lưu')}</p>`
             : ''
         }
         <div class="buttons">
-          ${campaignId ? `<button type="button" class="tiny-btn" data-action="home-open-campaign" data-id="${esc(campaignId)}">Mở chiến dịch</button>` : ''}
           ${
             isRem
               ? `${attachedExamId ? `<button type="button" class="tiny-btn primary" data-action="home-open-exam" data-id="${esc(attachedExamId)}">Mở đề</button>` : ''}
@@ -949,54 +928,29 @@ export function renderProactiveCardsHTML(digest, state = null) {
 
 
   if (!cards.length) {
-    return `<span class="home-proactive-empty-note">Chưa có chiến dịch hay nhắc lịch nào.</span>`;
+    return `<span class="home-proactive-empty-note">Chưa có nhắc lịch nào.</span>`;
   }
   return `<div class="home-proactive-grid">${cards.join('')}</div>`;
-}
-
-async function fetchHomeRoomsList() { return []; }
-
-function pickPreferredActiveRoom(rooms, currentExamId = '') {
-  const list = Array.isArray(rooms) ? rooms.filter((r) => r && r.id) : [];
-  if (!list.length) return null;
-  const openRooms = list.filter((r) => r.status === 'open');
-  const pool = openRooms.length ? openRooms : list;
-  return (
-    (currentExamId ? pool.find((r) => r.examId === currentExamId) : null) ||
-    pool.find((r) => Number(r.needsManualCount || 0) > 0) ||
-    pool.find((r) => Number(r.attemptCount || 0) > 0) ||
-    pool[0]
-  );
 }
 
 function computeHomeKpiSnapshot(
   state,
   digest = getCachedProactiveDigest(),
   seedStatus = cachedSeedStatus,
-  rooms = cachedRooms,
 ) {
   const localExamsCount = Array.isArray(state?.exams) ? state.exams.length : 0;
   const serverCounts = seedStatus?.counts || seedStatus?.seeded || seedStatus || {};
   const examCount = Math.max(localExamsCount, Number(serverCounts.exams || 0));
   const bankCount = serverCounts.question_bank ?? serverCounts.questionBank ?? null;
-  const liveRoomsCount = Array.isArray(rooms) ? rooms.length : null;
-  const roomCount = Math.max(
-    Number(serverCounts.exam_rooms ?? serverCounts.examRooms ?? digest?.pendingRoomGrading?.rooms?.length ?? 0),
-    liveRoomsCount ?? 0,
-  );
-  const submissionCount = serverCounts.submissions ?? digest?.pendingRoomGrading?.count ?? 0;
-  const openRoom = pickPreferredActiveRoom(rooms, state?.current || '');
-  const activeOpenRoom = openRoom && openRoom.status === 'open' ? openRoom : null;
   const reminderCount =
     (digest?.urgentDeadlines?.length || 0) +
-    (digest?.nextDayReviewNudges?.length || 0) +
-    (digest?.activeCampaigns?.length || 0);
-  return {examCount, bankCount, roomCount, submissionCount, reminderCount, activeOpenRoom};
+    (digest?.nextDayReviewNudges?.length || 0);
+  return {examCount, bankCount, reminderCount};
 }
 
-function updateHomeKpiDom(state, digest, seedStatus, rooms = cachedRooms) {
+function updateHomeKpiDom(state, digest, seedStatus) {
   if (typeof document === 'undefined') return;
-  const kpi = computeHomeKpiSnapshot(state, digest, seedStatus, rooms);
+  const kpi = computeHomeKpiSnapshot(state, digest, seedStatus);
   const examsEl = document.querySelector('[data-home-kpi="exams"]');
   if (examsEl) examsEl.textContent = String(kpi.examCount);
   const bankEl = document.querySelector('[data-home-kpi="bank"]');
@@ -1005,11 +959,18 @@ function updateHomeKpiDom(state, digest, seedStatus, rooms = cachedRooms) {
   if (remEl) remEl.textContent = String(kpi.reminderCount);
 }
 
+const HOME_TOOLS = [
+  ['library', 'Kho đề của tôi', 'Mở, chỉnh sửa và quản lý các đề đã lưu.'],
+  ['community-exams', 'Kho đề cộng đồng', 'Tìm và sử dụng đề được giáo viên chia sẻ.'],
+  ['design-workspace', 'Soạn đề', 'Gõ câu hỏi trên trang A4, chèn công thức, hình và bảng.'],
+  ['design-teaching-tools', 'Ma trận', 'Lập ma trận, kiểm tỉ lệ mức độ, soạn đề theo ma trận.'],
+  ['question-bank', 'Ngân hàng câu hỏi', 'Lọc theo chủ đề, mức độ, dạng câu; chèn vào đề.'],
+];
+
 export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
   const exams = [...(state?.exams || [])]
     .sort((a, b) => Number(b.updated || 0) - Number(a.updated || 0))
     .slice(0, 3);
-  const totalExams = (state?.exams || []).length;
   const kpi = computeHomeKpiSnapshot(state, digest, cachedSeedStatus);
 
   const recentCards = exams.length
@@ -1037,10 +998,10 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
         <section class="home-recent-section" aria-label="Đề gần đây">
           <div class="home-section-head">
             <div>
-              <h2>Đề gần đây</h2>
-              <p>3 đề bạn sửa gần nhất. Bấm vào đề để mở.</p>
+              <h2>Tiếp tục bàn soạn</h2>
+              <p>Những đề thầy cô đang làm gần đây</p>
             </div>
-            <button type="button" class="primary home-view-all-btn" data-action="library">Xem toàn bộ kho đề${totalExams > 3 ? ` (${totalExams})` : ''} <span aria-hidden="true">→</span></button>
+            <button type="button" class="tiny-btn" data-action="library">Xem kho đề <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
           </div>
           <div class="home-recent-grid">${recentCards}</div>
         </section>`;
@@ -1065,16 +1026,9 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
             <p class="home-hero-lead">Bắt đầu với đề trống, tài liệu sẵn có hoặc mô tả đề để trợ lý soạn bản nháp.</p>
             <div class="home-cta-row">
               <button type="button" class="primary" data-action="new">Tạo đề mới</button>
-              <button type="button" data-action="home-school-resources">Tài liệu trường học</button>
-              <button type="button" data-action="home-go-extract">Nhập ảnh hoặc PDF</button>
+              <button type="button" data-action="home-new-matrix">Tạo ma trận mới</button>
             </div>
-            <details><summary>Công cụ khác</summary>
-            <div class="home-tools-strip" aria-label="Lối tắt công cụ">
-              <button type="button" data-action="open-gdpt-presets">Ma trận CV 7991 / THPT 2025</button>
-              <button type="button" data-action="home-go-lessons">SGK Kết nối tri thức</button>
-              <button type="button" data-action="question-bank">Ngân hàng câu hỏi</button>
-              <button type="button" data-action="open-new-campaign">Chiến dịch nhiều đề</button>
-            </div></details>
+
           </div>
 
           <div class="home-prompt-card" data-home-demo aria-label="Minh họa nhập yêu cầu và soạn đề">
@@ -1110,16 +1064,19 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
           </div>
         </div>
 
-        <!-- Trợ lý Chủ động đặt ngay dưới phần tạo đề để thầy cô thấy việc cần làm trước. -->
+        <section class="home-tools-section" aria-label="Các công cụ">
+          <div class="home-section-head"><div><h2>Các công cụ</h2></div></div>
+          <div class="home-tool-grid">${HOME_TOOLS.map(([action, title, desc]) => `<button type="button" class="home-tool-card" data-action="${action}"><b>${title}</b><span>${desc}</span><em>Mở →</em></button>`).join('')}</div>
+        </section>
+
         <section class="home-proactive-panel${proactiveEmpty ? ' is-empty' : ''}" aria-label="Trợ lý Chủ động">
           <div class="home-section-head">
             <div>
-              <h2>${esc(digest.greeting || 'Chào thầy cô')} · Trợ lý Chủ động</h2>
-              <p>Theo dõi chiến dịch nhiều đề, nhắc rà soát đề hôm qua và hạn nộp sắp tới.</p>
+              <h2>Việc cần làm</h2>
+              <p>Trợ lý Chủ động: chiến dịch nhiều đề, nhắc rà soát và hạn nộp.</p>
             </div>
             <div class="buttons">
-              <button type="button" class="tiny-btn primary proactive-campaign-btn" data-action="open-new-campaign"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h10l-1.5 3L14 10H4"/><path d="M4 4v17"/></svg>Chiến dịch mới</button>
-              <button type="button" class="tiny-btn primary proactive-remind-btn" data-action="open-new-reminder"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>Nhắc lịch</button>
+              <button type="button" class="tiny-btn primary" data-action="open-new-reminder">Nhắc lịch</button>
             </div>
           </div>
           <div class="home-proactive-body" data-home-proactive-body>${proactiveHTML}</div>
@@ -1157,25 +1114,25 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
             <div class="home-quick-subjects">${quickSubjectCards}</div><div class="home-subject-tools"><button type="button" class="tiny-btn" data-action="open-gdpt-presets">Ma trận GDPT 2018</button><button type="button" class="tiny-btn" data-action="new">Tùy chọn môn khác</button></div>
           </div>
 
-          <div class="home-bento-card home-workshop-card">
-            <span class="home-sample-eyebrow">ExaMaker / Thư viện mẫu</span>
-            <div>
-              <div class="home-section-head" style="margin-bottom:6px">
-                <div>
-                  <h2>Có một bộ đề<br>để bắt đầu ngay</h2>
-                  <p>Xem đề mẫu, cấu trúc câu hỏi và ma trận trước khi tự soạn.</p>
-                </div>
-              </div>
-            </div>
-            <div class="home-workshop-actions">
-              <button type="button" id="btn-seed-workshop" class="primary home-sample-link" data-seed-workshop data-action="home-seed-workshop">Khám phá đề mẫu <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg></button>
-            </div>
-          </div>
         </section>
 
 
-
         ${exams.length ? '' : recentSectionHTML}
+        ${renderHomeGuidesHTML()}
+
+        <footer class="home-footer">
+          <div class="home-footer-brand">
+            <img src="/assets/exam-icon.svg" width="36" height="36" alt="">
+            <div><b>Cá Voi Xanh · Soạn đề</b><span>Soạn đề kiểm tra, lập ma trận và quản lý ngân hàng câu hỏi.</span></div>
+          </div>
+          <nav class="home-footer-links" aria-label="Liên kết cuối trang">
+            <a href="#workspace">Soạn đề</a>
+            <a href="#library">Kho đề</a>
+            <a href="#community-exams">Đề cộng đồng</a>
+            <a href="#teaching-tools">Ma trận</a>
+          </nav>
+          <small><b>Nhóm 2</b> · Đề tài môn học · Nội dung do trợ lý gợi ý cần giáo viên kiểm tra trước khi dùng.</small>
+        </footer>
       </div>
     </section>
   `;
@@ -1192,7 +1149,7 @@ export function renderTeachingToolsHTML(state) {
     const requested = rows.reduce((sum,row)=>sum+(Array.isArray(row.targets)?row.targets.reduce((a,n)=>a+(Number(n)||0),0):0),0);
     return `<button type="button" class="teaching-matrix-card" data-action="teaching-matrix-open" data-id="${esc(exam.id)}" aria-label="Mở ma trận ${esc(exam.title||'đề chưa đặt tên')}"><span class="teaching-matrix-preview"><b>MA TRẬN ĐỀ KIỂM TRA</b>${previewRows||'<span>Chưa có chủ đề trong ma trận</span>'}</span><span class="teaching-matrix-card-title">${esc(exam.matrixTitle||`Ma trận ${exam.subject||'đề'}${exam.grade?` ${exam.grade}`:''} · ${exam.title||''}`)}</span><span class="teaching-matrix-card-meta">${esc(exam.subject||'Môn học')} · Lớp ${esc(exam.grade||'—')} · ${rows.length} chủ đề · ${requested} câu</span></button>`;
   }).join('');
-  return `<section class="teaching-tools-view" aria-label="Công cụ giảng dạy"><div class="teaching-tools-shell"><div class="teaching-tools-tabs" role="tablist" aria-label="Công cụ giảng dạy"><button type="button" role="tab" aria-selected="true">Soạn ma trận</button></div><header class="teaching-matrix-heading"><div><h1>Ma trận &amp; đặc tả</h1><p>Lập ma trận và bản đặc tả đề kiểm tra theo chương trình học.</p></div><button type="button" class="teaching-matrix-create" data-action="teaching-matrix-new">＋ Tạo ma trận mới</button></header><div class="teaching-matrix-grid">${cards||'<div class="teaching-matrix-empty">Chưa có đề để hiển thị ma trận. Tạo đề trước hoặc bắt đầu soạn đề mới.</div>'}</div></div></section>`;
+  return `<section class="teaching-tools-view" aria-label="Công cụ giảng dạy"><div class="teaching-tools-shell"><div class="teaching-tools-tabs" role="tablist" aria-label="Công cụ giảng dạy"><button type="button" role="tab" aria-selected="true">Soạn ma trận</button></div><header class="teaching-matrix-heading"><div><h1>Ma trận</h1><p>Lập ma trận và bản đặc tả đề kiểm tra theo chương trình học.</p></div><button type="button" class="teaching-matrix-create" data-action="teaching-matrix-new">＋ Tạo ma trận mới</button></header><div class="teaching-matrix-grid">${cards||'<div class="teaching-matrix-empty">Chưa có đề để hiển thị ma trận. Tạo đề trước hoặc bắt đầu soạn đề mới.</div>'}</div></div></section>`;
 }
 
 export function mountTeachingToolsView() {
@@ -1236,17 +1193,16 @@ export function mountHomeView(ctx) {
         void Promise.all([
           refreshProactiveUI(active),
           fetchWorkshopSeedStatus(hdrs),
-          fetchHomeRoomsList(hdrs),
-        ]).then(([, st, rms]) => {
-          updateHomeKpiDom(active?.getState?.(), getCachedProactiveDigest(), st, rms);
+        ]).then(([, st]) => {
+          updateHomeKpiDom(active?.getState?.(), getCachedProactiveDigest(), st);
         });
       });
     }
   }
   const headers = ctx?.workspaceHeaders?.() || {};
   void refreshProactiveUI(ctx);
-  void Promise.all([fetchWorkshopSeedStatus(headers), fetchHomeRoomsList(headers)]).then(([st, rms]) => {
-    updateHomeKpiDom(ctx?.getState?.(), getCachedProactiveDigest(), st, rms);
+  void fetchWorkshopSeedStatus(headers).then((st) => {
+    updateHomeKpiDom(ctx?.getState?.(), getCachedProactiveDigest(), st);
   });
 }
 
@@ -1324,44 +1280,34 @@ export async function refreshProactiveUI(ctx) {
   return digest;
 }
 
+let proactiveModalGeneration=0;
 export async function openProactiveCenterModal(ctx) {
   ensureHomeStyles();
-  const digest = await refreshProactiveUI(ctx);
+  const generation=++proactiveModalGeneration;
+  const digest = getCachedProactiveDigest();
   ctx.modal(
     'Trợ lý Chủ động · Lịch & Tiến độ',
     `<div style="display:flex;flex-direction:column;gap:12px">
       <div class="proactive-center-head">
         <p class="hint" style="margin:0">${esc(digest.greeting)} · ${digest.badgeCount} mục cần chú ý</p>
         <div class="buttons">
-          <button type="button" class="tiny-btn primary proactive-campaign-btn" data-action="open-new-campaign"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h10l-1.5 3L14 10H4"/><path d="M4 4v17"/></svg>Chiến dịch mới</button>
-          <button type="button" class="tiny-btn primary proactive-remind-btn" data-action="open-new-reminder"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>Nhắc lịch</button>
+          <button type="button" class="tiny-btn" data-action="open-new-reminder">+ Nhắc lịch</button>
         </div>
       </div>
       ${renderProactiveCardsHTML(digest, ctx?.getState?.())}
     </div>`,
     'Chiến dịch nhiều đề, nhắc rà soát đề hôm sau và hạn nộp sắp tới',
   );
-}
-
-function openNewCampaignModal(ctx) {
-  const cur = ctx.exam?.() || {};
-  const returnProactive =
-    typeof document !== 'undefined' &&
-    Boolean(document.getElementById('dialog')?.open && document.querySelector('#dialog .proactive-center-head'));
-  ctx.modal(
-    'Tạo chiến dịch soạn nhiều đề',
-    `<form id="new-campaign-form" data-return-proactive="${returnProactive ? '1' : '0'}" style="display:flex;flex-direction:column;gap:10px">
-      <label>Tên chiến dịch<input name="title" required maxlength="200" placeholder="Ví dụ: Bộ 10 đề ôn tập Toán 9"></label>
-      <div class="grid3">
-        <label>Môn học<input name="subject" maxlength="80" value="${esc(cur.subject || 'Toán')}"></label>
-        <label>Lớp<input name="grade" maxlength="40" value="${esc(cur.grade || '9')}"></label>
-        <label>Số đề mục tiêu<input name="targetCount" type="number" min="1" max="200" value="10" required></label>
-      </div>
-      <label>Hạn hoàn thành (tùy chọn)<input name="dueAtLocal" type="datetime-local"></label>
-      <label>Ghi chú (tùy chọn)<textarea name="note" rows="2" maxlength="1000" placeholder="Ví dụ: Bám sát cấu trúc đề Sở GD&ĐT"></textarea></label>
-      <div class="modal-foot"><button type="button" data-action="close">Hủy</button><button type="submit" class="primary">Tạo chiến dịch</button></div>
-    </form>`,
-  );
+  const head=document.querySelector('.proactive-center-head');
+  if(!head)return;
+  const content=head.parentElement;
+  const loading=document.createElement('p');loading.className='hint';loading.setAttribute('role','status');loading.textContent='Đang cập nhật nhắc việc…';content.append(loading);
+  await refreshProactiveUI(ctx);
+  if(generation!==proactiveModalGeneration||!head.isConnected)return;
+  const latest=getCachedProactiveDigest();
+  head.querySelector('.hint').textContent=`${latest.greeting} · ${latest.badgeCount} mục cần chú ý`;
+  while(head.nextSibling)head.nextSibling.remove();
+  head.insertAdjacentHTML('afterend',renderProactiveCardsHTML(latest,ctx?.getState?.()));
 }
 
 export function openNewReminderModal(ctx) {
@@ -1450,39 +1396,6 @@ export function openNewReminderModal(ctx) {
   }
 }
 
-async function patchCampaignAction(cid, payload, successMessage, ctx) {
-  if (!cid) return;
-  let res;
-  try {
-    res = await fetch(`/api/campaigns/${encodeURIComponent(cid)}`, {
-      method: 'PATCH',
-      headers: {'Content-Type': 'application/json', ...(ctx?.workspaceHeaders?.() || {})},
-      body: JSON.stringify(payload),
-    });
-  } catch {
-    ctx?.toast?.('Không thể kết nối máy chủ để cập nhật chiến dịch. Thầy cô vui lòng thử lại.');
-    return;
-  }
-  if (!res || !res.ok) {
-    let detailMsg = '';
-    try {
-      const errData = await res.json();
-      detailMsg = errData?.detail || errData?.error || '';
-    } catch {}
-    ctx?.toast?.(
-      detailMsg
-        ? `Không thể cập nhật chiến dịch: ${detailMsg}`
-        : 'Không thể cập nhật chiến dịch. Vui lòng thử lại.',
-    );
-    return;
-  }
-  await refreshProactiveUI(ctx);
-  if (typeof document !== 'undefined' && document.getElementById('dialog')?.open) {
-    await openProactiveCenterModal(ctx);
-  }
-  ctx?.toast?.(successMessage);
-}
-
 async function patchReminderAction(rid, payload, successMessage, ctx) {
   if (!rid) return;
   let res;
@@ -1517,12 +1430,10 @@ async function patchReminderAction(rid, payload, successMessage, ctx) {
 }
 
 export async function handleHomeAction(action, node, ctx) {
+  if (action === 'open-guide') { ctx.modal('Hướng dẫn sử dụng', renderGuideHTML(node?.dataset?.guide || '')); return true; }
+  if (action === 'home-new-matrix') { ctx.setViewMode('teaching-tools'); await ctx.act('teaching-matrix-new'); return true; }
   if (action === 'open-proactive-center') {
     await openProactiveCenterModal(ctx);
-    return true;
-  }
-  if (action === 'open-new-campaign') {
-    openNewCampaignModal(ctx);
     return true;
   }
   if (action === 'open-new-reminder') {
@@ -1639,9 +1550,8 @@ export async function handleHomeAction(action, node, ctx) {
       void refreshProactiveUI(ctx);
       void Promise.all([
         fetchWorkshopSeedStatus(ctx.workspaceHeaders?.() || {}),
-        fetchHomeRoomsList(ctx.workspaceHeaders?.() || {}),
-      ]).then(([st, rms]) => {
-        updateHomeKpiDom(ctx.getState?.(), getCachedProactiveDigest(), st, rms);
+      ]).then(([st]) => {
+        updateHomeKpiDom(ctx.getState?.(), getCachedProactiveDigest(), st);
       });
     } catch (err) {
       ctx.toast?.(err?.message || 'Chưa mở được bộ đề mẫu các môn.');
@@ -1721,71 +1631,6 @@ export async function handleHomeAction(action, node, ctx) {
     await openLessonPicker(ctx);
     return true;
   }
-  if (action === 'home-open-campaign') {
-    const cid = node?.dataset?.id || '';
-    const headers = ctx.workspaceHeaders?.() || {};
-    const digest = await fetchProactiveDigest(headers);
-    let campaign = digest.activeCampaigns?.find((item) => item.id === cid) || null;
-    if (!campaign && cid) {
-      try {
-        const res = await fetch('/api/campaigns', {headers});
-        if (!res.ok) throw new Error(String(res.status));
-        const {campaigns} = await res.json();
-        campaign = campaigns.find((item) => item.id === cid);
-      } catch {
-        ctx.toast?.('Không tải được danh sách chiến dịch. Vui lòng thử lại.');
-        return true;
-      }
-    }
-    if (campaign) {
-      ensureHomeStyles();
-      ctx.modal('Chi tiết chiến dịch', renderProactiveCardsHTML({activeCampaigns: [campaign]}, ctx.getState?.()));
-    } else {
-      ctx.toast?.('Không tìm thấy chiến dịch tương ứng. Vui lòng mở Trung tâm Trợ lý Chủ động để làm mới.');
-    }
-    return true;
-  }
-  if (action === 'home-continue-campaign') {
-    const cid = node.dataset.id;
-    const cTitle = node.dataset.title || 'Chiến dịch ôn tập';
-    const subject = node.dataset.subject || 'Toán';
-    const grade = node.dataset.grade || '10';
-    const ordinal = Number(node.dataset.ordinal || 1);
-    const examTitle = `${cTitle} · Đề số ${ordinal}`;
-    const createdExam = ctx.createBlankExamForHome?.({subject, grade, title: examTitle});
-    if (createdExam && cid) {
-      try {
-        await fetch(`/api/campaigns/${encodeURIComponent(cid)}/link-exam`, {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json', ...(ctx.workspaceHeaders?.() || {})},
-          body: JSON.stringify({examId: createdExam.id}),
-        });
-      } catch {}
-    }
-    const prompt = `Soạn đề số ${ordinal} cho chiến dịch "${cTitle}" môn ${subject} lớp ${grade}, bám sát chuẩn GDPT 2018.`;
-    const detail = {prompt, examId: createdExam?.id || null, campaignId: cid || null, subject, grade};
-    ctx.onAutoCreateExam?.(detail);
-    void refreshProactiveUI(ctx);
-    return true;
-  }
-  if (action === 'proactive-complete-campaign') {
-    await patchCampaignAction(
-      node.dataset.id,
-      {status: 'completed'},
-      'Đã đánh dấu hoàn thành chiến dịch.',
-      ctx,
-    );
-    return true;
-  }
-  if (action === 'proactive-archive-campaign') {
-    await patchCampaignAction(
-      node.dataset.id,
-      {status: 'archived'},
-      'Đã lưu trữ chiến dịch.',
-      ctx,
-    );
-    return true;
-  }
   if (action === 'proactive-done-reminder') {
     await patchReminderAction(
       node.dataset.id,
@@ -1831,67 +1676,11 @@ export async function handleHomeSubmit(form, ctx) {
     const createdExam = ctx.createBlankExamForHome?.({
       subject: intent.subject,
       grade: intent.grade,
-      title: intent.campaignTarget > 0 ? `${intent.title} · Đề số 1` : intent.title,
+      title: intent.title,
     });
-    let campaignId = null;
-    if (intent.campaignTarget >= 2) {
-      try {
-        const res = await fetch('/api/campaigns', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json', ...(ctx.workspaceHeaders?.() || {})},
-          body: JSON.stringify({
-            title: intent.title,
-            subject: intent.subject,
-            grade: intent.grade,
-            targetCount: intent.campaignTarget,
-            examIds: createdExam ? [createdExam.id] : [],
-          }),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          campaignId = data?.campaign?.id || null;
-        }
-      } catch {}
-    }
-    const detail = {prompt, examId: createdExam?.id || null, campaignId, subject: intent.subject, grade: intent.grade};
+    const detail = {prompt, examId: createdExam?.id || null, subject: intent.subject, grade: intent.grade};
     ctx.onAutoCreateExam?.(detail);
     void refreshProactiveUI(ctx);
-    return true;
-  }
-
-  if (form.id === 'new-campaign-form') {
-    const fd = new FormData(form);
-    const title = String(fd.get('title') || '').trim();
-    if (!title) throw Error('Nhập tên chiến dịch.');
-    const dueStr = String(fd.get('dueAtLocal') || '').trim();
-    const dueAt = dueStr ? new Date(dueStr).getTime() : null;
-    if (dueStr && !Number.isFinite(dueAt)) throw Error('Thời điểm hạn hoàn thành chưa hợp lệ.');
-    let res;
-    try {
-      res = await fetch('/api/campaigns', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json', ...(ctx.workspaceHeaders?.() || {})},
-        body: JSON.stringify({
-          title,
-          subject: String(fd.get('subject') || '').trim(),
-          grade: String(fd.get('grade') || '').trim(),
-          targetCount: Math.max(1, Number(fd.get('targetCount') || 5)),
-          dueAt: Number.isFinite(dueAt) ? dueAt : null,
-          note: String(fd.get('note') || '').trim(),
-        }),
-      });
-    } catch {
-      throw Error('Không thể kết nối máy chủ để tạo chiến dịch mới. Vui lòng thử lại.');
-    }
-    if (!res.ok) {
-      let detailMsg = '';
-      try {
-        const errData = await res.json();
-        detailMsg = errData?.detail || errData?.error || '';
-      } catch {}
-      throw Error(detailMsg ? `Chưa tạo được chiến dịch: ${detailMsg}` : 'Chưa tạo được chiến dịch mới. Vui lòng thử lại.');
-    }
-    await finishProactiveFormSubmit(form, ctx, 'Đã tạo chiến dịch soạn đề mới.');
     return true;
   }
 

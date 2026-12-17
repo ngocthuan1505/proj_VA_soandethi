@@ -143,7 +143,7 @@ def test_selected_chapters_reject_outside_pages_but_ignore_unread_other_chapters
     with pytest.raises(AIError):
         workspace_page_sources(exam, "teacher-1", keys(4), None)
     doc["pages"][2]["needsReview"] = True
-    with pytest.raises(AIError):
+    with pytest.raises(AIError, match=r"còn 1 trang \(3\)"):
         workspace_page_sources(exam, "teacher-1", keys(2), None)
 
 

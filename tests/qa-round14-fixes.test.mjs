@@ -128,10 +128,8 @@ test('Round 14 Chrome + FastAPI: Tin học 12 hiện nút 2 hướng & 10/10đ, 
     await page.locator('#workbench-alignment-panel .alignment-table tbody tr').first().waitFor({state: 'visible'});
     assert.equal(await page.locator('#workbench-alignment-panel .alignment-table tbody tr').count(), 10);
 
-    // Kiểm tra nút Soạn đề (gdpt-apply-workspace) từ danh sách Ma trận & đặc tả chạy sạch không lỗi
-    await page.locator('header.top .teaching-nav summary').click();
-    await page.locator('header.top [data-action="design-teaching-tools"]').click();
-    await page.locator('[data-action="tm-back"]').first().click();
+    // Kiểm tra nút Mở trên Bàn soạn (gdpt-apply-workspace) từ danh sách Ma trận & đặc tả chạy sạch không lỗi
+    await page.locator('.design-rail [data-action="design-teaching-tools"]').click();
     await page.locator('#gdpt-2018-presets [data-action="gdpt-apply-workspace"][data-preset-id="thpt-2025-tin-hoc-chung-ab"]').click();
     await page.waitForFunction(() => /Đã mở mẫu/i.test(document.getElementById('toast')?.textContent || ''));
     await page.locator('#workbench-alignment-panel .alignment-table tbody tr').first().waitFor({state: 'visible'});

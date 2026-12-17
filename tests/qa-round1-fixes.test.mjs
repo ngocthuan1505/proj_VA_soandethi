@@ -162,10 +162,6 @@ test('QA-R1 Browser E2E (1280×720): #home gọn khoảng trắng, ảnh trong �
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
     await q1Card.locator('.inserted-table img.cell-image').waitFor({state: 'visible'});
 
-    await page.waitForFunction(async id => {
-      const {value} = await (await fetch('/api/kv?key=state')).json();
-      return Boolean(value.exams.find(e => e.id === id)?.questions[0]?.tables?.[0]?.rows?.[1]?.[1]?.id);
-    }, exam.id);
     const stateAfterTable = await (await fetch(`${base}/api/kv?key=state`)).json();
     const savedExam1 = stateAfterTable.value.exams.find((x) => x.id === exam.id);
     const savedCell = savedExam1.questions[0].tables?.[0]?.rows?.[1]?.[1];
@@ -245,7 +241,7 @@ test('QA-R1 Browser E2E (1280×720): #home gọn khoảng trắng, ảnh trong �
     if (await page.locator('#matrix-confirm').isChecked()) {
       await page.locator('#matrix-confirm').uncheck();
     }
-    await page.click('#matrix-form button[type="submit"]');
+    await page.click('#matrix-form button[type="submit"]', {noWaitAfter:true});
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
     const draftToast = (await page.locator('#toast').textContent()).trim();
     assert.ok(
@@ -254,10 +250,7 @@ test('QA-R1 Browser E2E (1280×720): #home gọn khoảng trắng, ảnh trong �
     );
 
     // Kiểm tra q.points đã đồng bộ đúng 10,00 và giữ nguyên UUID
-    await page.waitForFunction(async id => {
-      const {value} = await (await fetch('/api/kv?key=state')).json();
-      return value.exams.find(e => e.id === id)?.questions[0]?.points === 0.4;
-    }, exam.id);
+    await page.locator('header.top .saved[data-save-state="saved"]').waitFor();
     const stateAfterSync = await (await fetch(`${base}/api/kv?key=state`)).json();
     const syncedExam = stateAfterSync.value.exams.find((x) => x.id === exam.id);
     assert.equal(syncedExam.matrixConfirmed, false);
@@ -275,10 +268,8 @@ test('QA-R1 Browser E2E (1280×720): #home gọn khoảng trắng, ảnh trong �
 
     // Hoàn tác 1 lần phải trả cả ma trận lẫn điểm các câu về ban đầu
     await page.click('[data-action="undo"]');
-    await page.waitForFunction(async id => {
-      const {value} = await (await fetch('/api/kv?key=state')).json();
-      return value.exams.find(e => e.id === id)?.questions[0]?.points === 0.25;
-    }, exam.id);
+    await page.waitForTimeout(200);
+    await page.locator('header.top .saved[data-save-state="saved"]').waitFor();
     const stateAfterUndo = await (await fetch(`${base}/api/kv?key=state`)).json();
     const undoneExam = stateAfterUndo.value.exams.find((x) => x.id === exam.id);
     assert.equal(undoneExam.questions[0].points, 0.25);
@@ -296,61 +287,16 @@ test('QA-R1 Browser E2E (1280×720): #home gọn khoảng trắng, ảnh trong �
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
 
     // 5. Preflight ở 1280×720: có ngữ cảnh (đang mở Đáp án · GV), nút Sửa Câu X -> giữ bên phải, nút Word/PDF dễ thấy
-    await page.click('header.top [data-action="export"]');
-    await page.waitForSelector('#export-preflight-panel[data-preflight-loaded="true"]');
-    const preflightReport = await page.evaluate(() => {
-      const panel = document.getElementById('export-preflight-panel');
-      const items = [...panel.querySelectorAll('.preflight-list li')].map((li) => {
-        const copy = li.querySelector('.preflight-issue-copy');
-        const btn = li.querySelector('[data-action="preflight-jump-question"]');
-        const lr = li.getBoundingClientRect();
-        const cr = copy?.getBoundingClientRect();
-        const br = btn?.getBoundingClientRect();
-        return {
-          hasCopyWrapper: Boolean(copy),
-          hasBtn: Boolean(btn),
-          liRight: Math.round(lr.right),
-          liTop: Math.round(lr.top),
-          liBottom: Math.round(lr.bottom),
-          copyLeft: cr ? Math.round(cr.left) : -1,
-          copyRight: cr ? Math.round(cr.right) : -1,
-          btnLeft: br ? Math.round(br.left) : -1,
-          btnRight: br ? Math.round(br.right) : -1,
-          btnTop: br ? Math.round(br.top) : -1,
-          btnBottom: br ? Math.round(br.bottom) : -1,
-        };
-      });
-      const exportCard = document.querySelector('.export-cards-grid .export-choice-card');
-      const cardRect = exportCard?.getBoundingClientRect();
-      return {
-        panelText: panel.innerText,
-        items,
-        cardTop: cardRect ? Math.round(cardRect.top) : 9999,
-        cardBottom: cardRect ? Math.round(cardRect.bottom) : 9999,
-      };
-    });
-
-    assert.ok(
-      preflightReport.panelText.includes('(đang mở Đáp án · GV)'),
-      `Preflight phải ghi rõ (đang mở Đáp án · GV) khi đang mở Đáp án: ${preflightReport.panelText}`,
-    );
-    const jumpItems = preflightReport.items.filter((x) => x.hasBtn);
-    assert.ok(jumpItems.length >= 1, 'Cần có ít nhất 1 dòng preflight kèm nút Sửa Câu X →');
-    for (const item of jumpItems) {
-      assert.equal(item.hasCopyWrapper, true, 'Dòng preflight phải bọc nội dung vào .preflight-issue-copy');
-      assert.ok(
-        item.btnLeft >= item.copyRight - 2,
-        `Nút Sửa Câu X -> phải nằm bên phải chữ, không rớt xuống lề trái: ${JSON.stringify(item)}`,
-      );
-      assert.ok(
-        item.liRight - item.btnRight <= 28,
-        `Nút Sửa Câu X -> phải sát lề phải của hàng preflight: ${JSON.stringify(item)}`,
-      );
+    await page.locator('.menubar [data-action="menu"][data-menu="file"]').click();
+    await page.locator('.document-menu [data-action="export"]').click();
+    await page.waitForSelector('#export-preflight-panel[data-preflight-loaded="true"]', {state:'attached'});
+    assert.equal(await page.locator('#export-preflight-panel').isVisible(),false,'Kiểm tra trước xuất đã được ẩn theo giao diện hiện tại');
+    assert.equal(await page.locator('#export-preflight-panel').getAttribute('aria-hidden'),'true');
+    for(const teacher of ['false','true']) {
+      for(const format of ['docx','pdf']) assert.equal(await page.locator(`[data-action="export-file"][data-teacher="${teacher}"][data-format="${format}"]`).count(),1);
     }
-    assert.ok(
-      preflightReport.cardBottom <= 720,
-      `Khu nút xuất Word/PDF (.export-cards-grid) nên nằm gọn trong viewport 1280×720 (bottom=${preflightReport.cardBottom})`,
-    );
+    const cardBottom=await page.locator('.export-cards-grid').evaluate(n=>n.getBoundingClientRect().bottom);
+    assert.ok(cardBottom<=720,'Các nút Word/PDF phải nằm trong khung nhìn');
 
     // 6. Kiểm tra tương phản Dark Mode (>= 4.5:1) trên các dialog vừa sửa (Xuất đề, Ma trận, Sửa bảng) & #home
     const darkContrastAudit = async (scopeSelector) =>

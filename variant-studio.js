@@ -37,7 +37,6 @@ import {
   resolveExamPartNumbering,
   extractEditableNumbers,
   applyNumericEditsToText,
-  applyNumericEditsToRichDoc,
   suggestNumericVariantEdits,
   convertQuestionToCategory,
   applyVariantOverridesToResult,
@@ -50,7 +49,7 @@ import { renderRichDocument, documentPlain } from './rich-document.js';
 import { richTextHTML, mathParts } from './math-content.js';
 import { canonicalMathLatex } from './math-notation.js';
 import { runsHTML, notationRichDocument } from './editor.js';
-import { renderFigure } from './geometry.js';
+import { renderFigure, formatFigureCaptionForKatex } from './geometry.js';
 import { tableCellHTML, renderMarkdownKatexHTML } from './reference.js';
 import { formatPrintOptionParts, choosePrintOptionColumns, printExamPaper } from './print-paper.js';
 import * as db from './storage.js';
@@ -84,6 +83,112 @@ function renderRichOrMath(text, doc = null, runs = null) {
     .map(p => (p.latex ? (p.display ? '$$' : '$') + canonicalMathLatex(p.latex) + (p.display ? '$$' : '$') : p.text))
     .join('');
   return richTextHTML(normalized, { normalize: false });
+}
+
+function richDocToMarkdown(doc, fallbackText = '') {
+  if (!doc || typeof doc !== 'object' || !Array.isArray(doc.content)) {
+    return String(fallbackText ?? '');
+  }
+  let hasMarks = false;
+  const serializeInline = nodes => (Array.isArray(nodes) ? nodes : []).map(node => {
+    if (!node || typeof node !== 'object') return '';
+    if (node.type === 'hardBreak') return '\n';
+    if (node.type === 'mathInline') {
+      const tex = String(node.attrs?.latex || '').trim();
+      return tex ? `$${tex}$` : '';
+    }
+    if (node.type === 'mathBlock') {
+      const tex = String(node.attrs?.latex || '').trim();
+      return tex ? `$$${tex}$$` : '';
+    }
+    if (node.type === 'text') {
+      let txt = String(node.text || '');
+      const marks = Array.isArray(node.marks) ? node.marks.map(m => m?.type) : [];
+      if (marks.includes('code')) {
+        hasMarks = true;
+        txt = `\`${txt}\``;
+      }
+      if (marks.includes('bold') && marks.includes('italic')) {
+        hasMarks = true;
+        txt = `***${txt}***`;
+      } else if (marks.includes('bold')) {
+        hasMarks = true;
+        txt = `**${txt}**`;
+      } else if (marks.includes('italic')) {
+        hasMarks = true;
+        txt = `*${txt}*`;
+      }
+      return txt;
+    }
+    if (Array.isArray(node.content)) return serializeInline(node.content);
+    return '';
+  }).join('');
+
+  const lines = [];
+  for (const block of doc.content) {
+    if (!block || block.type === 'image') continue;
+    if (block.type === 'mathBlock') {
+      const tex = String(block.attrs?.latex || '').trim();
+      if (tex) lines.push(`$$${tex}$$`);
+      continue;
+    }
+    lines.push(serializeInline(block.content));
+  }
+  if (!hasMarks) return String(fallbackText ?? '') || lines.join('\n');
+  return lines.join('\n');
+}
+
+function parseMarkdownInlineNodes(lineText) {
+  const nodes = [];
+  let hasMarkdown = false;
+  const pushText = (txt, marks = []) => {
+    if (!txt) return;
+    nodes.push(marks.length ? { type: 'text', text: txt, marks } : { type: 'text', text: txt });
+  };
+  const parts = mathParts(String(lineText || ''));
+  for (const part of parts) {
+    if (part.latex) {
+      const delim = part.display ? '$$' : '$';
+      pushText(`${delim}${part.latex}${delim}`);
+      continue;
+    }
+    const seg = String(part.text || '');
+    const re = /(\*\*\*([^*\n]+?)\*\*\*|\*\*([^*\n]+?)\*\*|\*([^*\n]+?)\*|`([^`\n]+?)`)/g;
+    let last = 0;
+    let m;
+    while ((m = re.exec(seg)) !== null) {
+      if (m.index > last) pushText(seg.slice(last, m.index));
+      hasMarkdown = true;
+      if (m[2] !== undefined) {
+        pushText(m[2], [{ type: 'bold' }, { type: 'italic' }]);
+      } else if (m[3] !== undefined) {
+        pushText(m[3], [{ type: 'bold' }]);
+      } else if (m[4] !== undefined) {
+        pushText(m[4], [{ type: 'italic' }]);
+      } else if (m[5] !== undefined) {
+        pushText(m[5], [{ type: 'code' }]);
+      }
+      last = m.index + m[0].length;
+    }
+    if (last < seg.length) pushText(seg.slice(last));
+  }
+  return { nodes, hasMarkdown };
+}
+
+function markdownTextToRichDoc(rawText, preservedImages = []) {
+  const src = String(rawText ?? '');
+  const lines = src.split(/\r?\n/);
+  let anyMarkdown = false;
+  const content = lines.map(line => {
+    const parsed = parseMarkdownInlineNodes(line);
+    if (parsed.hasMarkdown) anyMarkdown = true;
+    return parsed.nodes.length ? { type: 'paragraph', content: parsed.nodes } : { type: 'paragraph' };
+  });
+  for (const img of preservedImages) {
+    content.push(clone(img));
+  }
+  const doc = { type: 'doc', content };
+  return { doc, hasMarkdown: anyMarkdown, plain: documentPlain(doc) };
 }
 
 function renderShortStemPreview(text, maxChars = 64) {
@@ -207,10 +312,12 @@ function clampActiveTabAndKeyCode() {
   }
 }
 
-function countCustomOverrides(overridesByCode) {
+function countCustomOverrides(overridesByCode, activeCodes = null) {
   if (!overridesByCode || typeof overridesByCode !== 'object') return 0;
+  const activeSet = Array.isArray(activeCodes) ? new Set(activeCodes.map(c => String(c || '').trim()).filter(Boolean)) : null;
   let total = 0;
-  for (const map of Object.values(overridesByCode)) {
+  for (const [codeKey, map] of Object.entries(overridesByCode)) {
+    if (activeSet && !activeSet.has(codeKey)) continue;
     if (map && typeof map === 'object') total += Object.keys(map).length;
   }
   return total;
@@ -318,6 +425,7 @@ function createInitialState(exam) {
 }
 
 function reshuffleWithFreshSeed() {
+  if (st.busyAction) return;
   const exam = getSourceExam();
   if (!exam?.questions?.length) {
     st.errorMessage = 'Đề thi hiện chưa có câu hỏi nào. Hãy thêm ít nhất 1 câu trước khi chia mã đề.';
@@ -335,9 +443,15 @@ function reshuffleWithFreshSeed() {
   renderStudio();
 
   const run = () => {
-    const ok = syncLiveVariants({ freshSeed: true });
-    st.busyAction = '';
-    renderStudio();
+    let ok = false;
+    try {
+      ok = syncLiveVariants({ freshSeed: true });
+    } catch (err) {
+      st.errorMessage = formatTeacherError(err, 'Chưa trộn lại được mã đề. Vui lòng thử lại.');
+    } finally {
+      st.busyAction = '';
+      renderStudio();
+    }
     if (ok && st.result) {
       studioCtx?.toast?.(
         `Đã trộn sang phương án mới (lần #${st.shuffleRound}) cho ${st.result.variants.length} mã đề (${st.result.variants.map(v => v.code).join(', ')}).`
@@ -516,10 +630,10 @@ function renderSidebarHTML(exam) {
         </label>
       </section>
 
-      ${countCustomOverrides(st.variantOverrides) > 0 ? `<section class="vs-section vs-override-summary">
+      ${countCustomOverrides(st.variantOverrides, st.codes) > 0 ? `<section class="vs-section vs-override-summary">
         <div class="vs-section-head">
           <h3 class="vs-section-title">Chỉnh sửa riêng theo mã</h3>
-          <span class="vs-section-meta is-warn">${countCustomOverrides(st.variantOverrides)} câu</span>
+          <span class="vs-section-meta is-warn">${countCustomOverrides(st.variantOverrides, st.codes)} câu</span>
         </div>
         <p class="vs-sidebar-note">Các chỉnh sửa số liệu, dạng câu hoặc đáp án riêng từng mã sẽ được giữ nguyên khi xem trước, lập bảng đáp án và tải bộ tệp.</p>
         <button type="button" class="vs-text-link" data-vs-action="clear-all-overrides">Xóa hết chỉnh riêng (khôi phục theo đề gốc)</button>
@@ -602,7 +716,7 @@ function renderQuestionAssetsPreview(q) {
       try {
         const svg = renderFigure(fig);
         const width = Math.min(540, Math.max(180, Number(fig.width) || 440));
-        return `<figure style="max-width:${width}px;margin:8px auto;text-align:center">${svg}${fig.caption ? `<figcaption>${esc(fig.caption)}</figcaption>` : ''}</figure>`;
+        return `<figure style="max-width:${width}px;margin:8px auto;text-align:center">${svg}${fig.caption ? `<figcaption>${richTextHTML(formatFigureCaptionForKatex(fig.caption))}</figcaption>` : ''}</figure>`;
       } catch {
         return '';
       }
@@ -741,58 +855,59 @@ function renderInlineEditorAnswerBlock(draft, cat) {
 }
 
 function renderInlineQuestionEditorHTML(ed) {
-  const { code, mode, scope, draft, numTokens, numValues } = ed;
+  const { code, mode, scope, draft } = ed;
   const cat = resolveQuestionCategory(draft);
-  const currentStem = mode === 'numbers'
-    ? applyNumericEditsToText(ed.baseStem, numValues)
-    : String(draft.stem ?? '');
-  const previewHTML = renderRichOrMath(currentStem, null, null);
+  const currentStem = String(draft.stem ?? '');
+  const previewHTML = renderMarkdownKatexHTML(currentStem);
   const ptsVal = draft.points != null && draft.points !== '' ? draft.points : '';
   const levelVal = Number.isInteger(draft.level) ? draft.level : 0;
+  const levelLabel = LEVELS[levelVal] || LEVELS[0];
+  const catLabel = SHORT_TYPE_LABELS[cat] || cat;
+  const origCatLabel = SHORT_TYPE_LABELS[ed.origCategory || cat] || catLabel;
+  const isChangedType = Boolean(ed.origCategory && ed.origCategory !== cat);
 
   let bodyHTML = '';
   if (mode === 'numbers') {
-    const tokenCards = numTokens.length
-      ? `<div class="vs-qe-num-toolbar">
-          <span class="vs-qe-hint">Phát hiện <b>${numTokens.length}</b> số liệu trong đề bài — sửa trực tiếp từng ô bên dưới:</span>
-          <div class="vs-qe-num-actions">
-            <button type="button" class="vs-btn is-sm is-soft" data-vs-action="qe-suggest-numbers">Gợi ý đổi số cho ${code ? `Mã ${esc(code)}` : 'câu này'}</button>
-            <button type="button" class="vs-btn is-sm" data-vs-action="qe-reset-numbers">Khôi phục số gốc</button>
-          </div>
+    const hasStemChange = currentStem !== String(ed.baseMarkdown ?? ed.baseStem ?? '');
+    bodyHTML = `<div class="vs-qe-num-toolbar">
+        <span class="vs-qe-hint">Sửa trực tiếp ngay trên đề bài (hỗ trợ Markdown <b>**đậm**</b>, <i>*nghiêng*</i> &amp; công thức LaTeX <code>$…$</code>):</span>
+        <div class="vs-qe-num-actions">
+          <button type="button" class="vs-btn is-sm is-soft" data-vs-action="qe-suggest-numbers">Gợi ý đổi số cho ${code ? `Mã ${esc(code)}` : 'câu này'}</button>
+          <button type="button" class="vs-btn is-sm" data-vs-action="qe-reset-numbers" ${hasStemChange ? '' : 'disabled'}>Khôi phục đề gốc</button>
         </div>
-        <div class="vs-qe-num-grid">
-          ${numTokens.map(tok => {
-            const curV = numValues[tok.index] ?? tok.value;
-            const changed = String(curV).trim() !== tok.value;
-            const tag = tok.isExponent ? 'Số mũ' : tok.isSubscript ? 'Chỉ số' : (tok.inMath ? 'Công thức' : 'Số liệu');
-            return `<label class="vs-qe-num-card ${changed ? 'is-changed' : ''}">
-              <span class="vs-qe-num-meta"><span>#${tok.index + 1} · ${tag}</span>${changed ? `<small>Gốc: ${esc(tok.value)}</small>` : ''}</span>
-              <span class="vs-qe-num-ctx">
-                <span class="vs-qe-ctx-side">${esc(tok.before)}</span>
-                <input type="text" class="vs-qe-num-input" data-vs-qe-num="${tok.index}" value="${esc(curV)}" aria-label="Số liệu #${tok.index + 1}">
-                <span class="vs-qe-ctx-side">${esc(tok.after)}</span>
-              </span>
-            </label>`;
-          }).join('')}
-        </div>`
-      : '<p class="vs-qe-hint">Câu hỏi này chưa có số liệu trực tiếp trong phần đề bài. Bạn có thể chuyển sang tab <b>Sửa câu &amp; Đổi dạng</b> để chỉnh văn bản hoặc phương án.</p>';
-
-    bodyHTML = `${tokenCards}
+      </div>
+      <label class="vs-field">
+        <span class="vs-sr-only">Nội dung đề bài (Markdown &amp; LaTeX)</span>
+        <textarea class="vs-qe-textarea vs-qe-md-textarea" rows="4" data-vs-qe-field="stem" placeholder="Sửa trực tiếp đề bài, số liệu, văn bản Markdown hoặc công thức $…$…">${esc(currentStem)}</textarea>
+      </label>
       <div class="vs-qe-preview-box">
-        <span class="vs-qe-preview-label">Xem trước nội dung sau khi đổi số liệu</span>
+        <span class="vs-qe-preview-label">Xem trước nội dung đề bài</span>
         <div class="vs-qe-preview-body" id="vs-qe-live-preview">${previewHTML || '<span class="vs-qe-hint">(Trống)</span>'}</div>
       </div>
       ${renderInlineEditorAnswerBlock(draft, cat)}
       <label class="vs-field">
-        <span>Lời giải / Giải thích cập nhật theo số liệu mới</span>
-        <textarea class="vs-qe-textarea" rows="2" data-vs-qe-field="explanation" placeholder="Cập nhật kết quả và lời giải tương ứng sau khi đổi số…">${esc(draft.explanation || '')}</textarea>
+        <span>Lời giải / Giải thích cập nhật theo nội dung mới</span>
+        <textarea class="vs-qe-textarea" rows="2" data-vs-qe-field="explanation" placeholder="Cập nhật kết quả và lời giải tương ứng sau khi sửa đề…">${esc(draft.explanation || '')}</textarea>
       </label>
-      <p class="vs-qe-warn">Lưu ý: sau khi thay đổi số liệu, thầy cô nhớ kiểm tra và cập nhật lại đáp án / lời giải cho khớp.</p>`;
+      <p class="vs-qe-warn">Lưu ý: sau khi sửa số liệu hoặc nội dung đề, thầy cô nhớ kiểm tra và cập nhật lại đáp án / lời giải cho khớp.</p>`;
   } else {
+    const consentPromptHTML = ed.aiNeedConsent
+      ? `<div class="vs-qe-ai-consent" role="region" aria-label="Xác nhận gửi câu hỏi tới AI">
+          <p>Cho phép gửi nội dung câu hỏi này tới AI đã cấu hình để tạo câu <b>${esc(catLabel)}</b> mới (giữ đúng mức <b>${esc(levelLabel)}</b>)?</p>
+          <div class="vs-qe-ai-consent-btns">
+            <button type="button" class="vs-btn is-sm is-brand" data-vs-action="qe-ai-confirm-consent">Đồng ý &amp; tạo câu</button>
+            <button type="button" class="vs-btn is-sm" data-vs-action="qe-ai-cancel-consent">Để sau</button>
+          </div>
+        </div>`
+      : '';
+    const aiFeedbackHTML = ed.aiError
+      ? `<p class="vs-qe-ai-err" role="alert">${esc(ed.aiError)}</p>`
+      : (ed.aiNotice ? `<p class="vs-qe-ai-ok" role="status">${esc(ed.aiNotice)}</p>` : '');
+
     bodyHTML = `<div class="vs-qe-meta-grid">
         <label class="vs-field">
           <span>Dạng câu hỏi</span>
-          <select class="vs-qe-select" data-vs-qe-field="category">
+          <select class="vs-qe-select" data-vs-qe-field="category" ${ed.aiBusy ? 'disabled' : ''}>
             <option value="mcq" ${cat === 'mcq' ? 'selected' : ''}>Trắc nghiệm 1 đáp án</option>
             <option value="multi" ${cat === 'multi' ? 'selected' : ''}>Trắc nghiệm nhiều đáp án</option>
             <option value="truefalse" ${cat === 'truefalse' ? 'selected' : ''}>Trắc nghiệm Đúng – Sai (4 ý)</option>
@@ -802,21 +917,41 @@ function renderInlineQuestionEditorHTML(ed) {
         </label>
         <label class="vs-field">
           <span>Điểm số</span>
-          <input type="number" class="vs-qe-input" data-vs-qe-field="points" min="0" max="20" step="0.05" value="${esc(ptsVal)}" placeholder="VD: 0.25">
+          <input type="number" class="vs-qe-input" data-vs-qe-field="points" min="0" max="20" step="0.05" value="${esc(ptsVal)}" placeholder="VD: 0.25" ${ed.aiBusy ? 'disabled' : ''}>
         </label>
         <label class="vs-field">
           <span>Mức độ nhận thức</span>
-          <select class="vs-qe-select" data-vs-qe-field="level">
+          <select class="vs-qe-select" data-vs-qe-field="level" ${ed.aiBusy ? 'disabled' : ''}>
             ${LEVELS.map((lvl, li) => `<option value="${li}" ${levelVal === li ? 'selected' : ''}>${esc(lvl)}</option>`).join('')}
           </select>
         </label>
       </div>
+      <div class="vs-qe-ai-box ${isChangedType ? 'is-highlighted' : ''}">
+        <div class="vs-qe-ai-head">
+          <div class="vs-qe-ai-title">
+            <strong>AI tạo câu dạng mới</strong>
+            <span class="vs-qe-ai-level-pill">Giữ đúng mức độ: ${esc(levelLabel)}</span>
+          </div>
+          ${ed.aiPrevDraft ? `<button type="button" class="vs-text-link" data-vs-action="qe-ai-undo" ${ed.aiBusy ? 'disabled' : ''}>Hoàn tác bản AI</button>` : ''}
+        </div>
+        <p class="vs-qe-hint">${isChangedType
+          ? `Đang chuyển từ <b>${esc(origCatLabel)}</b> sang <b>${esc(catLabel)}</b> — AI sẽ viết câu hỏi mới phù hợp dạng này và giữ nguyên độ khó <b>${esc(levelLabel)}</b>.`
+          : `AI sẽ tạo một câu hỏi <b>${esc(catLabel)}</b> mới cùng kiến thức nhưng vẫn giữ đúng mức độ <b>${esc(levelLabel)}</b>.`}</p>
+        <div class="vs-qe-ai-row">
+          <input type="text" class="vs-qe-input" data-vs-qe-field="aiInstruction" value="${esc(ed.aiInstruction || '')}" placeholder="Yêu cầu thêm cho AI (tùy chọn), VD: đổi ngữ cảnh thực tế, giữ cùng công thức…" ${ed.aiBusy ? 'disabled' : ''}>
+          <button type="button" class="vs-btn is-sm is-soft vs-qe-ai-btn" data-vs-action="qe-ai-transform" ${ed.aiBusy ? 'disabled' : ''}>
+            ${ed.aiBusy ? '<span class="vs-spinner"></span>Đang tạo câu mới…' : `AI tạo câu ${esc(catLabel)}`}
+          </button>
+        </div>
+        ${consentPromptHTML}
+        ${aiFeedbackHTML}
+      </div>
       <label class="vs-field">
-        <span>Nội dung đề bài (hỗ trợ công thức LaTeX trong dấu $…$)</span>
-        <textarea class="vs-qe-textarea" rows="3" data-vs-qe-field="stem" placeholder="Nhập nội dung câu hỏi…">${esc(draft.stem || '')}</textarea>
+        <span>Nội dung đề bài (hỗ trợ Markdown &amp; công thức LaTeX trong dấu $…$)</span>
+        <textarea class="vs-qe-textarea vs-qe-md-textarea" rows="3" data-vs-qe-field="stem" placeholder="Nhập nội dung câu hỏi…">${esc(currentStem)}</textarea>
       </label>
       <div class="vs-qe-preview-box">
-        <span class="vs-qe-preview-label">Xem trước hiển thị công thức</span>
+        <span class="vs-qe-preview-label">Xem trước hiển thị nội dung &amp; công thức</span>
         <div class="vs-qe-preview-body" id="vs-qe-live-preview">${previewHTML || '<span class="vs-qe-hint">(Trống)</span>'}</div>
       </div>
       ${renderInlineEditorAnswerBlock(draft, cat)}
@@ -846,7 +981,7 @@ function renderInlineQuestionEditorHTML(ed) {
       ${scopeHTML}
       <div class="vs-qe-foot-btns">
         <button type="button" class="vs-btn is-sm" data-vs-action="qe-cancel">Hủy</button>
-        <button type="button" class="vs-btn is-sm is-brand" data-vs-action="qe-save">Áp dụng thay đổi</button>
+        <button type="button" class="vs-btn is-sm is-brand" data-vs-action="qe-save" ${ed.aiBusy ? 'disabled' : ''}>Áp dụng thay đổi</button>
       </div>
     </div>
   </section>`;
@@ -975,6 +1110,9 @@ function renderExamPaperPreviewHTML(targetExam, { code = null, mappings = null }
           ? renderRichDocument(notationRichDocument(q.explanationDoc))
           : renderMarkdownKatexHTML(String(q.explanation));
         solParts.push(`<div><b>Giải thích:</b> ${expHtml}</div>`);
+      }
+      if (q.variantOptionNote && String(q.variantOptionNote).trim()) {
+        solParts.push(`<p style="font-size:12px;opacity:.82;margin:4px 0 0"><i>${esc(String(q.variantOptionNote))}</i></p>`);
       }
       if (Array.isArray(q.solutionSteps) && q.solutionSteps.length) {
         const steps = q.solutionSteps.map(step => `<li>${renderMarkdownKatexHTML(typeof step === 'string' ? step : (step?.text || step?.content || ''))}</li>`).join('');
@@ -1257,6 +1395,35 @@ function restoreTabsScroll(root, prevTabsScroll, ensureActiveVisible = false) {
   }
 }
 
+function formatHeaderMetaInfo() {
+  if (!st?.result) {
+    return { text: 'Chưa trộn', title: '' };
+  }
+  const mappings = st.result.variants?.[0]?.questionMappings || [];
+  const autoLocked = mappings.filter(
+    m => m?.optionsLockReason && !st.lockedOptionIds?.has?.(String(m.questionId || '')),
+  );
+  const fullSeed = String(st.seed || '').trim();
+  const shortSeed = fullSeed.length > 10 ? fullSeed.slice(0, 8) : fullSeed;
+  const parts = [
+    `${st.result.variants.length} mã`,
+    `Lần trộn #${st.shuffleRound}`,
+    ...(shortSeed ? [`Seed ${shortSeed}`] : []),
+  ];
+  if (autoLocked.length > 0) {
+    parts.push(`Tự khóa ${autoLocked.length} câu đặc biệt`);
+  }
+  const titleParts = [
+    `Thuật toán Fisher-Yates xác định theo Seed ${fullSeed} (cùng seed và cấu hình sẽ cho kết quả trùng khớp 100%)`,
+  ];
+  if (autoLocked.length > 0) {
+    titleParts.push(
+      `Đã tự động giữ nguyên phương án cho ${autoLocked.length} câu chứa phương án phụ thuộc vị trí (VD: "Tất cả đều đúng", "Cả A và B")`,
+    );
+  }
+  return { text: parts.join(' · '), title: titleParts.join('. ') };
+}
+
 function renderStudio({ ensureActiveTabVisible = false } = {}) {
   if (!studioDialog || !st) return;
   const exam = getSourceExam();
@@ -1270,13 +1437,14 @@ function renderStudio({ ensureActiveTabVisible = false } = {}) {
     exam?.subject ? `${exam.subject}${exam?.grade ? ` lớp ${exam.grade}` : ''}` : '',
     composition || `${qCount} câu hỏi`,
   ].filter(Boolean).join(' · ');
+  const headerMeta = formatHeaderMetaInfo();
 
   studioDialog.innerHTML = `
     <header class="vs-header">
       <div class="vs-title-group">
         <div class="vs-title-row">
           <h2 id="vs-dialog-title">Chia mã đề</h2>
-          <span class="vs-meta-tag" id="vs-header-meta">${st.result ? `${st.result.variants.length} mã · Lần trộn #${st.shuffleRound}` : 'Chưa trộn'}</span>
+          <span class="vs-meta-tag" id="vs-header-meta" title="${esc(headerMeta.title)}">${esc(headerMeta.text)}</span>
         </div>
         <p class="vs-subtitle">${esc(subjectLine)}</p>
       </div>
@@ -1337,12 +1505,15 @@ function updateLiveAfterCodeInput() {
     }
     const metaTag = studioDialog.querySelector('#vs-header-meta');
     if (metaTag && st.result) {
-      metaTag.textContent = `${st.result.variants.length} mã · Lần trộn #${st.shuffleRound}`;
+      const headerMeta = formatHeaderMetaInfo();
+      metaTag.textContent = headerMeta.text;
+      metaTag.title = headerMeta.title;
     }
   }
 }
 
 async function handleExportSingle(format) {
+  if (st.busyAction) return;
   const exam = getSourceExam();
   if (!exam?.questions?.length) return;
   const variants = st.result?.variants || [];
@@ -1379,7 +1550,7 @@ async function handleExportSingle(format) {
 }
 
 async function handleExportZipPack() {
-  if (!st.result) return;
+  if (!st.result || st.busyAction) return;
   st.busyAction = 'export-zip';
   st.errorMessage = '';
   renderStudio();
@@ -1407,7 +1578,7 @@ async function handleExportZipPack() {
 }
 
 async function handleExportAnswerKeyDocx() {
-  if (!st.result) return;
+  if (!st.result || st.busyAction) return;
   st.busyAction = 'export-key-docx';
   st.errorMessage = '';
   renderStudio();
@@ -1446,56 +1617,198 @@ function handleSinglePrint() {
 }
 
 function openInlineQuestionEditor(code, qid, mode = 'numbers') {
-  const targetExam = code
-    ? st.result?.variants?.find(v => v.code === code)?.exam
-    : (st.result?.originalExam || getSourceExam());
+  const variantObj = code ? st.result?.variants?.find(v => v.code === code) : null;
+  const targetExam = variantObj ? variantObj.exam : (st.result?.originalExam || getSourceExam());
   const q = targetExam?.questions?.find(item => String(item?.id || '') === String(qid || ''));
   if (!q) return;
+  const variantMapping = variantObj?.questionMappings?.find(m => String(m?.questionId || '') === String(qid || '')) || null;
   const draft = clone(q);
   const baseStem = String(q.stem ?? '') || documentPlain(q.richDoc);
-  draft.stem = baseStem;
+  const baseMarkdown = richDocToMarkdown(q.richDoc, baseStem);
+  draft.stem = baseMarkdown;
   draft.explanation = String(q.explanation ?? '') || documentPlain(q.explanationDoc);
   draft._origExpl = draft.explanation;
-  const numTokens = extractEditableNumbers(baseStem);
-  const numValues = Object.fromEntries(numTokens.map(t => [t.index, t.value]));
+  if (normalizeQuestionType(draft.type) === 'truefalse') {
+    const tfVals = extractTrueFalseValues(q);
+    const optLen = Array.isArray(draft.options) ? draft.options.length : tfVals.length;
+    draft.truthValues = Array.from({ length: optLen }, (_, oi) => (oi < tfVals.length && typeof tfVals[oi] === 'boolean' ? tfVals[oi] : true));
+  }
+  if (Array.isArray(draft.rubric)) {
+    draft.rubric = draft.rubric.map(r => {
+      const txt = String(r?.text ?? r?.criterion ?? r?.step ?? r?.content ?? '').trim();
+      const pts = r?.points != null ? Number(r.points) : (r?.pointsQ4 != null ? Number(r.pointsQ4) / 4 : 0);
+      return {
+        ...r,
+        text: txt,
+        points: Number.isFinite(pts) ? pts : 0,
+        _origText: txt,
+      };
+    });
+  }
+  const origCat = resolveQuestionCategory(q);
   st.editingCard = {
     code: code || null,
     qid: String(q.id),
     mode: mode === 'full' ? 'full' : 'numbers',
     scope: code ? 'variant' : 'original',
     baseStem,
+    baseMarkdown,
     baseRichDoc: q.richDoc ? clone(q.richDoc) : null,
+    variantOptionMapping: variantMapping?.optionsShuffled ? clone(variantMapping.optionMapping || {}) : null,
+    variantOrigCategory: origCat,
+    origCategory: origCat,
+    suggestSeq: 0,
+    aiBusy: false,
+    aiNeedConsent: false,
+    aiError: '',
+    aiNotice: '',
+    aiInstruction: '',
+    aiPrevDraft: null,
     draft,
-    numTokens,
-    numValues,
   };
   renderStudio();
 }
 
+async function handleAiTransformQuestion({ consentConfirmed = false } = {}) {
+  const ed = st?.editingCard;
+  if (!ed || ed.aiBusy) return;
+  const exam = getSourceExam();
+  const hasConsent = Boolean(
+    consentConfirmed ||
+    st.aiConsentGranted ||
+    exam?.aiConsent ||
+    document.querySelector('#ai-consent')?.checked
+  );
+  if (!hasConsent) {
+    ed.aiNeedConsent = true;
+    ed.aiError = '';
+    renderStudio();
+    return;
+  }
+  st.aiConsentGranted = true;
+  ed.aiNeedConsent = false;
+  ed.aiBusy = true;
+  ed.aiError = '';
+  ed.aiNotice = '';
+  const targetCategory = resolveQuestionCategory(ed.draft);
+  const targetLevel = Number.isInteger(Number(ed.draft.level))
+    ? Math.max(0, Math.min(LEVELS.length - 1, Number(ed.draft.level)))
+    : 0;
+  const editSessionRef = ed;
+  const prevSnapshot = clone(ed.draft);
+  renderStudio();
+
+  try {
+    const res = await postJson('/api/variants/ai-transform-question', {
+      question: prevSnapshot,
+      targetCategory,
+      targetLevel,
+      subject: String(exam?.subject || ''),
+      grade: exam?.grade ?? null,
+      examTitle: String(exam?.title || ''),
+      variantCode: String(ed.code || ''),
+      instruction: String(ed.aiInstruction || '').trim(),
+      curriculumMode: String(exam?.curriculumMode || 'strict_gdpt2018'),
+      consent: true,
+    });
+    if (!st || st.editingCard !== editSessionRef) return;
+    if (!res?.question || typeof res.question !== 'object') {
+      throw new Error('AI chưa trả về câu hỏi hợp lệ.');
+    }
+    const nextQ = clone(res.question);
+    nextQ.id = prevSnapshot.id;
+    nextQ.level = Number.isInteger(res.keptLevel) ? res.keptLevel : targetLevel;
+    if (prevSnapshot.points != null && prevSnapshot.points !== '' && Number(prevSnapshot.points) > 0) {
+      nextQ.points = Number(prevSnapshot.points);
+    }
+    nextQ._origExpl = '';
+    if (normalizeQuestionType(nextQ.type) === 'truefalse') {
+      const tfVals = extractTrueFalseValues(nextQ);
+      const optLen = Array.isArray(nextQ.options) ? nextQ.options.length : tfVals.length;
+      nextQ.truthValues = Array.from({ length: optLen }, (_, oi) => (oi < tfVals.length && typeof tfVals[oi] === 'boolean' ? tfVals[oi] : true));
+    }
+    if (Array.isArray(nextQ.rubric)) {
+      nextQ.rubric = nextQ.rubric.map(r => ({
+        ...r,
+        text: String(r?.text ?? r?.criterion ?? r?.step ?? r?.content ?? '').trim(),
+        points: Number(r?.points) || 0,
+      }));
+    }
+    ed.aiPrevDraft = prevSnapshot;
+    ed.draft = nextQ;
+    const catLbl = SHORT_TYPE_LABELS[targetCategory] || targetCategory;
+    const lvlLbl = res.keptLevelLabel || LEVELS[nextQ.level] || LEVELS[0];
+    ed.aiNotice = `AI đã tạo câu ${catLbl} mới (giữ đúng mức độ ${lvlLbl}). Kiểm tra nội dung & đáp án bên dưới rồi bấm “Áp dụng thay đổi”.`;
+    studioCtx?.toast?.(`AI đã tạo câu ${catLbl} mới (mức ${lvlLbl}).`);
+  } catch (err) {
+    if (!st || st.editingCard !== editSessionRef) return;
+    ed.aiError = formatTeacherError(err, 'Chưa tạo được câu dạng mới bằng AI. Thầy cô kiểm tra kết nối AI hoặc tự sửa trực tiếp.');
+  } finally {
+    if (st && st.editingCard === editSessionRef) {
+      ed.aiBusy = false;
+      renderStudio();
+    }
+  }
+}
+
+function unshuffleQuestionBackToOriginalOrder(updatedQ, optionMapping) {
+  if (!optionMapping || typeof optionMapping !== 'object') return updatedQ;
+  const entries = Object.entries(optionMapping);
+  if (!entries.length) return updatedQ;
+  const qType = normalizeQuestionType(updatedQ.type);
+  const labels = qType === 'truefalse' ? ['a', 'b', 'c', 'd', 'e', 'f'] : OPTION_LABELS;
+  const opts = Array.isArray(updatedQ.options) ? updatedQ.options : [];
+  if (opts.length !== entries.length) return updatedQ;
+  // optionMapping maps originalLabel -> variantLabel; build variantIdx -> origIdx
+  const origToVar = new Array(opts.length).fill(-1);
+  const varToOrig = new Array(opts.length).fill(-1);
+  for (const [origLbl, varLbl] of entries) {
+    const oi = labels.indexOf(origLbl);
+    const vi = labels.indexOf(varLbl);
+    if (oi < 0 || vi < 0 || oi >= opts.length || vi >= opts.length) return updatedQ;
+    origToVar[oi] = vi;
+    varToOrig[vi] = oi;
+  }
+  if (origToVar.some(x => x < 0) || varToOrig.some(x => x < 0)) return updatedQ;
+
+  const next = clone(updatedQ);
+  next.options = origToVar.map(vi => opts[vi]);
+  if (Array.isArray(updatedQ.optionDocs) && updatedQ.optionDocs.length === opts.length) {
+    next.optionDocs = origToVar.map(vi => updatedQ.optionDocs[vi]);
+  }
+  if (qType === 'truefalse' && Array.isArray(updatedQ.truthValues) && updatedQ.truthValues.length === opts.length) {
+    next.truthValues = origToVar.map(vi => updatedQ.truthValues[vi]);
+    next.answer = next.truthValues.map(v => (v ? 'Đ' : 'S')).join('');
+  } else if (qType === 'mcq') {
+    if (resolveQuestionCategory(next) === 'multi') {
+      const varIndices = extractMcqCorrectIndices(updatedQ);
+      const origIndices = varIndices.map(vi => varToOrig[vi]).filter(i => i >= 0).sort((a, b) => a - b);
+      next.answers = origIndices.length ? origIndices : [0];
+      next.answer = next.answers[0];
+    } else if (Number.isInteger(updatedQ.answer) && updatedQ.answer >= 0 && updatedQ.answer < opts.length) {
+      next.answer = varToOrig[updatedQ.answer];
+    }
+  }
+  return next;
+}
+
 function buildFinalQuestionFromEditor(ed) {
   const draft = clone(ed.draft);
-  const nextStem = ed.mode === 'numbers'
-    ? applyNumericEditsToText(ed.baseStem, ed.numValues)
-    : String(draft.stem ?? '');
-  draft.stem = nextStem;
-  if (ed.mode === 'numbers') {
-    const nextRich = applyNumericEditsToRichDoc(ed.baseRichDoc, ed.baseStem, ed.numValues);
-    draft.richDoc = nextRich;
-    if (nextStem !== ed.baseStem) draft.runs = null;
-  } else if (nextStem !== ed.baseStem) {
-    // Preserve any embedded RichImage blocks if user edited text manually in full mode
-    const origImages = Array.isArray(ed.baseRichDoc?.content)
-      ? ed.baseRichDoc.content.filter(n => n?.type === 'image')
-      : [];
-    if (origImages.length) {
-      draft.richDoc = {
-        type: 'doc',
-        content: [
-          ...nextStem.split('\n').map(line => ({ type: 'paragraph', content: line ? [{ type: 'text', text: line }] : [] })),
-          ...origImages.map(im => clone(im)),
-        ],
-      };
+  const rawStem = String(draft.stem ?? '');
+  const baseMd = String(ed.baseMarkdown ?? ed.baseStem ?? '');
+  const origImages = Array.isArray(ed.baseRichDoc?.content)
+    ? ed.baseRichDoc.content.filter(n => n?.type === 'image')
+    : [];
+  if (rawStem === baseMd) {
+    draft.stem = ed.baseStem;
+    if (ed.baseRichDoc) draft.richDoc = clone(ed.baseRichDoc);
+  } else {
+    const parsedMd = markdownTextToRichDoc(rawStem, origImages);
+    if (parsedMd.hasMarkdown || origImages.length) {
+      draft.richDoc = parsedMd.doc;
+      draft.stem = parsedMd.plain;
     } else {
+      draft.stem = rawStem;
       draft.richDoc = null;
     }
     draft.runs = null;
@@ -1561,20 +1874,31 @@ function buildFinalQuestionFromEditor(ed) {
     draft.answer = null;
     draft.answerKnown = false;
     draft.rubric = (Array.isArray(draft.rubric) ? draft.rubric : [])
-      .filter(r => String(r?.text ?? r?.step ?? '').trim() !== '')
-      .map(r => ({
-        ...r,
-        text: String(r.text ?? r.step ?? '').trim(),
-        points: Math.max(0, Number(r.points) || 0),
-        richDoc: null,
-      }));
+      .map(r => {
+        const txt = String(r?.text ?? r?.criterion ?? r?.step ?? r?.content ?? '').trim();
+        if (!txt) return null;
+        const ptsRaw = r?.points != null ? Number(r.points) : (r?.pointsQ4 != null ? Number(r.pointsQ4) / 4 : 0);
+        const origTxt = r?._origText;
+        const nextR = {
+          ...r,
+          text: txt,
+          points: Math.max(0, Number.isFinite(ptsRaw) ? ptsRaw : 0),
+          richDoc: origTxt !== undefined && txt === origTxt ? (r.richDoc || null) : null,
+        };
+        delete nextR.pointsQ4;
+        delete nextR._origText;
+        return nextR;
+      })
+      .filter(Boolean);
   }
 
   const ptsNum = Number(draft.points);
   if (Number.isFinite(ptsNum) && ptsNum > 0) {
     draft.points = Math.round(ptsNum * 100) / 100;
+    delete draft.pointsQ4;
   } else {
     delete draft.points;
+    delete draft.pointsQ4;
   }
   const lvlNum = Number(draft.level);
   draft.level = Number.isInteger(lvlNum) && lvlNum >= 0 && lvlNum < LEVELS.length ? lvlNum : 0;
@@ -1586,11 +1910,20 @@ function saveInlineQuestionEditor() {
   if (!ed) return;
   const updatedQ = buildFinalQuestionFromEditor(ed);
   if (ed.scope === 'original' || !ed.code) {
+    const forOriginal = (ed.code && ed.variantOptionMapping && resolveQuestionCategory(updatedQ) === ed.variantOrigCategory)
+      ? unshuffleQuestionBackToOriginalOrder(updatedQ, ed.variantOptionMapping)
+      : updatedQ;
     if (studioCtx?.change) {
       studioCtx.change('Sửa câu hỏi trong Chia mã đề', targetExam => {
         const idx = (targetExam.questions || []).findIndex(item => String(item?.id || '') === ed.qid);
         if (idx === -1) return;
-        const merged = { ...targetExam.questions[idx], ...updatedQ, id: targetExam.questions[idx].id };
+        const prevQ = targetExam.questions[idx];
+        const merged = {
+          ...prevQ,
+          ...forOriginal,
+          id: prevQ.id,
+          pageBreak: prevQ.pageBreak,
+        };
         targetExam.questions[idx] = merged;
         touch(merged);
         check(targetExam, merged);
@@ -1618,6 +1951,7 @@ function saveInlineQuestionEditor() {
 }
 
 function applyCountAndStyle(nextCount, nextStyle = st.codeStyle) {
+  const prevCodes = Array.isArray(st.codes) ? st.codes.slice() : [];
   const clamped = Math.max(1, Math.min(MAX_VARIANT_COUNT, Math.floor(Number(nextCount) || 1)));
   st.count = clamped;
   st.codeStyle = nextStyle;
@@ -1628,6 +1962,18 @@ function applyCountAndStyle(nextCount, nextStyle = st.codeStyle) {
     startNumber: st.codeStart,
     padLength: st.codePad,
   });
+  // Ánh xạ lại các chỉnh sửa riêng theo vị trí mã mới (và bỏ các mã đã giảm đi) để không mồ côi
+  if (st.variantOverrides && Object.keys(st.variantOverrides).length) {
+    const remapped = {};
+    for (let i = 0; i < st.codes.length; i++) {
+      const oldCode = prevCodes[i];
+      const newCode = st.codes[i];
+      if (oldCode && st.variantOverrides[oldCode]) {
+        remapped[newCode] = st.variantOverrides[oldCode];
+      }
+    }
+    st.variantOverrides = remapped;
+  }
   syncLiveVariants({ freshSeed: false });
 }
 
@@ -1694,34 +2040,52 @@ function bindDialogEvents(dialog) {
         return;
       case 'qe-set-mode':
         if (st.editingCard) {
-          const nextMode = btn.dataset.mode === 'full' ? 'full' : 'numbers';
-          if (nextMode === 'full' && st.editingCard.mode === 'numbers') {
-            st.editingCard.draft.stem = applyNumericEditsToText(st.editingCard.baseStem, st.editingCard.numValues);
-          } else if (nextMode === 'numbers' && st.editingCard.mode === 'full') {
-            st.editingCard.baseStem = String(st.editingCard.draft.stem || '');
-            st.editingCard.numTokens = extractEditableNumbers(st.editingCard.baseStem);
-            st.editingCard.numValues = Object.fromEntries(st.editingCard.numTokens.map(t => [t.index, t.value]));
-          }
-          st.editingCard.mode = nextMode;
+          st.editingCard.mode = btn.dataset.mode === 'full' ? 'full' : 'numbers';
           renderStudio();
         }
         return;
       case 'qe-suggest-numbers':
         if (st.editingCard) {
-          const seedKey = `${st.editingCard.code || 'orig'}::${st.editingCard.qid}::${st.shuffleRound}`;
-          const suggested = suggestNumericVariantEdits(st.editingCard.numTokens, seedKey);
-          st.editingCard.numValues = Object.fromEntries(
-            st.editingCard.numTokens.map(t => [t.index, suggested[t.index] ?? t.value])
-          );
+          const baseText = String(st.editingCard.baseMarkdown ?? st.editingCard.baseStem ?? st.editingCard.draft.stem ?? '');
+          const tokens = extractEditableNumbers(baseText);
+          if (!tokens.length) {
+            studioCtx?.toast?.('Câu này chưa có số liệu để gợi ý đổi tự động; thầy cô có thể sửa trực tiếp văn bản bên dưới.');
+            return;
+          }
+          st.editingCard.suggestSeq = (st.editingCard.suggestSeq || 0) + 1;
+          const seedKey = `${st.editingCard.code || 'orig'}::${st.editingCard.qid}::${st.shuffleRound}::${st.editingCard.suggestSeq}`;
+          const suggested = suggestNumericVariantEdits(tokens, seedKey);
+          const nextValues = Object.fromEntries(tokens.map(t => [t.index, suggested[t.index] ?? t.value]));
+          st.editingCard.draft.stem = applyNumericEditsToText(baseText, nextValues);
           renderStudio();
         }
         return;
       case 'qe-reset-numbers':
         if (st.editingCard) {
-          st.editingCard.numValues = Object.fromEntries(
-            st.editingCard.numTokens.map(t => [t.index, t.value])
-          );
+          st.editingCard.draft.stem = String(st.editingCard.baseMarkdown ?? st.editingCard.baseStem ?? '');
           renderStudio();
+        }
+        return;
+      case 'qe-ai-transform':
+        void handleAiTransformQuestion();
+        return;
+      case 'qe-ai-confirm-consent':
+        void handleAiTransformQuestion({ consentConfirmed: true });
+        return;
+      case 'qe-ai-cancel-consent':
+        if (st.editingCard) {
+          st.editingCard.aiNeedConsent = false;
+          renderStudio();
+        }
+        return;
+      case 'qe-ai-undo':
+        if (st.editingCard?.aiPrevDraft) {
+          st.editingCard.draft = clone(st.editingCard.aiPrevDraft);
+          st.editingCard.aiPrevDraft = null;
+          st.editingCard.aiNotice = '';
+          st.editingCard.aiError = '';
+          renderStudio();
+          studioCtx?.toast?.('Đã hoàn tác về nội dung câu hỏi trước khi AI tạo mới.');
         }
         return;
       case 'qe-add-option':
@@ -1910,23 +2274,18 @@ function bindDialogEvents(dialog) {
     if (!st) return;
     const t = ev.target;
     if (st.editingCard) {
-      if (t.matches?.('input[data-vs-qe-num]')) {
-        const idx = Number(t.dataset.vsQeNum);
-        st.editingCard.numValues[idx] = t.value;
-        const previewEl = dialog.querySelector('#vs-qe-live-preview');
-        if (previewEl) {
-          const nextStem = applyNumericEditsToText(st.editingCard.baseStem, st.editingCard.numValues);
-          previewEl.innerHTML = renderRichOrMath(nextStem, null, null) || '<span class="vs-qe-hint">(Trống)</span>';
-        }
-        const card = t.closest('.vs-qe-num-card');
-        const tok = st.editingCard.numTokens[idx];
-        if (card && tok) card.classList.toggle('is-changed', t.value.trim() !== tok.value);
-        return;
-      }
       if (t.matches?.('[data-vs-qe-field="stem"]')) {
         st.editingCard.draft.stem = t.value;
         const previewEl = dialog.querySelector('#vs-qe-live-preview');
-        if (previewEl) previewEl.innerHTML = renderRichOrMath(t.value, null, null) || '<span class="vs-qe-hint">(Trống)</span>';
+        if (previewEl) previewEl.innerHTML = renderMarkdownKatexHTML(t.value) || '<span class="vs-qe-hint">(Trống)</span>';
+        const resetBtn = dialog.querySelector('[data-vs-action="qe-reset-numbers"]');
+        if (resetBtn) {
+          resetBtn.disabled = t.value === String(st.editingCard.baseMarkdown ?? st.editingCard.baseStem ?? '');
+        }
+        return;
+      }
+      if (t.matches?.('[data-vs-qe-field="aiInstruction"]')) {
+        st.editingCard.aiInstruction = t.value;
         return;
       }
       if (t.matches?.('[data-vs-qe-field="explanation"]')) {
@@ -1966,6 +2325,12 @@ function bindDialogEvents(dialog) {
     if (t.matches?.('input[data-vs-code-idx]')) {
       const idx = Number(t.dataset.vsCodeIdx);
       if (Number.isInteger(idx) && idx >= 0 && idx < st.codes.length) {
+        const oldCode = String(st.codes[idx] || '').trim();
+        const nextCode = String(t.value || '').trim();
+        if (oldCode && nextCode && oldCode !== nextCode && st.variantOverrides?.[oldCode] && !st.variantOverrides[nextCode]) {
+          st.variantOverrides[nextCode] = st.variantOverrides[oldCode];
+          delete st.variantOverrides[oldCode];
+        }
         st.codes[idx] = t.value;
         updateLiveAfterCodeInput();
       }
@@ -1996,11 +2361,14 @@ function bindDialogEvents(dialog) {
     if (st.editingCard) {
       if (t.matches?.('[data-vs-qe-field="category"]')) {
         st.editingCard.draft = convertQuestionToCategory(st.editingCard.draft, t.value);
+        st.editingCard.aiError = '';
+        st.editingCard.aiNotice = '';
         renderStudio();
         return;
       }
       if (t.matches?.('[data-vs-qe-field="level"]')) {
         st.editingCard.draft.level = Number(t.value) || 0;
+        renderStudio();
         return;
       }
       if (t.matches?.('input[data-vs-qe-correct]')) {

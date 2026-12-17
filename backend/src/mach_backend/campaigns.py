@@ -156,74 +156,6 @@ def _is_question_approved(q: dict[str, Any]) -> bool:
     return q.get("approved") is True or bool(q.get("approvedAt"))
 
 
-def _serialize_campaign(
-    row: sqlite3.Row | tuple[Any, ...],
-    exams_by_id: dict[str, dict[str, Any]],
-) -> dict[str, Any]:
-    (
-        cid,
-        owner_id,
-        title,
-        subject,
-        grade,
-        target_count,
-        exam_ids_json,
-        due_at,
-        status,
-        note,
-        created_at,
-        updated_at,
-    ) = row
-    exam_ids = _parse_exam_ids_json(exam_ids_json)
-    linked_exams: list[dict[str, Any]] = []
-    completed_count = 0
-    ready_count = 0
-    for eid in exam_ids:
-        ex = exams_by_id.get(eid)
-        if ex is None:
-            continue
-        questions = ex.get("questions")
-        q_count = len(questions) if isinstance(questions, list) else 0
-        has_questions = q_count > 0
-        # Ưu tiên tính đủ các đề liên kết còn hoạt động (không nằm trong thùng rác).
-        completed_count += 1
-        if has_questions:
-            ready_count += 1
-        linked_exams.append(
-            {
-                "id": eid,
-                "title": str(ex.get("title") or "Đề chưa đặt tên"),
-                "questionCount": q_count,
-                "workflowStatus": str(ex.get("workflowStatus") or "draft"),
-            }
-        )
-    target = max(1, int(target_count or 1))
-    remaining = max(0, target - completed_count)
-    next_ordinal = completed_count + 1
-    effective_status = status or "active"
-    if effective_status == "active" and completed_count >= target:
-        effective_status = "completed"
-    return {
-        "id": cid,
-        "ownerId": owner_id,
-        "title": title,
-        "subject": subject or "",
-        "grade": grade or "",
-        "targetCount": target,
-        "examIds": exam_ids,
-        "linkedExams": linked_exams,
-        "completedCount": completed_count,
-        "readyCount": ready_count,
-        "remainingCount": remaining,
-        "nextOrdinal": next_ordinal,
-        "dueAt": due_at,
-        "status": effective_status,
-        "note": note or "",
-        "createdAt": created_at,
-        "updatedAt": updated_at,
-    }
-
-
 def _serialize_reminder(
     row: sqlite3.Row | tuple[Any, ...],
     exams_by_id: dict[str, dict[str, Any]] | None = None,
@@ -272,73 +204,6 @@ def _greeting_for_ms(now_ms: int) -> str:
     if 12 <= hour < 18:
         return "Chào buổi chiều thầy cô"
     return "Chào buổi tối thầy cô"
-
-
-def _query_pending_room_grading(db: sqlite3.Connection, owner_id: str) -> dict[str, Any]:
-    try:
-        has_rooms = db.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='exam_rooms'"
-        ).fetchone()
-        has_attempts = db.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='room_attempts'"
-        ).fetchone()
-        if not has_rooms or not has_attempts:
-            return {"count": 0, "rooms": []}
-        rows = db.execute(
-            """
-            SELECT r.id, r.title, r.room_code, COUNT(a.id) AS pending_count
-            FROM exam_rooms r
-            JOIN room_attempts a ON a.room_id = r.id
-            WHERE r.owner_id = ?
-              AND a.status IN ('submitted', 'auto_submitted', 'locked')
-              AND a.grading_status = 'needs_manual'
-            GROUP BY r.id, r.title, r.room_code
-            ORDER BY pending_count DESC, r.updated_at DESC
-            """,
-            (owner_id,),
-        ).fetchall()
-        rooms = [
-            {
-                "roomId": row[0],
-                "title": row[1],
-                "roomCode": row[2],
-                "pendingCount": int(row[3] or 0),
-            }
-            for row in rows
-            if int(row[3] or 0) > 0
-        ]
-        total = sum(r["pendingCount"] for r in rooms)
-        return {"count": total, "rooms": rooms}
-    except sqlite3.Error:
-        return {"count": 0, "rooms": []}
-
-
-class CampaignCreate(BaseModel):
-    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
-    title: str = Field(min_length=1, max_length=200)
-    subject: str = Field(default="", max_length=80)
-    grade: str = Field(default="", max_length=40)
-    targetCount: int = Field(default=5, ge=1, le=200)
-    examIds: list[str] = Field(default_factory=list, max_length=200)
-    dueAt: StrictInt | None = None
-    note: str = Field(default="", max_length=1000)
-
-
-class CampaignPatch(BaseModel):
-    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
-    title: str | None = Field(default=None, min_length=1, max_length=200)
-    subject: str | None = Field(default=None, max_length=80)
-    grade: str | None = Field(default=None, max_length=40)
-    targetCount: int | None = Field(default=None, ge=1, le=200)
-    examIds: list[str] | None = Field(default=None, max_length=200)
-    dueAt: StrictInt | None = None
-    status: CampaignStatus | None = None
-    note: str | None = Field(default=None, max_length=1000)
-
-
-class LinkExamPayload(BaseModel):
-    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
-    examId: str = Field(min_length=1, max_length=128)
 
 
 class ReminderCreate(BaseModel):
@@ -649,213 +514,11 @@ def install_campaign_routes(
     state_loader: StateLoader,
     owner_resolver: OwnerResolver | None = None,
 ) -> None:
-    """Gắn các tuyến API chiến dịch nhiều đề, nhắc lịch và Trợ lý Chủ động."""
+    """Gắn API nhắc lịch và nhắc rà soát đề; dữ liệu chiến dịch chỉ dùng sao lưu."""
     resolve_owner: OwnerResolver = owner_resolver or (lambda _req: "local")
 
     with connect_fn() as db:
         ensure_campaign_tables(db)
-
-    @app.get("/api/campaigns")
-    def list_campaigns(request: Request):
-        owner_id = resolve_owner(request)
-        state = _load_state_safe(state_loader, request)
-        exams_by_id, _ = _active_exams_map(state)
-        with connect_fn() as db:
-            ensure_campaign_tables(db)
-            rows = db.execute(
-                """
-                SELECT id, owner_id, title, subject, grade, target_count, exam_ids_json,
-                       due_at, status, note, created_at, updated_at
-                FROM exam_campaigns
-                WHERE owner_id = ?
-                ORDER BY updated_at DESC, created_at DESC
-                """,
-                (owner_id,),
-            ).fetchall()
-        return {"campaigns": [_serialize_campaign(row, exams_by_id) for row in rows]}
-
-    @app.post("/api/campaigns", status_code=201)
-    def create_campaign(payload: CampaignCreate, request: Request):
-        owner_id = resolve_owner(request)
-        state = _load_state_safe(state_loader, request)
-        exams_by_id, _ = _active_exams_map(state)
-        now = _now_ms()
-        cid = str(uuid4())
-        exam_ids = _clean_exam_ids(payload.examIds)
-        with connect_fn() as db:
-            ensure_campaign_tables(db)
-            db.execute(
-                """
-                INSERT INTO exam_campaigns (
-                    id, owner_id, title, subject, grade, target_count, exam_ids_json,
-                    due_at, status, note, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)
-                """,
-                (
-                    cid,
-                    owner_id,
-                    payload.title.strip(),
-                    payload.subject.strip(),
-                    payload.grade.strip(),
-                    payload.targetCount,
-                    json.dumps(exam_ids, ensure_ascii=False),
-                    payload.dueAt,
-                    payload.note.strip(),
-                    now,
-                    now,
-                ),
-            )
-            row = db.execute(
-                """
-                SELECT id, owner_id, title, subject, grade, target_count, exam_ids_json,
-                       due_at, status, note, created_at, updated_at
-                FROM exam_campaigns
-                WHERE id = ? AND owner_id = ?
-                """,
-                (cid, owner_id),
-            ).fetchone()
-        return {"campaign": _serialize_campaign(row, exams_by_id)}
-
-    @app.patch("/api/campaigns/{campaign_id}")
-    def patch_campaign(campaign_id: str, payload: CampaignPatch, request: Request):
-        owner_id = resolve_owner(request)
-        state = _load_state_safe(state_loader, request)
-        exams_by_id, _ = _active_exams_map(state)
-        now = _now_ms()
-        with connect_fn() as db:
-            ensure_campaign_tables(db)
-            existing = db.execute(
-                """
-                SELECT id, owner_id, title, subject, grade, target_count, exam_ids_json,
-                       due_at, status, note, created_at, updated_at
-                FROM exam_campaigns
-                WHERE id = ? AND owner_id = ?
-                """,
-                (campaign_id, owner_id),
-            ).fetchone()
-            if existing is None:
-                raise HTTPException(404, "Không tìm thấy chiến dịch soạn đề.")
-            fields = payload.model_fields_set
-            title = (
-                payload.title.strip()
-                if "title" in fields and payload.title is not None
-                else existing[2]
-            )
-            subject = (
-                payload.subject.strip()
-                if "subject" in fields and payload.subject is not None
-                else existing[3]
-            )
-            grade = (
-                payload.grade.strip()
-                if "grade" in fields and payload.grade is not None
-                else existing[4]
-            )
-            target_count = (
-                payload.targetCount
-                if "targetCount" in fields and payload.targetCount is not None
-                else existing[5]
-            )
-            exam_ids_json = (
-                json.dumps(_clean_exam_ids(payload.examIds), ensure_ascii=False)
-                if "examIds" in fields and payload.examIds is not None
-                else existing[6]
-            )
-            due_at = payload.dueAt if "dueAt" in fields else existing[7]
-            status = (
-                payload.status if "status" in fields and payload.status is not None else existing[8]
-            )
-            note = (
-                payload.note.strip()
-                if "note" in fields and payload.note is not None
-                else existing[9]
-            )
-            db.execute(
-                """
-                UPDATE exam_campaigns
-                SET title = ?, subject = ?, grade = ?, target_count = ?, exam_ids_json = ?,
-                    due_at = ?, status = ?, note = ?, updated_at = ?
-                WHERE id = ? AND owner_id = ?
-                """,
-                (
-                    title,
-                    subject,
-                    grade,
-                    target_count,
-                    exam_ids_json,
-                    due_at,
-                    status,
-                    note,
-                    now,
-                    campaign_id,
-                    owner_id,
-                ),
-            )
-            row = db.execute(
-                """
-                SELECT id, owner_id, title, subject, grade, target_count, exam_ids_json,
-                       due_at, status, note, created_at, updated_at
-                FROM exam_campaigns
-                WHERE id = ? AND owner_id = ?
-                """,
-                (campaign_id, owner_id),
-            ).fetchone()
-        return {"campaign": _serialize_campaign(row, exams_by_id)}
-
-    @app.delete("/api/campaigns/{campaign_id}")
-    def delete_campaign(campaign_id: str, request: Request):
-        owner_id = resolve_owner(request)
-        with connect_fn() as db:
-            ensure_campaign_tables(db)
-            cur = db.execute(
-                "DELETE FROM exam_campaigns WHERE id = ? AND owner_id = ?",
-                (campaign_id, owner_id),
-            )
-            if cur.rowcount == 0:
-                raise HTTPException(404, "Không tìm thấy chiến dịch soạn đề.")
-        return {"deleted": True, "id": campaign_id}
-
-    @app.post("/api/campaigns/{campaign_id}/link-exam")
-    def link_exam_to_campaign(campaign_id: str, payload: LinkExamPayload, request: Request):
-        owner_id = resolve_owner(request)
-        state = _load_state_safe(state_loader, request)
-        exams_by_id, _ = _active_exams_map(state)
-        now = _now_ms()
-        exam_id = payload.examId.strip()
-        with connect_fn() as db:
-            ensure_campaign_tables(db)
-            existing = db.execute(
-                """
-                SELECT id, owner_id, title, subject, grade, target_count, exam_ids_json,
-                       due_at, status, note, created_at, updated_at
-                FROM exam_campaigns
-                WHERE id = ? AND owner_id = ?
-                """,
-                (campaign_id, owner_id),
-            ).fetchone()
-            if existing is None:
-                raise HTTPException(404, "Không tìm thấy chiến dịch soạn đề.")
-            exam_ids = _parse_exam_ids_json(existing[6])
-            if exam_id not in exam_ids:
-                exam_ids.append(exam_id)
-            db.execute(
-                """
-                UPDATE exam_campaigns
-                SET exam_ids_json = ?, updated_at = ?
-                WHERE id = ? AND owner_id = ?
-                """,
-                (json.dumps(exam_ids, ensure_ascii=False), now, campaign_id, owner_id),
-            )
-            row = db.execute(
-                """
-                SELECT id, owner_id, title, subject, grade, target_count, exam_ids_json,
-                       due_at, status, note, created_at, updated_at
-                FROM exam_campaigns
-                WHERE id = ? AND owner_id = ?
-                """,
-                (campaign_id, owner_id),
-            ).fetchone()
-        return {"campaign": _serialize_campaign(row, exams_by_id)}
 
     @app.get("/api/reminders")
     def list_reminders(
@@ -873,7 +536,7 @@ def install_campaign_routes(
                     SELECT id, owner_id, title, kind, target_type, target_id,
                            remind_at, snoozed_until, done_at, created_at
                     FROM teacher_reminders
-                    WHERE owner_id = ?
+                    WHERE owner_id = ? AND target_type NOT IN ('room', 'campaign')
                     ORDER BY done_at IS NOT NULL ASC, remind_at IS NULL ASC,
                              remind_at ASC, created_at DESC
                     """,
@@ -886,6 +549,7 @@ def install_campaign_routes(
                            remind_at, snoozed_until, done_at, created_at
                     FROM teacher_reminders
                     WHERE owner_id = ? AND done_at IS NULL
+                      AND target_type NOT IN ('room', 'campaign')
                     ORDER BY remind_at IS NULL ASC, remind_at ASC, created_at DESC
                     """,
                     (owner_id,),
@@ -894,6 +558,8 @@ def install_campaign_routes(
 
     @app.post("/api/reminders", status_code=201)
     def create_reminder(payload: ReminderCreate, request: Request):
+        if payload.targetType.strip() in {"room", "campaign"}:
+            raise HTTPException(410, "Chức năng phòng thi / chiến dịch đã được gỡ.")
         owner_id = resolve_owner(request)
         state = _load_state_safe(state_loader, request)
         exams_by_id, _ = _active_exams_map(state)
@@ -985,6 +651,8 @@ def install_campaign_routes(
                 if "targetType" in fields and payload.targetType is not None
                 else existing[4]
             )
+            if target_type in {"room", "campaign"}:
+                raise HTTPException(410, "Chức năng phòng thi / chiến dịch đã được gỡ.")
             target_id = (
                 payload.targetId.strip()
                 if "targetId" in fields and payload.targetId is not None
@@ -1057,87 +725,24 @@ def install_campaign_routes(
 
         with connect_fn() as db:
             ensure_campaign_tables(db)
-            campaign_rows = db.execute(
-                """
-                SELECT id, owner_id, title, subject, grade, target_count, exam_ids_json,
-                       due_at, status, note, created_at, updated_at
-                FROM exam_campaigns
-                WHERE owner_id = ?
-                ORDER BY due_at IS NULL ASC, due_at ASC, updated_at DESC
-                """,
-                (owner_id,),
-            ).fetchall()
             reminder_rows = db.execute(
                 """
                 SELECT id, owner_id, title, kind, target_type, target_id,
                        remind_at, snoozed_until, done_at, created_at
                 FROM teacher_reminders
                 WHERE owner_id = ? AND done_at IS NULL
+                      AND target_type NOT IN ('room', 'campaign')
                 ORDER BY remind_at IS NULL ASC, remind_at ASC, created_at DESC
                 """,
                 (owner_id,),
             ).fetchall()
-            pending_grading = _query_pending_room_grading(db, owner_id)
+            pending_grading = {"count": 0, "rooms": []}
 
-        campaigns = [_serialize_campaign(row, exams_by_id) for row in campaign_rows]
-        horizon_ms = now + 48 * 3600 * 1000
-
-        # 1) Chiến dịch đang dở (chưa hoàn thành & chưa lưu trữ)
         active_campaigns: list[dict[str, Any]] = []
         urgent_deadlines: list[dict[str, Any]] = []
-        for camp in campaigns:
-            if camp["status"] == "archived":
-                continue
-            if camp["completedCount"] < camp["targetCount"]:
-                msg = (
-                    f"Đã xong {camp['completedCount']}/{camp['targetCount']} đề "
-                    f"— Bấm soạn tiếp đề {camp['nextOrdinal']}"
-                )
-                active_campaigns.append(
-                    {
-                        "id": camp["id"],
-                        "title": camp["title"],
-                        "subject": camp["subject"],
-                        "grade": camp["grade"],
-                        "completedCount": camp["completedCount"],
-                        "targetCount": camp["targetCount"],
-                        "remainingCount": camp["remainingCount"],
-                        "nextOrdinal": camp["nextOrdinal"],
-                        "dueAt": camp["dueAt"],
-                        "message": msg,
-                    }
-                )
-                due_at = camp["dueAt"]
-                if isinstance(due_at, int) and due_at <= horizon_ms:
-                    overdue = due_at < now
-                    hours_rem = round((due_at - now) / 3600_000, 1)
-                    camp_done = camp["completedCount"]
-                    camp_target = camp["targetCount"]
-                    camp_title = camp["title"]
-                    dl_msg = (
-                        f'Chiến dịch "{camp_title}" đã quá hạn ({camp_done}/{camp_target} đề)'
-                        if overdue
-                        else (
-                            f'Chiến dịch "{camp_title}" sắp đến hạn '
-                            f"(còn {max(0.0, hours_rem):.0f} giờ)"
-                        )
-                    )
-                    urgent_deadlines.append(
-                        {
-                            "id": camp["id"],
-                            "source": "campaign",
-                            "title": camp_title,
-                            "kind": "campaign",
-                            "targetType": "campaign",
-                            "targetId": camp["id"],
-                            "dueAt": due_at,
-                            "overdue": overdue,
-                            "hoursRemaining": hours_rem,
-                            "message": dl_msg,
-                        }
-                    )
+        horizon_ms = now + 48 * 3600 * 1000
 
-        # 2) Nhắc rà soát hôm sau cho đề có câu draft/chưa duyệt >= reviewThresholdHours giờ trước
+        # Nhắc rà soát hôm sau cho đề có câu draft/chưa duyệt >= reviewThresholdHours giờ trước
         threshold_ms = int(round(reviewThresholdHours * 3600 * 1000))
         next_day_review_nudges: list[dict[str, Any]] = []
         for ex in active_exams:

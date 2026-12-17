@@ -75,7 +75,8 @@ test('Round 22 Chrome + FastAPI: chặn file ma trận 0 byte/.exe, Dark Mode co
 
     await page.goto(`${base}/?view=workspace`, {waitUntil: 'domcontentloaded'});
     await page.locator('.paper .question').first().waitFor({state: 'visible', timeout: 10000});
-    await page.locator('header.top [data-menu="view"]').click(); await page.locator('.menu-list [data-action="matrix"]').click();
+    await page.locator('.menubar [data-action="menu"][data-menu="view"]').click();
+    await page.locator('.document-menu [data-action="matrix"]').click();
     await page.locator('#dialog[open]').waitFor({state: 'visible'});
     await page.getByRole('button', {name: 'Đọc ma trận từ tệp'}).click();
     await page.locator('.matrix-chat-session .matrix-file-import[open] [data-matrix-file]').waitFor({state: 'visible'});
@@ -152,15 +153,11 @@ test('Round 22 Chrome + FastAPI: chặn file ma trận 0 byte/.exe, Dark Mode co
     );
 
     // Kiểm tra nút "Ma trận GDPT 2018" và "Ma trận CV 7991 / THPT 2025" dùng open-gdpt-presets
-    const homePresetActions = await page.evaluate(() => ({
-      heroBtn: document.querySelector('.home-tools-strip button:first-child')?.getAttribute('data-action'),
-      bentoBtn: Array.from(document.querySelectorAll('.home-bento-card button')).find(b => /Ma trận GDPT 2018/.test(b.textContent || ''))?.getAttribute('data-action'),
-    }));
-    assert.equal(homePresetActions.heroBtn, 'open-gdpt-presets');
-    assert.equal(homePresetActions.bentoBtn, 'open-gdpt-presets');
+    assert.equal(await page.locator('.home-tool-grid [data-action="design-teaching-tools"]').count(), 1);
+    assert.equal(await page.locator('.home-cta-row [data-action="home-new-matrix"]').isVisible(), true);
 
-    // 3. Mở 1 ma trận trong editor -> quay về #home -> bấm "Ma trận GDPT 2018" mở thẳng thư viện & #gdpt-2018-presets (4 thẻ)
-    await page.locator('.home-bento-card [data-action="open-gdpt-presets"]').click();
+    // Mở thư viện ma trận từ lối vào hiện tại, không đi qua ma trận đang sửa.
+    await page.locator('.home-subject-tools [data-action="open-gdpt-presets"]').click();
     await page.locator('[data-action="tm-new"]').waitFor({state: 'visible', timeout: 10000});
     await page.locator('[data-action="tm-new"]').click();
     await page.locator('.tm-editor-page .tm-primary').waitFor({state: 'visible', timeout: 10000});
@@ -192,7 +189,7 @@ test('Round 22 Chrome + FastAPI: chặn file ma trận 0 byte/.exe, Dark Mode co
     await page.locator('#home-prompt-submit').waitFor({state: 'visible', timeout: 10000});
 
     // Bấm "Ma trận GDPT 2018" -> phải reset activeId để mở thẳng thư viện & 4 thẻ #gdpt-2018-presets
-    await page.locator('.home-bento-card [data-action="open-gdpt-presets"]').click();
+    await page.locator('.home-subject-tools [data-action="open-gdpt-presets"]').click();
     await page.locator('#gdpt-2018-presets .gdpt-preset-card').first().waitFor({state: 'visible', timeout: 10000});
     assert.equal(await page.locator('#gdpt-2018-presets .gdpt-preset-card').count(), 4);
     assert.equal(await page.locator('.tm-library').count(), 1);

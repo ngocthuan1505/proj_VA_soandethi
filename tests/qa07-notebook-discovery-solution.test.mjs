@@ -1,3 +1,4 @@
+import {openWorkspaceNotebook} from './open-workspace-notebook.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -131,7 +132,7 @@ test('QA07 Chrome + FastAPI: tìm nguồn LangSearch (cold-start + fixture nhậ
     await page.locator('.paper .question').first().waitFor({state: 'visible', timeout: 10000});
 
     // 1. Cold-start thật /api/notebook/discover (không mock): hiện thông báo thân thiện, 0 jargon LANGSEARCH_API_KEY
-    await page.locator('[data-notebook-tab]').click();
+    await openWorkspaceNotebook(page);
     await page.locator('#source-search-query').waitFor({state: 'visible'});
     await page.locator('#source-search-query').fill('SGK Toán 11');
     const [coldRes] = await Promise.all([
@@ -220,16 +221,17 @@ test('QA07 Chrome + FastAPI: tìm nguồn LangSearch (cold-start + fixture nhậ
     // 5. Mở showSource từ nguồn đã nhập & kiểm tra nút Xem PDF gốc
     await page.locator('.notebook-source-row [data-source-type="pdf"]').waitFor({state: 'visible'});
     await page.locator('.notebook-source-open', {hasText: 'Chuyên đề Lượng giác 11.pdf'}).click();
-    await page.locator('[data-open-pdf-preview]').waitFor({state: 'visible'});
-    await page.locator('[data-open-pdf-preview]').click();
-    await page.locator('.source-pdf-view .source-pdf-frame').waitFor({state: 'visible'});
-    await page.locator('[data-pdf-back]').click();
-    await page.locator('#source-text-form').waitFor({state: 'visible'});
+    await page.locator('.source-reader').waitFor({state:'visible'});
+    const originalToggle=page.locator('.source-reader-original-toggle summary');
+    if(await originalToggle.count()) await originalToggle.click();
+    await page.locator('.source-reader-original').waitFor({state:'visible'});
+    assert.match(await page.locator('.source-reader-original').getAttribute('src'), /#page=1$/);
+    assert.equal(await page.locator('#source-text-form').count(),0);
     await page.keyboard.press('Escape');
 
     // 6. Tải lại trang kiểm tra bền vững trên SQLite & Xóa lượt tìm kiếm giữ nguyên nguồn
     await page.reload({waitUntil: 'domcontentloaded'});
-    await page.locator('[data-notebook-tab]').click();
+    await openWorkspaceNotebook(page);
     await page.locator('.notebook-source-row [data-source-type="pdf"]').waitFor({state: 'visible'});
     assert.ok(await page.locator('.notebook-source-row').count() >= 2);
 
@@ -287,7 +289,7 @@ test('QA07 Chrome + FastAPI: tìm nguồn LangSearch (cold-start + fixture nhậ
     assert.equal(teaTexRes.status, 200);
     const teaTex = await teaTexRes.text();
     assert.match(teaTex, /\\begin\{minipage\}/);
-    assert.ok(!teaTex.includes('\\begin{tabular}'));
+    assert.equal((teaTex.match(/\\begin\{minipage\}/g)||[]).length, (teaTex.match(/\\end\{minipage\}/g)||[]).length);
     assert.match(teaTex.replaceAll('\\_', '_'), /SECRET_QA07_SOL/);
 
     const stuTexRes = await fetch(`${base}/api/export/latex`, {

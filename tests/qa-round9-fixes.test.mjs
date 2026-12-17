@@ -110,7 +110,7 @@ test('Round 9 Chrome + FastAPI: nút Điều chỉnh barem & dấu phẩy 1,75 �
     );
 
     // 2. Font .version-text trong Đối chiếu đoạn trích dùng var(--font-paper) (Times New Roman, không Georgia)
-    await page.locator('.menubar [data-menu="tools"]').click();
+    await page.locator('.menubar [data-menu="insert"]').click();
     await page.locator('.floating-panel [data-action="quotes"]').click();
     await page.locator('.version-text').first().waitFor({state: 'visible'});
     const versionFont = await page.locator('.version-text').first().evaluate((el) => getComputedStyle(el).fontFamily);

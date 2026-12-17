@@ -8,6 +8,48 @@ import pytest
 from fastapi import FastAPI
 
 from mach_backend.auto_create import AutoCreateRequest, register_auto_create_routes
+from mach_backend.poc_policy import ExtendedCallBudget
+
+
+@pytest.mark.parametrize(
+    "preset,seconds", [("fast", 120), ("standard", 300), ("deep", 1200), ("extended", 3600)]
+)
+def test_auto_create_uses_request_time_preset(tmp_path, monkeypatch, preset, seconds):
+    budgets = []
+
+    class TrackedBudget(ExtendedCallBudget):
+        def __init__(self, max_calls, seconds):
+            super().__init__(max_calls, seconds)
+            budgets.append(self)
+
+    monkeypatch.setattr("mach_backend.auto_create.ExtendedCallBudget", TrackedBudget)
+
+    async def run():
+        async def model(purpose, body):
+            await asyncio.Event().wait()
+
+        app = FastAPI()
+        register_auto_create_routes(app, agent_call=model, directory=tmp_path)
+        route = next(r for r in app.routes if r.path.endswith("/agent/auto-create"))
+        response = await route.endpoint(
+            str(uuid4()),
+            AutoCreateRequest(
+                prompt="Soạn 10 câu trắc nghiệm Toán lớp 11",
+                consentGiven=True,
+                timePreset=preset,
+            ),
+        )
+        stream = response.body_iterator
+        try:
+            async with asyncio.timeout(3):
+                async for _ in stream:
+                    if budgets:
+                        break
+            assert budgets[0].seconds == seconds
+        finally:
+            await stream.aclose()
+
+    asyncio.run(run())
 
 
 @pytest.mark.parametrize("stop_method", ["close", "cancel", "scope"])

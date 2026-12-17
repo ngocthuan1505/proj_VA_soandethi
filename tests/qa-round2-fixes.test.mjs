@@ -1,4 +1,8 @@
+import {openWorkspaceLibrary} from './open-workspace-library.mjs';
+import {openWorkspaceNotebook} from './open-workspace-notebook.mjs';
+import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import test from 'node:test';
+import {openExportWithPreflight,revealExportControl} from './export-controls.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -382,6 +386,7 @@ test('Round 2A+2B Browser E2E: Chrome 1280x720 Sáng/Tối thực tế trên Fas
     // 3. Bàn soạn Toán 12 & Preflight GV / Dấu phẩy điểm / Click Q3 / Sửa lời giải focus
     await page.goto(`${server.base}/?view=workspace`, { waitUntil: 'networkidle' });
     await page.locator('.paper-scroll .paper').waitFor();
+    await openWorkspaceNotebook(page);
     await page.locator('aside .tabs [data-tab="templates"]').click();
     await page.locator('[data-action="load-workshop-sample"][data-template-id="ws-toan-12-bgd2025"]').click();
     await page.waitForFunction(() => document.querySelectorAll('.paper .question').length >= 10);
@@ -424,21 +429,22 @@ test('Round 2A+2B Browser E2E: Chrome 1280x720 Sáng/Tối thực tế trên Fas
     await page.waitForFunction(() => !document.querySelector('.composer-shell'));
 
     // Chế độ Đáp án GV: Sửa lời giải phải tự đặt focus vào .ProseMirror & Preflight không cảnh báo ngắt trang giả
-    await page.locator('.editing-bar [data-action="view-teacher"]').click();
+    await page.locator('.ux-view-tabs [data-action="view-teacher"]').click();
     await page.locator('[data-action="toggle-solution-edit"]').first().click();
     await page.waitForTimeout(120);
     const activeIsEditor = await page.evaluate(() => Boolean(document.activeElement?.closest?.('.solution-short-pane .ProseMirror')));
     assert.equal(activeIsEditor, true, 'Bấm Sửa lời giải phải đặt focus ngay vào .solution-short-pane .ProseMirror');
     await page.locator('.solution-short-pane [data-action="close-solution-edit"]').first().click();
 
-    await page.locator('header [data-action="export"]').click();
-    await page.waitForFunction(() => document.querySelector('#export-preflight-panel')?.dataset?.preflightLoaded === 'true');
-    const preflightPill = await page.locator('#export-preflight-panel .pill').innerText();
+    const report = await openExportWithPreflight(page);
+    assert.equal(await page.locator('#export-preflight-panel').isVisible(), false);
+    const preflightPill = JSON.stringify(report.warnings || []);
     assert.ok(!preflightPill.includes('Cần rà soát ngắt trang / OCR trước khi in'), `Preflight GV bật cờ ngắt trang giả: ${preflightPill}`);
 
     // Bấm đúp nút backup-local chỉ tải 1 tệp
     const downloads = [];
     page.on('download', (d) => downloads.push(d.suggestedFilename()));
+    await revealExportControl(page, '#dialog [data-action="backup-local"]');
     await Promise.all([
       page.waitForEvent('download', { timeout: 8000 }),
       page.locator('#dialog [data-action="backup-local"]').dblclick(),
@@ -453,7 +459,7 @@ test('Round 2A+2B Browser E2E: Chrome 1280x720 Sáng/Tối thực tế trên Fas
 
     // 4. Trợ lý AI Auto-Create: mock SSE stream, icon <= 20px, không tràn ngang, Sáng/Tối >= 4.5:1, select không cắt chữ
     if (!(await page.locator('#chat-input').isVisible())) {
-      await page.locator('.editing-bar [data-action="toggle-ai"], header [data-action="toggle-ai"]').first().click();
+      await toggleWorkspaceAssistant(page);
     }
     await page.locator('#chat-time-preset').waitFor();
     const timePresetFit = await page.evaluate(() => {
@@ -524,7 +530,7 @@ test('Round 2A+2B Browser E2E: Chrome 1280x720 Sáng/Tối thực tế trên Fas
     if (await directLessonBtn.count()) {
       await directLessonBtn.click();
     } else {
-      await page.locator('[data-notebook-tab]').click();
+      await openWorkspaceNotebook(page);
       await page.locator('.notebook-summary [data-action="assistant-sources"]').first().click();
       await page.locator('#dialog [data-action="lesson-sources"]').first().click();
     }
@@ -558,19 +564,14 @@ test('Round 2A+2B Browser E2E: Chrome 1280x720 Sáng/Tối thực tế trên Fas
     }
     await page.waitForFunction(() => !document.querySelector('#dialog')?.open);
 
-    await page.locator('header.top [data-action="library"]').dispatchEvent('click');
-    await page.locator('.wb-library').waitFor();
-    const libCheck = await page.evaluate(() => {
-      const dlg = document.querySelector('#dialog').getBoundingClientRect();
-      const foot = document.querySelector('#dialog .modal-foot').getBoundingClientRect();
-      return { dlgBottom: Math.round(dlg.bottom), footBottom: Math.round(foot.bottom), vh: innerHeight, footInside: foot.bottom <= dlg.bottom + 1 && foot.bottom <= innerHeight };
+    await openWorkspaceLibrary(page);
+    const libCheck = await page.locator('.library-page').evaluate(el => {
+      const toolbar = el.querySelector('.wb-library-tabs').getBoundingClientRect();
+      return {bottom: toolbar.bottom, vh: innerHeight, fits: toolbar.bottom <= innerHeight && el.scrollWidth <= el.clientWidth + 1};
     });
-    assert.equal(libCheck.footInside, true, `Đáy Kho đề bị cắt ở 1280x720: ${JSON.stringify(libCheck)}`);
-    await page.keyboard.press('Escape');
-    if (await page.evaluate(() => Boolean(document.querySelector('#dialog')?.open))) {
-      await page.keyboard.press('Escape');
-    }
-    await page.waitForFunction(() => !document.querySelector('#dialog')?.open);
+    assert.equal(libCheck.fits, true, `Thanh thao tác Kho đề bị cắt ở 1280x720: ${JSON.stringify(libCheck)}`);
+    await page.locator('[data-action="library-return"]').click();
+    await page.locator('.paper').waitFor();
 
     // 6. Xóa [data-dialog-feedback] cũ khi đóng/mở hộp thoại
     const directImport = page.locator('[data-action="import-doc"]:visible');
@@ -588,8 +589,10 @@ test('Round 2A+2B Browser E2E: Chrome 1280x720 Sáng/Tối thực tế trên Fas
       await page.keyboard.press('Escape');
     }
     await page.waitForFunction(() => !document.querySelector('#dialog')?.open);
-    await page.locator('[data-action="export"]').first().click();
-    await page.locator('#export-preflight-panel').waitFor();
+    await page.locator('.menubar [data-action="menu"][data-menu="file"]').click();
+    await page.locator('.document-menu [data-action="export"]').click();
+    await page.locator('#export-preflight-panel').waitFor({state:'attached'});
+    assert.equal(await page.locator('#export-preflight-panel').isVisible(),false);
     assert.equal(await page.locator('#dialog [data-dialog-feedback]').count(), 0, 'Phải dọn [data-dialog-feedback] cũ khi mở modal mới');
     await page.keyboard.press('Escape');
     if (await page.evaluate(() => Boolean(document.querySelector('#dialog')?.open))) {

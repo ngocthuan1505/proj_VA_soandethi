@@ -319,8 +319,8 @@ test('E2E Browser: 8 hướng (4 góc thu phóng, 4 cạnh che hình), ăng-ten 
     assert.match(movedHtml, /Hình 1\. Sơ đồ mẫu/);
     assert.match(movedHtml, /rotate\(90deg\)/);
 
-    // Mở Chia mã đề để xác nhận xem trước giữ góc xoay và xuất Word ZIP.
-    await page.locator('.menubar [data-menu="tools"]').click();
+    // 7. Mở Chia mã đề để xác nhận ảnh đã cắt & xoay hiển thị đúng + xuất Word .ZIP 200 OK!
+    await page.locator('.menubar [data-action="menu"][data-menu="tools"]').click();
     await page.locator('.document-menu [data-action="open-variant-studio"]').click();
     const studioDialog = page.locator('#variant-studio-dialog[open]');
     await studioDialog.waitFor({ timeout: 5000 });

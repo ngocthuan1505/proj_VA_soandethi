@@ -113,9 +113,9 @@ function closePriorityPopover({ restoreFocus = false } = {}) {
   }
   if (trigger) {
     trigger.setAttribute('aria-expanded', 'false');
-    if (restoreFocus && trigger.isConnected) {
-      trigger.focus();
-    }
+  }
+  if (restoreFocus && trigger?.isConnected) {
+    trigger.focus();
   }
 }
 
@@ -606,7 +606,7 @@ function ensureToolbarMoreButton(toolbar) {
     });
   }
   const table = toolbar.querySelector(':scope > [data-action="studio-table"], :scope > [data-action="insert-table"]');
-  if (table) { if (table.nextElementSibling !== btn) table.after(btn); }
+  if (table) { if (toolbar.lastElementChild !== btn) toolbar.append(btn); }
   else if (btn.parentElement !== toolbar) toolbar.append(btn);
   return btn;
 }
@@ -735,7 +735,7 @@ function relayoutNow() {
   try {
     const header = document.querySelector('header.top');
     const toolbar = document.querySelector('.editing-bar > .editor-toolbar');
-    if (header) relayoutHeader(header);
+    if (header) { relayoutHeader(header); header.querySelector('.library-nav')?.positionLibraryMenu?.(); }
     if (toolbar) relayoutToolbar(toolbar);
     if (openPopover && openPopoverTrigger?.isConnected && !openPopoverTrigger.hidden) {
       positionPopover(openPopover, openPopoverTrigger);
@@ -802,6 +802,25 @@ function detachObservers() {
   }
 }
 
+function mountLibraryNavigation(header) {
+  const nav = header?.querySelector('.library-nav');
+  const menu = nav?.querySelector('.teaching-nav-menu');
+  if (!menu || nav.dataset.popupMounted || typeof menu.showPopover !== 'function') return;
+  nav.dataset.popupMounted = '1';
+  menu.setAttribute('popover', 'manual');
+  const position = () => {
+    if (!nav.open || !menu.matches(':popover-open')) return;
+    const rect = nav.querySelector('summary').getBoundingClientRect();
+    menu.style.left = Math.max(8, Math.min(rect.left, innerWidth - menu.offsetWidth - 8)) + 'px';
+    menu.style.top = Math.min(rect.bottom + 8, Math.max(8, innerHeight - menu.offsetHeight - 8)) + 'px';
+  };
+  nav.addEventListener('toggle', () => {
+    if (nav.open) { menu.showPopover(); position(); }
+    else if (menu.matches(':popover-open')) menu.hidePopover();
+  });
+  nav.positionLibraryMenu = position;
+}
+
 export function mountResponsiveShell() {
   if (typeof document === 'undefined') return;
 
@@ -816,6 +835,7 @@ export function mountResponsiveShell() {
   bindGlobalListenersOnce();
 
   const header = document.querySelector('header.top');
+  mountLibraryNavigation(header);
   const editingBar = document.querySelector('.editing-bar');
   const toolbar = document.querySelector('.editing-bar > .editor-toolbar');
 

@@ -1,10 +1,16 @@
+import io
 import json
+import zipfile
 from copy import deepcopy
 from uuid import uuid4
 
+from docx import Document
 from fastapi.testclient import TestClient
+from pypdf import PdfReader
+from test_source_documents import data_url, pdf
 
 from mach_backend.ai_contract import AIError
+from mach_backend.local_documents import chrome_path
 from mach_backend.local_workspace import create_app
 
 
@@ -24,7 +30,7 @@ def setup_client(tmp_path, call):
         "revision": 1,
         "questions": [question, {**question, "id": str(uuid4()), "stem": "PRIVATE OTHER QUESTION"}],
     }
-    state = {"current": exam["id"], "exams": [exam]}
+    state = {"current": exam["id"], "exams": [exam], "prefs": []}
     app.state.store.put("state", state)
     stamp = client.get("/api/config").json()["fingerprint"]
     client.headers["X-PoC-Config"] = stamp
@@ -182,6 +188,7 @@ def test_solution_rejects_invalid_math_and_revision_change(tmp_path):
     async def changing_call(*_args):
         updated = deepcopy(state)
         updated["exams"][0]["revision"] = 2
+        updated["exams"][0]["questions"][0]["stem"] = "Câu hỏi đã thay đổi."
         client.app.state.store.put("state", updated)
         return {
             "content": json.dumps(
@@ -230,6 +237,43 @@ def test_teacher_guides_edits_and_confirms_one_revision(tmp_path):
         return {"content": json.dumps({"explanation": "Cộng hai số.", "solutionSteps": order})}
 
     client, body, original = setup_client(tmp_path, call)
+    exam = original["exams"][0]
+    doc_id = str(uuid4())
+    quote = "Add the two numbers 2 and 3."
+    file_id = str(uuid4())
+    source_pdf = pdf("First page for the fixture.", quote)
+    client.put(
+        "/api/kv", json={"key": f"file:{file_id}", "value": data_url(source_pdf)}
+    ).raise_for_status()
+    extracted = (
+        client.post("/api/extract", json={"fileId": file_id, "name": "phieu-fixture.pdf"})
+        .raise_for_status()
+        .json()
+    )
+    assert extracted["sentToAI"] is False and quote in extracted["pages"][1]["text"]
+    exam.update(
+        title="Đề fixture",
+        variantCode="108",
+        subject="Toán",
+        grade="6",
+        docs=[
+            {
+                "id": doc_id,
+                "version": 3,
+                "name": "Phiếu fixture",
+                "fileId": file_id,
+                "pages": extracted["pages"],
+            }
+        ],
+    )
+    exam["questions"][0].update(
+        source={"docId": doc_id, "version": 3, "page": 2, "quote": quote},
+        independentCheck={"answer": 0, "solution": "Đối chứng fixture.", "matched": True},
+    )
+    revision = client.get("/api/kv?key=state").json()["revision"]
+    client.put(
+        "/api/kv", headers={"If-Match": str(revision)}, json={"key": "state", "value": original}
+    ).raise_for_status()
     body.update(teacherGuidance="Dùng phép cộng", stepOrder=order)
     with client:
 
@@ -246,6 +290,8 @@ def test_teacher_guides_edits_and_confirms_one_revision(tmp_path):
         for invalid in ({"explanation": "Thiếu bước."}, {"solutionSteps": 7}, []):
             assert client.post(ready + "/confirm", json=invalid).status_code == 422
         reviewed = {"explanation": "Bản GV.", "solutionSteps": ["Phương pháp cộng.", "Tính 2+3=5."]}
+        invalid_math = {**reviewed, "solutionSteps": ["Tính $x", "Kết luận."]}
+        assert client.post(ready + "/confirm", json=invalid_math).json()["code"] == "invalid_math"
         receipt = client.post(ready + "/confirm", json=reviewed).json()
         assert receipt["revision"] == 2
         assert client.post(ready + "/confirm", json=reviewed).json() == receipt
@@ -255,3 +301,126 @@ def test_teacher_guides_edits_and_confirms_one_revision(tmp_path):
         assert saved["questions"][0]["solutionSteps"] == reviewed["solutionSteps"]
         assert saved["questions"][0]["v"] == 2 and len(saved["history"]) == 1
         assert saved["questions"][1] == original["exams"][0]["questions"][1]
+
+    with TestClient(create_app(tmp_path), headers={"Origin": "http://testserver"}) as reopened:
+        exam = reopened.get("/api/kv?key=state").json()["value"]["exams"][0]
+        assert exam["questions"][0]["source"] == original["exams"][0]["questions"][0]["source"]
+        citation = exam["questions"][0]["source"]
+        doc = next(d for d in exam["docs"] if d["id"] == citation["docId"])
+        downloaded = reopened.get(f"/api/source-file/{doc['fileId']}").raise_for_status().content
+        assert downloaded == source_pdf and doc["version"] == citation["version"]
+        assert (
+            citation["quote"]
+            in PdfReader(io.BytesIO(downloaded)).pages[citation["page"] - 1].extract_text()
+        )
+        variants = (
+            reopened.post(
+                "/api/variants/shuffle",
+                json={
+                    "exam": exam,
+                    "config": {"codes": ["102"], "seed": "workshop"},
+                },
+            )
+            .raise_for_status()
+            .json()["variants"]
+        )
+        variant_q = next(
+            q for q in variants[0]["exam"]["questions"] if q["id"] == body["questionId"]
+        )
+        assert variant_q["options"][variant_q["independentCheck"]["answer"]] == "5"
+        for fmt in ("docx", "pdf") if chrome_path() else ("docx",):
+            result = (
+                reopened.post(
+                    "/api/variants/export-pack",
+                    json={
+                        "exam": exam,
+                        "variants": variants,
+                        "format": fmt,
+                        "allowDraft": True,
+                        "includeTeacherCopies": True,
+                    },
+                )
+                .raise_for_status()
+                .json()
+            )
+            with zipfile.ZipFile(
+                io.BytesIO(reopened.get(result["url"]).raise_for_status().content)
+            ) as pack:
+                for teacher, path in [(True, "GIAO_VIEN/Ma_102_GV"), (False, "HOC_SINH/Ma_102")]:
+                    file = io.BytesIO(pack.read(f"{path}.{fmt}"))
+                    if fmt == "pdf":
+                        text = " ".join(page.extract_text() for page in PdfReader(file).pages)
+                    else:
+                        text = " ".join(Document(file).element.body.itertext())
+                    text = " ".join(text.split())
+                    assert "102" in text and "108" not in text
+                    for private in ("Phương pháp cộng.", "Tính 2+3=5.", "Đối chứng fixture."):
+                        assert (private in text) == teacher
+
+
+def test_reviewed_solution_rejects_unclosed_math_without_mutating_exam(tmp_path):
+    async def call(_purpose, _payload):
+        return {
+            "content": json.dumps(
+                {"explanation": "Cộng hai số.", "solutionSteps": ["Tính tổng.", "Kết luận bằng 5."]}
+            )
+        }
+
+    client, body, original = setup_client(tmp_path, call)
+    with client:
+        proposal = client.post("/api/assistant/solution", json=body).raise_for_status().json()
+        response = client.post(
+            f"/api/exams/{body['examId']}/edits/{proposal['confirmationId']}/confirm",
+            json={"explanation": "Cộng hai số.", "solutionSteps": ["Tính $x", "Kết luận."]},
+        )
+        assert response.json()["code"] == "invalid_math"
+        assert client.app.state.store.get("state")["value"] == original
+
+
+def test_pending_solution_and_receipt_survive_more_than_fifty_new_proposals(tmp_path):
+    async def call(_purpose, _payload):
+        return {
+            "content": json.dumps(
+                {"explanation": "Cộng hai số.", "solutionSteps": ["Tính tổng.", "Kết luận bằng 5."]}
+            )
+        }
+
+    client, body, _ = setup_client(tmp_path, call)
+    with client:
+
+        def propose():
+            response = client.post("/api/assistant/solution", json=body)
+            assert response.status_code == 200, response.text
+            return response.json()["confirmationId"]
+
+        first = propose()
+        for _ in range(52):
+            propose()
+        url = f"/api/exams/{body['examId']}/edits/{first}/confirm"
+        saved = client.post(url)
+        assert saved.status_code == 200, saved.text
+        body.update(baseRevision=2, questionVersion=2)
+        for _ in range(52):
+            propose()
+        assert client.post(url).json() == saved.json()
+
+
+def test_proposal_cleanup_only_removes_expired_receipts(tmp_path):
+    from mach_backend.poc_scoped_patch import prune_scoped_receipts
+    from mach_backend.workspace_store import WorkspaceStore
+
+    store = WorkspaceStore(tmp_path)
+    for key, value in [
+        ("pending", {"updates": {"q": {}}}),
+        ("old", {"receipt": {"revision": 1}}),
+        ("recent", {"receipt": {"revision": 2}}),
+    ]:
+        store.put("scoped-patch:" + key, value)
+    with store.connect() as db:
+        db.execute(
+            "UPDATE kv SET updated=0 WHERE key IN ('scoped-patch:pending','scoped-patch:old')"
+        )
+        prune_scoped_receipts(db)
+    assert store.get("scoped-patch:pending")["value"] is not None
+    assert store.get("scoped-patch:old")["value"] is None
+    assert store.get("scoped-patch:recent")["value"]["receipt"]["revision"] == 2

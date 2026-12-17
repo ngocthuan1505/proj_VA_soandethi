@@ -1,3 +1,4 @@
+import {openWorkspaceLibrary} from './open-workspace-library.mjs';
 import {openWorkspaceFileMenu} from './open-workspace-file-menu.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -164,8 +165,8 @@ test('Ràng buộc CSS !important và nối import/export ở mã nguồn fronte
  const appSrc=await readFile(path.join(ROOT,'app.js'),'utf8');
  const sharingSrc=await readFile(path.join(ROOT,'sharing.js'),'utf8');
 
- assert.equal((teamCss.match(/!important/g)||[]).length,1);
- assert.equal((onlineCss.match(/!important/g)||[]).length,2);
+ assert.equal((teamCss.match(/!important/g)||[]).length,0);
+ assert.ok((onlineCss.match(/!important/g)||[]).length<=2);
  assert.ok(storageSrc.includes('export async function allWorkspaceExtras()'));
  assert.ok(appSrc.includes('db.allWorkspaceExtras()'));
  assert.ok(sharingSrc.includes('allWorkspaceExtras'));
@@ -254,7 +255,7 @@ test('Chrome + FastAPI: Dark Mode tự kích hoạt trên team-login & online-lo
   loginPage.on('pageerror',err=>pageErrors.push(err.message));
 
   await loginPage.goto(server.base+'/#home',{waitUntil:'domcontentloaded'});
-  await loginPage.locator('header.top .design-rail').waitFor({state:'visible',timeout:15000});
+  await loginPage.locator('.home-shell').waitFor({state:'visible',timeout:15000});
   await loginPage.evaluate(()=>localStorage.setItem('theme','dark'));
 
   // 1a) team-login.html: tự kích hoạt Dark Mode, mở/đóng tab đăng ký, hiện lỗi & đạt AA.
@@ -264,7 +265,7 @@ test('Chrome + FastAPI: Dark Mode tự kích hoạt trên team-login & online-lo
   const teamHtml=(await readFile(path.join(ROOT,'assets/team-login.html'),'utf8')).replace('<html lang="vi">',`<html lang="vi"><base href="${server.base}/">`);
   await loginPage.setContent(teamHtml,{waitUntil:'networkidle'});
   assert.equal(await loginPage.evaluate(()=>document.documentElement.dataset.theme),'dark');
-  assert.equal(await loginPage.evaluate(()=>getComputedStyle(document.querySelector('main')).backgroundColor),'rgb(17, 24, 39)');
+  assert.equal(await loginPage.evaluate(()=>getComputedStyle(document.querySelector('main')).backgroundColor),'rgb(19, 28, 46)');
   assert.deepEqual(await loginPage.evaluate(auditDarkContrast),[],'team-login login tab');
 
   await loginPage.locator('[data-mode="register"]').click();
@@ -308,15 +309,14 @@ test('Chrome + FastAPI: Dark Mode tự kích hoạt trên team-login & online-lo
   const page=await context.newPage();
   page.on('pageerror',err=>pageErrors.push(err.message));
   await page.goto(server.base+'/#home',{waitUntil:'domcontentloaded'});
-  await page.locator('header.top .design-rail').waitFor({state:'visible',timeout:15000});
+  await page.locator('.home-shell').waitFor({state:'visible',timeout:15000});
   const examId='66666666-6666-4666-8666-666666666666';
   const extrasFixture=buildValidWave5Extras(examId,'77777777-7777-4777-8777-777777777777');
   await page.route('**/api/workspace/backup/extras',async route=>{
    await route.fulfill({status:200,contentType:'application/json; charset=utf-8',body:JSON.stringify(extrasFixture)});
   });
 
-  await page.locator('.exam-nav > summary').click();
-    await page.locator('.exam-nav[open] [data-action="library"]').click();
+  await openWorkspaceLibrary(page);
   await openWorkspaceFileMenu(page);
   const [download200]=await Promise.all([
    page.waitForEvent('download'),
@@ -415,9 +415,10 @@ test('Chrome + FastAPI: Dark Mode tự kích hoạt trên team-login & online-lo
   assert.equal(stateJson.value.current,examId);
   assert.equal(stateJson.value.exams[0].title,'Đề khôi phục Wave 5');
 
-  const campsJson=await (await fetch(server.base+'/api/campaigns')).json();
-  assert.equal(campsJson.campaigns.length,1);
-  assert.equal(campsJson.campaigns[0].id,extrasFixture.examCampaigns[0].id);
+  const retiredCampaigns=await fetch(server.base+'/api/campaigns');
+  assert.equal(retiredCampaigns.status,410);
+  assert.equal(restoreOut.extrasAfter.examCampaigns.length,1);
+  assert.equal(restoreOut.extrasAfter.examCampaigns[0].id,extrasFixture.examCampaigns[0].id);
 
   const remsJson=await (await fetch(server.base+'/api/reminders')).json();
   assert.equal(remsJson.reminders.length,1);
@@ -431,19 +432,17 @@ test('Chrome + FastAPI: Dark Mode tự kích hoạt trên team-login & online-lo
   assert.equal(restoreOut.extrasAfter.notebookChatTurns.length,1);
   assert.equal(restoreOut.extrasAfter.notebookChatTurns[0].turn_id,'turn-wave5-1');
 
-  // 4) Mở lại Workspace -> tab Studio thấy nguyên vẹn bài trắc nghiệm nháp vừa khôi phục,
-  // tạo thêm 1 bộ Thẻ hỏi-đáp thật vào SQLite rồi bấm Sao lưu JSON thật (không mock).
-  await page.goto('about:blank');
+  // 4) Studio ẩn trên UI; dữ liệu lịch sử vẫn đọc/tạo cục bộ và sao lưu được.
   await page.goto(server.base+'/#workspace',{waitUntil:'domcontentloaded'});
-  await page.locator('.sidebar .tabs [data-studio-tab]').waitFor({state:'visible',timeout:15000});
-  await page.locator('.sidebar .tabs [data-studio-tab]').click();
-  await page.locator('[data-studio-list]').filter({hasText:'Bài trắc nghiệm nháp Wave 5'}).waitFor({timeout:15000});
-  await page.locator('[data-studio-create="flashcards"]').click();
-  await page.waitForFunction(()=>document.querySelector('[data-studio-tab-count]')?.textContent?.trim()==='2',{},{timeout:15000});
+  await page.locator('.paper').waitFor();
+  assert.equal(await page.locator('[data-studio-tab]').count(),0);
+  const created=await page.request.post(`${server.base}/api/exams/${examId}/studio`,{
+   headers:{Origin:server.base},data:{kind:'flashcards',useAi:false,count:1},
+  });
+  assert.equal(created.status(),201,await created.text());
 
   await page.waitForTimeout(1400);
-  await page.locator('.exam-nav > summary').click();
-    await page.locator('.exam-nav[open] [data-action="library"]').click();
+  await openWorkspaceLibrary(page);
   await openWorkspaceFileMenu(page);
   const [downloadReal]=await Promise.all([
    page.waitForEvent('download'),

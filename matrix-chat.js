@@ -956,7 +956,7 @@ export function renderGdptPresetsSectionHTML(){
      </div>
      <div class="gdpt-preset-actions">
       <button type="button" class="primary" data-action="gdpt-apply-workspace" data-preset-id="${esc(p.id)}">Soạn đề</button>
-      <button type="button" data-action="gdpt-open-in-tools" data-preset-id="${esc(p.id)}">Xem và sửa ma trận</button>
+      <button type="button" data-action="gdpt-open-in-tools" data-preset-id="${esc(p.id)}">Chỉnh ma trận</button>
      </div>
     </article>`;
    }).join('')}

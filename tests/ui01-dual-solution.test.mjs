@@ -1,3 +1,4 @@
+import {openWorkspaceLibrary, openLibraryExam} from './open-workspace-library.mjs';
 import assert from 'node:assert/strict';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 import fs from 'node:fs';
@@ -5,6 +6,7 @@ import {mkdtemp} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import {openExportWithPreflight} from './export-controls.mjs';
 import {fileURLToPath} from 'node:url';
 
 import {dependency, chromePath} from '../runtime.mjs';
@@ -371,8 +373,8 @@ test('UI01 Browser 1280x720: A1 giải sạch + toggle Tiptap, Lỗi 44-47, hàn
     assert.ok(!toastText.includes('0 yêu cầu được áp dụng'), `Toast lỗi V2 vẫn xuất hiện: ${toastText}`);
 
     // Quay lại đề seed UI01
-    await page.locator('header.top [data-action="library"]').dispatchEvent('click');
-    await page.locator(`#dialog[open] [data-action="open-exam"][data-id="${examId}"]`).click();
+    await openWorkspaceLibrary(page);
+    await openLibraryExam(page,examId);
     await page.locator(`#q-${q1Id}`).waitFor();
 
     // Student view: 0 solutions, 0 answers, 0 dual-solution actions
@@ -386,7 +388,11 @@ test('UI01 Browser 1280x720: A1 giải sạch + toggle Tiptap, Lỗi 44-47, hàn
 
     const liveGrid = page.locator(`#q-${liveId} .dual-solution-grid`);
     assert.ok((await liveGrid.locator('.is-author').innerText()).includes(agy.solution));
-    assert.ok((await liveGrid.locator('.is-independent').innerText()).includes(deepseek.solution));
+    assert.equal(
+      (await liveGrid.locator('.is-independent .dual-solution-body').innerText()).replace(/\s/g,''),
+      deepseek.solution.replace(/\s/g,''),
+      'Lời giải độc lập phải giữ đầy đủ nội dung khi chia đoạn',
+    );
     assert.ok((await liveGrid.innerText()).includes(deepseek.model));
 
     // A1 trên câu 3 (không dual-grid): chỉ 1 khối Markdown+KaTeX sạch, không raw **Bước 1:**, click mở Tiptap -> Xong quay lại view
@@ -451,9 +457,10 @@ test('UI01 Browser 1280x720: A1 giải sạch + toggle Tiptap, Lỗi 44-47, hàn
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
 
     // Kiểm tra Lỗi 45 preflight không gắn nhầm nhãn OCR khi chỉ có cảnh báo kiểm độc lập
-    await page.locator('.header-actions [data-action="export"], .editing-bar [data-action="export"]').first().click();
-    await page.locator('#export-preflight-panel[data-preflight-loaded="true"]').waitFor({state: 'visible'});
-    const preflightText = await page.locator('#export-preflight-panel').innerText();
+    const preflightReport = await openExportWithPreflight(page);
+    assert.equal(await page.locator('#export-preflight-panel').isVisible(),false);
+    assert.equal(preflightReport.ocrReviewItems?.length || 0,0);
+    const preflightText = JSON.stringify(preflightReport.warnings || []);
     assert.ok(!preflightText.includes('Cần rà soát ngắt trang / OCR trước khi in'), `Preflight gắn sai nhãn OCR: ${preflightText}`);
     assert.match(preflightText, /đối chiếu|căn cứ/i);
     await page.locator('#dialog [data-action="close"]').first().click();

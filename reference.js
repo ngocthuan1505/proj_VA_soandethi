@@ -1,3 +1,5 @@
+import { renderMarkdownKatexHTML } from './formatted-content.js';
+export { renderMarkdownKatexHTML, renderExplanationHTML } from './formatted-content.js';
 import { canonicalMathLatex } from './math-notation.js';
 import { separateMarking, approveQuestion, isApproved, QUESTION_TYPES, clone, subjectScopeKey, THPT_DEFAULT_SUBJECTS } from './core.js';
 import { WORKSHOP_SUBJECT_TEMPLATES } from './assets/workshop-samples.js';
@@ -5,7 +7,7 @@ import { documentPages, selectedDocumentPages, sourcePageLabel } from './assista
 import { documentPlain, renderRichDocument } from './rich-document.js';
 import { composerHTML, mountComposer, cleanupComposer, handleComposerAction, submitComposerText, refreshComposerPreview } from './composer.js';
 import { richTextHTML } from './math-content.js';
-import { esc, uid, touch, check, mathSample, resolveIndependentVerdict, inferModelFamily, formatQuestionAnswerText, savedQuestionAnswerText, translateKatexError, extractIndependentAnswerUpdate } from './core.js';
+import { esc, uid, touch, check, mathSample, resolveIndependentVerdict, inferModelFamily, formatQuestionAnswerText, savedQuestionAnswerText, translateKatexError, extractIndependentAnswerUpdate, examPointsTotalP100, rebalanceExamPointsToTen } from './core.js';
 import katex from './assets/katex/katex.mjs';
 import { captureDOMSelection, captureEditorCursor, flushEditor, updateInlineMath, insertInlineMath, currentEditorKey, insertRichContent } from './editor.js';
 import { classifySourceOrigin } from './citation-context.js';
@@ -205,7 +207,7 @@ export function questionQuickActionsHTML(q, index, total, iconFn) {
   return [
     b('quick-image', ico('image') || 'Ảnh', `class="icon q-quick-btn" data-id="${qid}" aria-label="Chèn ảnh câu ${index + 1}" title="Chèn ảnh"`),
     b('quick-table', '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="1.5"/><path d="M3 8h18M9 8v13M15 8v13"/></svg>', `class="icon q-quick-btn" data-id="${qid}"${firstTableId ? ` data-table="${esc(firstTableId)}"` : ''} aria-label="Chèn hoặc sửa bảng câu ${index + 1}" title="${firstTableId ? 'Sửa bảng của câu' : 'Chèn bảng'}"`),
-    b('quick-figure', '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V4m-3 3 3-3 3 3M4 20h16m-3-3 3 3-3 3M7 16l5-8 5 8Z"/></svg>', `class="icon q-quick-btn" data-id="${qid}" aria-label="Chèn hoặc sửa hình học câu ${index + 1}" title="Hình học tọa độ"`),
+    b('quick-figure', '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V4m-3 3 3-3 3 3M4 20h16m-3-3 3 3-3 3M7 16l5-8 5 8Z"/></svg>', `class="icon q-quick-btn" data-id="${qid}" aria-label="Chèn hoặc sửa hình học câu ${index + 1}" title="Hình học & Đồ thị hàm số"`),
     b('quick-audio', q.audio ? '🔊✓' : '🔊', `class="q-quick-btn q-quick-symbol" data-id="${qid}" aria-label="Đính kèm audio nghe câu ${index + 1}" title="Đính kèm Audio nghe (.mp3/.wav)"`),
     b('toggle-approve-question', (ico('check') || '✓') + `<span>${approved ? 'Đã duyệt' : 'Duyệt'}</span>`, `class="q-quick-btn q-approve-btn${approved ? ' is-approved' : needsReview ? ' is-review' : ''}" data-id="${qid}" aria-pressed="${approved}" aria-label="${approved ? 'Bỏ duyệt' : 'Duyệt'} câu ${index + 1}" title="${approved ? 'Bấm để bỏ duyệt câu' : 'Đánh dấu giáo viên đã duyệt'}"`),
     b('quick-move-up', '↑', `class="q-quick-btn q-quick-symbol" data-id="${qid}" ${index === 0 ? 'disabled' : ''} aria-label="Đưa câu ${index + 1} lên" title="Đưa câu lên"`),
@@ -480,89 +482,6 @@ function renderInlineAnswerHTML(ans, qType = 'mcq') {
 }
 
 /** Render an toàn Markdown cơ bản (**đậm**, *nghiêng*, danh sách gạch đầu dòng, xuống dòng) kết hợp KaTeX; chống XSS bằng esc() trước khi chuyển thẻ. */
-export function renderMarkdownKatexHTML(raw) {
-  const src = String(raw ?? '').replace(/\u0000/g, '');
-  if (!src.trim()) return '';
-  const codeBlocks = [], inlineCodes = [], mathTokens = [];
-  const pushCodeBlock = (lang, body) => {
-    const idx = codeBlocks.length;
-    const safeLang = typeof lang === 'string' && /^[a-z0-9_+-]{1,32}$/i.test(lang) ? ` class="language-${esc(lang)}"` : '';
-    const trimmed = String(body || '').replace(/^\r?\n|\r?\n$/g, '');
-    codeBlocks.push(`<pre><code${safeLang}>${esc(trimmed)}</code></pre>`);
-    return `\n\u0000KCBLOCK_${idx}\u0000\n`;
-  };
-  const pushInlineCode = body => {
-    const idx = inlineCodes.length;
-    inlineCodes.push(`<code>${esc(body)}</code>`);
-    return `\u0000KICODE_${idx}\u0000`;
-  };
-  const pushMath = (tex, display) => {
-    const idx = mathTokens.length;
-    const normalized = canonicalMathLatex(String(tex || '').trim());
-    let rendered = '';
-    if (normalized) {
-      try {
-        rendered = katex.renderToString(normalized, { throwOnError: false, trust: false, displayMode: Boolean(display) });
-      } catch {
-        rendered = esc(normalized);
-      }
-    }
-    mathTokens.push(display ? `<span class="md-katex-display">${rendered}</span>` : rendered);
-    return `\u0000KMATH_${idx}\u0000`;
-  };
-  const withProtectedCode = src
-    .replace(/```(?:([a-z0-9_+-]+)[ \t]*\r?\n)?([\s\S]*?)```/gi, (_, lang, body) => pushCodeBlock(lang, body))
-    .replace(/(?<!`)`([^`\n]+?)`(?!`)/g, (_, body) => pushInlineCode(body));
-  const withTokens = withProtectedCode
-    .replace(/(?<!\\)\$\$([\s\S]+?)(?<!\\)\$\$/g, (_, tex) => pushMath(tex, true))
-    .replace(/(?<!\\)\\\[([\s\S]+?)(?<!\\)\\\]/g, (_, tex) => pushMath(tex, true))
-    .replace(/(?<!\\)\\\(([\s\S]+?)(?<!\\)\\\)/g, (_, tex) => pushMath(tex, false))
-    .replace(/(?<!\\)\$(?!\s)((?:\\.|[^$\n])+?)(?<!\s|\\)\$/g, (_, tex) => pushMath(tex, false));
-  const escaped = esc(withTokens);
-  const renderInline = line => line
-    .replace(/\*\*(?!\s)([^*\n][\s\S]*?\S|\S)\*\*/g, '<strong>$1</strong>')
-    .replace(/\*(?!\s)([^*\n]*?\S|\S)\*(?!\*)/g, '<em>$1</em>');
-  const lines = escaped.split(/\r?\n/);
-  const blocks = [];
-  let listItems = [], paraLines = [];
-  const flushPara = () => {
-    if (!paraLines.length) return;
-    blocks.push(`<p>${paraLines.map(renderInline).join('<br>')}</p>`);
-    paraLines = [];
-  };
-  const flushList = () => {
-    if (!listItems.length) return;
-    blocks.push(`<ul class="md-list">${listItems.map(item => `<li>${renderInline(item)}</li>`).join('')}</ul>`);
-    listItems = [];
-  };
-  for (const line of lines) {
-    const codeBlockMatch = line.trim().match(/^\u0000KCBLOCK_(\d+)\u0000$/);
-    if (codeBlockMatch) {
-      flushList();
-      flushPara();
-      blocks.push(codeBlocks[Number(codeBlockMatch[1])] || '');
-      continue;
-    }
-    const bullet = line.match(/^\s*(?:[-•]|\*(?!\*))\s+(.+)$/);
-    if (bullet) {
-      flushPara();
-      listItems.push(bullet[1]);
-    } else if (!line.trim()) {
-      flushList();
-      flushPara();
-    } else {
-      flushList();
-      paraLines.push(line);
-    }
-  }
-  flushList();
-  flushPara();
-  return blocks.join('')
-    .replace(/\u0000KMATH_(\d+)\u0000/g, (_, idx) => mathTokens[Number(idx)] || '')
-    .replace(/\u0000KICODE_(\d+)\u0000/g, (_, idx) => inlineCodes[Number(idx)] || '')
-    .replace(/\u0000KCBLOCK_(\d+)\u0000/g, (_, idx) => codeBlocks[Number(idx)] || '');
-}
-
 /** Hộp 2 cột đối chiếu lời giải người ra đề và kết quả giải độc lập (chỉ hiện trong chế độ giáo viên). */
 export function dualSolutionGridHTML(q, { teacher = true } = {}) {
   if (!teacher) return '';
@@ -580,7 +499,7 @@ export function dualSolutionGridHTML(q, { teacher = true } = {}) {
     ? q.rubric.map(r => { const pt = rubricStepPoints(r), txt = rubricStepText(r); return `- ${txt}${pt != null ? ` (${pt}đ)` : ''}`; }).join('\n')
     : '';
   const authorRaw = [authorExpl && `**Giải thích đáp án**\n\n${authorExpl}`, authorSteps && `**Lời giải chi tiết**\n\n${authorSteps}`, !authorExpl && !authorSteps ? authorRubric : ''].filter(Boolean).join('\n\n');
-  const authorBody = authorRaw ? renderMarkdownKatexHTML(authorRaw) : '<p class="hint">Chưa có lời giải chi tiết.</p>';
+  const authorBody = authorRaw ? renderMarkdownKatexHTML(authorRaw, { explanationParagraphs: true }) : '<p class="hint">Chưa có lời giải chi tiết.</p>';
   const checkAns = formatCheckAnswerLabel(ic.answer, qType);
   const checkAnsHTML = renderInlineAnswerHTML(checkAns, qType);
   const rawProvider = String(ic.provider || '').trim();
@@ -605,7 +524,7 @@ export function dualSolutionGridHTML(q, { teacher = true } = {}) {
   const statusCls = verdict === 'matched' ? 'is-matched' : verdict === 'inconclusive' ? 'is-inconclusive' : 'is-mismatch';
   const statusLabel = verdict === 'matched' ? 'Khớp đáp án' : verdict === 'inconclusive' ? 'Chưa đủ căn cứ' : 'Lệch đối chiếu';
   const checkSol = String(ic.solution || ic.explanation || '').trim();
-  const checkBody = checkSol ? renderMarkdownKatexHTML(checkSol) : '<p class="hint">Không có diễn giải chi tiết từ lượt giải độc lập.</p>';
+  const checkBody = checkSol ? renderMarkdownKatexHTML(checkSol, { explanationParagraphs: true }) : '<p class="hint">Không có diễn giải chi tiết từ lượt giải độc lập.</p>';
   const reasonText = String(ic.reason || '').trim();
   const reasonHTML = reasonText ? `<div class="dual-solution-reason read-formula">${renderMarkdownKatexHTML(reasonText)}</div>` : '';
   const optionVerdicts = Array.isArray(ic.optionVerdicts) ? ic.optionVerdicts : [];
@@ -682,7 +601,7 @@ export function referenceSide(e, selected, tab) {
   }
   if (tab !== 'outline') return null;
   if (!e.questions.length) return '<p class="outline-empty">Các tiêu đề và câu hỏi trong tài liệu sẽ xuất hiện ở đây.</p>';
-  const outlinePlan = buildExamDisplayPlan(e, { partNumbering: resolveExamPartNumbering(e) });
+  const outlinePlan = buildExamDisplayPlan(e, { partNumbering: 'continuous' });
   const outlinePartsHTML = outlinePlan.parts.map(part => {
     const partDomIdx = part.partIndex - 1;
     const partItemsHTML = part.indices.map(i => {
@@ -693,7 +612,7 @@ export function referenceSide(e, selected, tab) {
       const qStem = q.stem || documentPlain(q.richDoc);
       const grp = String(q.choiceGroup || '').trim();
       const qLabel = itemMeta?.shortLabel || `${qType === 'essay' ? 'Bài' : 'Câu'} ${i + 1}`;
-      return `<button class="outline-item ${selected === q.id ? 'active' : ''}" data-action="select" data-id="${esc(q.id)}" title="${esc(qStem)}"><svg class="outline-document-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg><span class="outline-title">${esc(qLabel)}${qPts ? ' (' + formatOutlinePoints(qPts) + 'đ)' : ''}${grp ? ` [${esc(grp)}]` : ''} · ${esc(qStem || 'Câu hỏi mới')}</span></button>`;
+      return `<button class="outline-item ${selected === q.id ? 'active' : ''}" data-action="select" data-id="${esc(q.id)}" title="${esc(qStem)}"><svg class="outline-document-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg><span class="outline-title"><span class="outline-num">${esc(qLabel)}${qPts ? ' (' + formatOutlinePoints(qPts) + 'đ)' : ''}${grp ? ` [${esc(grp)}]` : ''}</span><span class="outline-sep"> · </span><span class="outline-stem">${esc(qStem || 'Câu hỏi mới')}</span></span></button>`;
     }).join('');
     return `<button class="outline-section" data-action="scroll-heading" data-section-part="${partDomIdx}" title="${esc(part.title)}">${esc(part.title)}</button>${partItemsHTML}`;
   }).join('');
@@ -804,8 +723,18 @@ export function syncComposeSourceSummary(exam, root = typeof document !== 'undef
   });
 }
 
+let referenceScrollRoot = null;
+function handleReferenceScroll() {
+  if (!(floatingAnchor?.isConnected && floatingAnchor.closest?.('.editor-toolbar')) && !document.querySelector('.inline-math-panel,.document-menu,.studio-question-menu')) closeFloating();
+}
+export function bindReferenceScroll(root) {
+  if (root === referenceScrollRoot) return;
+  referenceScrollRoot?.removeEventListener?.('scroll', handleReferenceScroll);
+  referenceScrollRoot = root;
+  root?.addEventListener?.('scroll', handleReferenceScroll, {passive:true});
+}
 export function mountReference(context) {
-  c = context; resetReferenceExamTransientState(c.exam()?.id); const sideTop = $('.sidebar-top'); if (sideTop && !sideTop.querySelector('.sidebar-title')) { sideTop.innerHTML = `<div class="sidebar-title">Tài liệu ${b('collapse-outline', '◧', 'title="Thu gọn mục lục" aria-label="Thu gọn mục lục"')}</div>`; } $('.chat-compose').innerHTML = referenceCompose(c.exam(), c.currentScope()); const headTitle = $('.assistant-head .assistant-title'); if (headTitle && !headTitle.querySelector('.assistant-memory-btn')) { headTitle.innerHTML = `<span>Trợ lý AI soạn đề</span>${b('memory', '· Trí nhớ', 'class="assistant-memory-btn" title="Cách ra đề của thầy cô (Trí nhớ trợ lý)" aria-label="Mở Trí nhớ trợ lý"')}`; } const headRow = $('.assistant-head .row'); if (headRow && !headRow.querySelector('[data-action="reset-chat"]')) { headRow.innerHTML = b('reset-chat', '↶', 'title="Xóa lịch sử trò chuyện" aria-label="Xóa lịch sử trò chuyện"') + b('connections', c.icon('settings'), 'title="Kết nối AI" aria-label="Xem kết nối"') + b('toggle-ai', '×', 'title="Đóng trợ lý" aria-label="Đóng trợ lý"'); }
+  c = context; resetReferenceExamTransientState(c.exam()?.id); const sideTop = $('.sidebar-top'); if (sideTop) {sideTop.innerHTML=`<div class="sidebar-title">Cấu trúc tài liệu ${b('collapse-outline','◧','title="Thu gọn mục lục" aria-label="Thu gọn mục lục"')}</div>`;} $('.chat-compose').innerHTML = referenceCompose(c.exam(), c.currentScope()); const headTitle = $('.assistant-head .assistant-title'); if (headTitle && !headTitle.querySelector('.assistant-memory-btn')) { headTitle.innerHTML = `<span>Trợ lý AI soạn đề</span>${b('memory', '· Trí nhớ', 'class="assistant-memory-btn" title="Cách ra đề của thầy cô (Trí nhớ trợ lý)" aria-label="Mở Trí nhớ trợ lý"')}`; } const headRow = $('.assistant-head .row'); if (headRow && !headRow.querySelector('[data-action="reset-chat"]')) { headRow.innerHTML = b('reset-chat', '↶', 'title="Xóa lịch sử trò chuyện" aria-label="Xóa lịch sử trò chuyện"') + b('connections', c.icon('settings'), 'title="Kết nối AI" aria-label="Xem kết nối"') + b('toggle-ai', '×', 'title="Đóng trợ lý" aria-label="Đóng trợ lý"'); }
   bindAssistantDropZone(); mountNotebookPanel(c);
   if (!$('.reference-toolbar-extra')) { const more = document.createElement('div'); more.className = 'reference-toolbar-extra'; more.innerHTML = `<select id="paragraph-style" aria-label="Kiểu văn bản"><option value="normal">Văn bản</option><option value="h1">Tiêu đề 1</option><option value="h2">Tiêu đề 2</option><option value="h3">Tiêu đề 3</option><option value="h4">Tiêu đề 4</option><option value="h5">Tiêu đề 5</option><option value="h6">Tiêu đề 6</option></select>`; $('.toolbar-divider')?.after(more); } const size = $('#doc-fontsize');
   if (size && !size.closest('.font-size-control')) {
@@ -820,11 +749,11 @@ export function mountReference(context) {
 
   if (!$('.color-tools')) { const formats = document.createElement('span'); formats.className = 'color-tools'; formats.innerHTML = `<label title="Màu chữ" style="--selected-color:#111111">A<input type="color" id="text-color" value="#111111" aria-label="Màu chữ"></label><label title="Màu đánh dấu" style="--selected-color:#ffe500">▰<input type="color" id="highlight-color" value="#ffe500" aria-label="Màu đánh dấu"></label>`; $('.formula-tool')?.before(formats); }
   const section = $('.paper-section'), instructions = $('.paper .instructions'); if (section && instructions && section.compareDocumentPosition(instructions) & Node.DOCUMENT_POSITION_PRECEDING) instructions.before(section); $('.paper').classList.toggle('empty-paper', !c.exam().questions.length); const secFirst = $('.paper-section'); if (secFirst && !secFirst.dataset.sectionPart && secFirst.firstChild) secFirst.firstChild.textContent = c.isTeacher() ? 'HƯỚNG DẪN CHẤM VÀ THANG ĐIỂM' : c.exam().questions.every(q => normalizeRefQuestionType(q.type) === 'essay') ? 'PHẦN I. CÂU HỎI TỰ LUẬN' : 'PHẦN I. CÂU TRẮC NGHIỆM NHIỀU LỰA CHỌN';
-  $('.paper-scroll').addEventListener('scroll', () => { if (!document.querySelector('.inline-math-panel,.document-menu,.studio-question-menu')) closeFloating(); }, { passive: true }); if (!initialized) { initialized = true; document.addEventListener('pointerdown', ev => { if (!ev.target.closest('.floating-panel,[data-action="menu"],[data-action="effort-menu"],.formula-block')) closeFloating(); }); document.addEventListener('keydown', ev => { if (ev.key === 'Escape') closeFloating({ restoreFocus: true }); }); document.addEventListener('selectionchange', selectionAsk); document.addEventListener('input', ev => { if (ev.target.id === 'inline-math-input') preview(); }); document.addEventListener('change', ev => { if (ev.target.id === 'formula-display') preview(); if (ev.target.id === 'toggle-strict-teacher-only') { const cur = c?.exam?.(); if (cur) { cur.strictTeacherOnly = Boolean(ev.target.checked); const compose = $('.chat-compose'); if (compose) { const prevVal = $('#chat-input')?.value || ''; compose.innerHTML = referenceCompose(cur, c.currentScope()); if ($('#chat-input')) $('#chat-input').value = prevVal; } } } if (ev.target.id === 'effort-range') { const value = Number(ev.target.value); c.change('Đổi mức trình bày của trợ lý', e => e.aiEffort = value, { renderPage: false }); const cur = $('#effort-current'), toggle = $('.effort-toggle'); if (cur) cur.textContent = effortNames[value]; if (toggle) toggle.textContent = 'Mức: ' + effortNames[value] + '⌄'; } }); }
+  bindReferenceScroll($('.paper-scroll')); if (!initialized) { initialized = true; document.addEventListener('pointerdown', ev => { if (!ev.target.closest('.floating-panel,[data-action="menu"],[data-action="effort-menu"],.formula-block')) closeFloating(); }); document.addEventListener('keydown', ev => { if (ev.key === 'Escape') closeFloating({ restoreFocus: true }); }); document.addEventListener('selectionchange', selectionAsk); document.addEventListener('input', ev => { if (ev.target.id === 'inline-math-input') preview(); }); document.addEventListener('change', ev => { if (ev.target.id === 'formula-display') preview(); if (ev.target.id === 'toggle-strict-teacher-only') { const cur = c?.exam?.(); if (cur) { cur.strictTeacherOnly = Boolean(ev.target.checked); const compose = $('.chat-compose'); if (compose) { const prevVal = $('#chat-input')?.value || ''; compose.innerHTML = referenceCompose(cur, c.currentScope()); if ($('#chat-input')) $('#chat-input').value = prevVal; } } } if (ev.target.id === 'effort-range') { const value = Number(ev.target.value); c.change('Đổi mức trình bày của trợ lý', e => e.aiEffort = value, { renderPage: false }); const cur = $('#effort-current'), toggle = $('.effort-toggle'); if (cur) cur.textContent = effortNames[value]; if (toggle) toggle.textContent = 'Mức: ' + effortNames[value] + '⌄'; } }); }
 }
 let floatingReturnFocus = null, floatingAnchor = null;
 export function closeFloating(options = {}) { cleanupComposer(); if (floatingAnchor?.isConnected) floatingAnchor.setAttribute?.('aria-expanded', 'false'); floatingAnchor = null; const returnTarget = floatingReturnFocus; floatingReturnFocus = null; const panels = [...document.querySelectorAll('.floating-panel')]; const activeEl = document.activeElement; const shouldRestore = Boolean(options?.restoreFocus && panels.length && returnTarget?.isConnected && typeof returnTarget.focus === 'function' && (activeEl === document.body || activeEl === returnTarget || Boolean(activeEl?.closest?.('.floating-panel')) || panels.some(p => p.classList.contains('document-menu') || p.classList.contains('inline-math-panel') || p.classList.contains('studio-question-menu')))); panels.forEach(n => n.remove()); if (shouldRestore) returnTarget.focus({ preventScroll: true }); }
-export function showDropdown(anchor, html, cls = '') { const visibleAnchor = anchor.getClientRects().length ? anchor : anchor.closest('.editor-toolbar')?.querySelector('[data-priority-more="toolbar"]') || anchor; const anchorRect = visibleAnchor.getBoundingClientRect(); closeFloating(); floatingReturnFocus = visibleAnchor; floatingAnchor = visibleAnchor; visibleAnchor.setAttribute?.('aria-expanded', 'true'); const panel = document.createElement('div'); panel.className = 'floating-panel ' + cls; if (cls === 'document-menu' && anchor.dataset.menu) panel.dataset.menuSource = anchor.dataset.menu; panel.innerHTML = html; document.body.append(panel); if (!panel.classList.contains('composer-shell')) { const r = anchorRect; panel.style.left = Math.max(8, Math.min(r.left, innerWidth - panel.offsetWidth - 8)) + 'px'; let top = r.bottom + 6, placement = 'bottom'; if (top + panel.offsetHeight > innerHeight - 8 && r.top - panel.offsetHeight - 6 >= 8) { top = r.top - panel.offsetHeight - 6; placement = 'top'; } else { top = Math.max(8, Math.min(top, innerHeight - panel.offsetHeight - 8)); } panel.style.top = top + 'px'; panel.dataset.placement = placement; } return panel; }
+export function showDropdown(anchor, html, cls = '') { const visibleAnchor = anchor.getClientRects().length ? anchor : anchor.closest('.editor-toolbar')?.querySelector('[data-priority-more="toolbar"]') || anchor; const anchorRect = visibleAnchor.getBoundingClientRect(); closeFloating(); floatingReturnFocus = visibleAnchor; floatingAnchor = visibleAnchor; visibleAnchor.setAttribute?.('aria-expanded', 'true'); const panel = document.createElement('div'); panel.className = 'floating-panel ' + cls; if (cls === 'document-menu' && anchor.dataset.menu) panel.dataset.menuSource = anchor.dataset.menu; panel.innerHTML = html; document.body.append(panel); if (!panel.classList.contains('composer-shell')) { const r = anchorRect; panel.style.left = (cls === 'document-menu' && innerWidth >= 761 ? 0 : Math.max(8, Math.min(r.left, innerWidth - panel.offsetWidth - 8))) + 'px'; let top = r.bottom + 6, placement = 'bottom'; if (top + panel.offsetHeight > innerHeight - 8 && r.top - panel.offsetHeight - 6 >= 8) { top = r.top - panel.offsetHeight - 6; placement = 'top'; } else { top = Math.max(8, Math.min(top, innerHeight - panel.offsetHeight - 8)); } panel.style.top = top + 'px'; panel.dataset.placement = placement; } return panel; }
 function selectionAsk() { setTimeout(() => { const sel = getSelection(), n = sel?.anchorNode?.parentElement?.closest('.stem-editor,.rich-field-editor'); $('.selection-ask')?.remove(); if (!n || sel.isCollapsed || !sel.toString().trim()) return; const scope = captureDOMSelection(); if (!scope) return; const r = sel.getRangeAt(0).getBoundingClientRect(); const ask = document.createElement('button'); ask.className = 'selection-ask'; ask.dataset.action = 'ask-selection'; ask.textContent = '✧ Hỏi AI'; ask.style.left = Math.max(8, Math.min(r.left, innerWidth - 140)) + 'px'; ask.style.top = Math.max(8, Math.min(r.top - 39, innerHeight - 55)) + 'px'; ask.addEventListener('mousedown', e => e.preventDefault()); document.body.append(ask); }, 0); }
 function mathEditor(node, chemistry = false) { const preferredKey = node.dataset.editorKey || currentEditorKey() || node.dataset.id || c.getSelected(); const savedCursor = captureEditorCursor(preferredKey); flushEditor(); const q = c.qget(node.dataset.id || c.getSelected()); const f = q?.formulas?.find(x => x.id === node.dataset.formula); formula = { qid: q?.id, id: f?.id, version: q?.v, examRevision: c.exam().revision, examId: c.exam().id, chemistry, inlinePos: node.dataset.pos, editorKey: node.dataset.editorKey || savedCursor?.key || currentEditorKey(), cursor: savedCursor }; const latex = canonicalMathLatex(f?.latex || node.dataset.latex || ''), editing = !!f || node.dataset.pos !== undefined; const panel = showDropdown(node, composerHTML({ latex, subject: chemistry ? 'Hoá học' : node.dataset.subject || c.exam().subject, editing, display: f ? f.display !== false : node.dataset.display !== 'false', canDelete: editing, aiButton: node.dataset.pos !== undefined ? b('ask-formula-ai', 'Hỏi AI', `data-id="${esc(q.id)}" data-editor-key="${esc(formula.editorKey || q.id)}" data-pos="${esc(formula.inlinePos)}" data-latex="${esc(latex)}"`) : '' }), 'inline-math-panel composer-shell'); panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', editing ? 'Sửa nội dung theo môn' : 'Chèn nội dung theo môn'); if (node.dataset.action !== 'subject-library') panel.classList.add('compact-formula'); mountComposer(panel, { subject: chemistry ? 'Hoá học' : node.dataset.subject || c.exam().subject, latex, editing, onText: content => { const target = validFormula(), targetKey = formula?.editorKey, targetCursor = formula?.cursor; closeFloating(); if (target) insertRichContent(target.id, content, targetKey, targetCursor); else createContentQuestion(content); } }); }
 
@@ -1022,7 +951,7 @@ export async function handleReferenceAction(action, node) {
       return true;
     }
     case 'essay-sample': { const e = essaySample(c.getState().prefs); e.fullExam = true; c.getState().exams.push(e); c.getState().current = e.id; c.setTab('outline'); c.setSelected(e.questions[0].id); c.persist(); $('#dialog').close(); c.render(); return true; }
-    case 'add-essay': { const q = { id: uid(), v: 1, type: 'essay', stem: '', options: [], answer: null, answerKnown: false, truthValues: [], points: 2, explanation: '', rubric: [], topic: c.exam().matrix[0]?.topic || 'Chủ đề mới', level: 1, source: null }; c.change('Thêm bài tự luận', e => e.questions.push(q)); c.setSelected(q.id); c.render(); return true; }
+    case 'add-essay': { const q = { id: uid(), v: 1, type: 'essay', stem: '', options: [], answer: null, answerKnown: false, truthValues: [], points: 2, explanation: '', rubric: [], topic: c.exam().matrix[0]?.topic || 'Chủ đề mới', level: 1, source: null }; let rebalanced = false; c.change('Thêm bài tự luận', e => { const beforeTotalP100 = examPointsTotalP100(e); e.questions.push(q); rebalanced = rebalanceExamPointsToTen(e, { beforeTotalP100, addedIds: [q.id] }); }); c.setSelected(q.id); c.render(); if (rebalanced) c.toast?.('Đã thêm bài tự luận và cân lại điểm về tổng 10 điểm.'); return true; }
     case 'rubric': { const q = c.qget(node.dataset.id || c.getSelected()); if (!q) return true; const qPts = rubricStepPoints(q) ?? 2; const rows = q.rubric?.length ? q.rubric : [{ text: '', points: qPts }]; const rowHTML = (r = { text: '', points: 0.5 }) => { const stepPts = rubricStepPoints(r) ?? 0.5; return `<div class="visual-rubric-row" data-rubric-step-row><input name="rubric-text" value="${esc(rubricStepText(r))}" placeholder="Nội dung bước chấm…"><input name="rubric-step-points" type="number" min="0.05" max="10" step="0.01" value="${esc(stepPts)}" aria-label="Điểm bước"><button type="button" class="tiny-btn danger" data-action="rubric-step-remove" aria-label="Xóa bước chấm">×</button></div>`; }; const explText = String(q.explanation || '').trim() ? q.explanation : documentPlain(q.explanationDoc); const stepsText = Array.isArray(q.solutionSteps) ? q.solutionSteps.join('\n') : ''; c.modal('Lời giải và thang điểm trực quan', `<form id="rubric-form" data-id="${esc(q.id)}"><label>Tổng điểm của bài<input name="points" type="number" min="0.05" max="10" step="0.05" required value="${esc(qPts)}"></label><label>Giải thích đáp án<textarea name="explanation" rows="3">${esc(explText)}</textarea></label><label>Đáp án chi tiết từng bước (mỗi dòng 1 bước: Bước 1, Bước 2…)<textarea name="solutionSteps" rows="4" placeholder="Bước 1: …&#10;Bước 2: …&#10;Bước 3: …">${esc(stepsText)}</textarea></label><div class="row space" style="margin-top:10px"><b>Thang điểm từng bước</b><div class="buttons">${b('rubric-step-add', '＋ Thêm bước', 'class="tiny-btn"')}${b('rubric-step-split', 'Chia đều điểm', 'class="tiny-btn"')}</div></div><div id="visual-rubric-rows">${rows.map(rowHTML).join('')}</div><p id="rubric-sum-status" class="hint" role="status"></p><details><summary class="hint">Hoặc dán nhanh nhiều dòng “Nội dung | Điểm”</summary><textarea name="rubric" rows="4" placeholder="Bước 1 | 1&#10;Bước 2 | 1">${esc((q.rubric || []).map(r => `${rubricStepText(r)} | ${rubricStepPoints(r) ?? ''}`).join('\n'))}</textarea></details><div class="modal-foot">${b('q-generate-solution', 'Sinh đáp án chi tiết', `class="ghost" data-id="${esc(q.id)}" data-cell-id="${esc(q.cellId || '')}"`)}<button type="submit" class="primary">Lưu thang điểm</button></div></form>`); const rf = $('#rubric-form'); const syncRubricSum = () => { const target = Number(String(rf.elements.points.value || '').replace(',', '.')) || 0; const sum = [...rf.querySelectorAll('[name="rubric-step-points"]')].reduce((s, el) => s + (Number(String(el.value || '').replace(',', '.')) || 0), 0); const el = rf.querySelector('#rubric-sum-status'); const mismatch = Math.abs(sum - target) >= 0.001; if (el) { el.textContent = `Tổng các bước: ${sum.toFixed(2).replace('.', ',')} / ${target.toFixed(2).replace('.', ',')} điểm` + (mismatch ? ' (Cần bằng tổng điểm bài)' : ' (Khớp ✓)'); el.classList.toggle('is-mismatch', mismatch); } }; rf.addEventListener('input', syncRubricSum); syncRubricSum(); return true; }
     case 'rubric-step-add': { const list = $('#visual-rubric-rows'); if (list) { list.insertAdjacentHTML('beforeend', `<div class="visual-rubric-row" data-rubric-step-row><input name="rubric-text" value="" placeholder="Nội dung bước chấm…"><input name="rubric-step-points" type="number" min="0.05" max="10" step="0.01" value="0.5" aria-label="Điểm bước"><button type="button" class="tiny-btn danger" data-action="rubric-step-remove" aria-label="Xóa bước chấm">×</button></div>`); list.closest('form')?.dispatchEvent(new Event('input', { bubbles: true })); } return true; }
     case 'rubric-step-remove': { const row = node.closest('[data-rubric-step-row]'); const form = row?.closest('form'); row?.remove(); form?.dispatchEvent(new Event('input', { bubbles: true })); return true; }
@@ -1031,7 +960,7 @@ export async function handleReferenceAction(action, node) {
   }
 }
 export function handleRubricSubmit(f) { if (f.id !== 'rubric-form') return false; const q = c.qget(f.dataset.id), fd = new FormData(f), points = Number(String(fd.get('points') ?? '').trim().replace(',', '.')); let rubric = []; const visualRows = [...f.querySelectorAll('[data-rubric-step-row]')]; const pipeText = String(fd.get('rubric') || '').trim(); if (visualRows.length) { rubric = visualRows.map(r => ({ text: String(r.querySelector('[name="rubric-text"]')?.value || '').trim(), points: Number(String(r.querySelector('[name="rubric-step-points"]')?.value ?? '').trim().replace(',', '.')) })).filter(r => r.text); } if (!rubric.length && pipeText) { rubric = pipeText.split(/\r?\n/).filter(x => x.trim()).map(line => { const i = line.lastIndexOf('|'); if (i <= 0) return { text: '', points: NaN }; return { text: line.slice(0, i).trim(), points: Number(line.slice(i + 1).trim().replace(',', '.')) }; }); } if (!Number.isFinite(points) || points <= 0 || rubric.some(r => !r.text || !Number.isFinite(r.points) || r.points <= 0 || Math.abs(r.points * 100 - Math.round(r.points * 100)) > 0.001) || rubric.length && Math.abs(rubric.reduce((s, r) => s + r.points, 0) - points) > 0.001) throw Object.assign(Error('Các dòng phải có nội dung và điểm dương; tổng thang điểm phải bằng điểm bài.'), { isValidation: true }); const hasStepsField = fd.has('solutionSteps'); const rawStepsLines = hasStepsField ? String(fd.get('solutionSteps') ?? '').split(/\r?\n+/).map(s => s.replace(/^Bước\s*\d+\s*[:.)-]\s*/i, '').trim()).filter(Boolean) : []; c.change('Sửa lời giải và thang điểm', () => { q.points = points; delete q.pointsQ4; q.rubric = rubric; const nextExpl = String(fd.get('explanation') ?? ''); if (nextExpl !== String(q.explanation ?? '')) delete q.explanationDoc; q.explanation = nextExpl; if (hasStepsField) { if (rawStepsLines.length) { q.solutionSteps = rawStepsLines; delete q.solutionStepsDoc; } else if (Array.isArray(q.solutionSteps)) { delete q.solutionSteps; delete q.solutionStepsDoc; } } touch(q); check(c.exam(), q); }); $('#dialog').close(); return true; }
-export function rubricHTML(q, { omitExplanation = false } = {}) { const explRaw = String(q?.explanation || '').trim() ? q.explanation : documentPlain(q?.explanationDoc); return `<div class="essay-answer">${omitExplanation ? '' : `<b>Hướng dẫn giải</b><div class="essay-explanation read-formula">${renderMarkdownKatexHTML(explRaw)}</div>`}${q?.rubric?.length ? `<table class="rubric-table"><thead><tr><th>Nội dung</th><th>Điểm</th></tr></thead><tbody>${q.rubric.map(r => { const pts = rubricStepPoints(r); return `<tr><td class="read-formula">${renderMarkdownKatexHTML(rubricStepText(r))}</td><td>${pts != null ? esc(pts) : ''}</td></tr>`; }).join('')}</tbody></table>` : ''}${b('rubric', omitExplanation ? 'Sửa thang điểm' : 'Sửa lời giải và thang điểm', `class="tiny-btn" data-id="${esc(q?.id)}"`)}</div>`; }
+export function rubricHTML(q, { omitExplanation = false } = {}) { const explRaw = String(q?.explanation || '').trim() ? q.explanation : documentPlain(q?.explanationDoc); return `<div class="essay-answer">${omitExplanation ? '' : `<b>Hướng dẫn giải</b><div class="essay-explanation read-formula">${renderMarkdownKatexHTML(explRaw, { explanationParagraphs: true })}</div>`}${q?.rubric?.length ? `<table class="rubric-table"><thead><tr><th>Nội dung</th><th>Điểm</th></tr></thead><tbody>${q.rubric.map(r => { const pts = rubricStepPoints(r); return `<tr><td class="read-formula">${renderMarkdownKatexHTML(rubricStepText(r))}</td><td>${pts != null ? esc(pts) : ''}</td></tr>`; }).join('')}</tbody></table>` : ''}${b('rubric', omitExplanation ? 'Sửa thang điểm' : 'Sửa lời giải và thang điểm', `class="tiny-btn" data-id="${esc(q?.id)}"`)}</div>`; }
 export function essaySample(prefs = []) { const e = mathSample(prefs), doc = e.docs[0]; e.title = 'Đề kiểm tra cuối học kỳ II'; e.school = 'TRƯỜNG THCS …'; e.minutes = 90; e.layout = { font: 'Times New Roman', fontSize: 15 }; e.instructions = 'Thí sinh trình bày lời giải đầy đủ. Đề gồm 5 bài tự luận.'; e.chat = []; const entries = [['Phương trình', 'Giải các phương trình sau:\na) 2x + 3 = 11.\nb) x² − 5x + 6 = 0.', 'a) 2x = 8, suy ra x = 4.\nb) (x − 2)(x − 3) = 0, suy ra x = 2 hoặc x = 3.', [['Giải đúng phương trình bậc nhất', 1], ['Phân tích được đa thức thành nhân tử', 0.5], ['Kết luận đầy đủ hai nghiệm', 0.5]]], ['Hàm số', 'Cho hàm số y = 2x + 1.\na) Tính y khi x = 3.\nb) Tìm x để y = 9.', 'a) Khi x = 3, y = 2 × 3 + 1 = 7.\nb) 2x + 1 = 9 nên x = 4.', [['Tính đúng giá trị y = 7', 1], ['Tìm đúng x = 4', 1]]], ['Hình học', 'Một tam giác ABC vuông tại A có AB = 6 cm, AC = 8 cm.\na) Tính BC.\nb) Tính diện tích tam giác ABC.', 'a) BC² = AB² + AC² = 36 + 64 = 100 nên BC = 10 cm.\nb) S = AB × AC / 2 = 24 cm².', [['Áp dụng định lý Pythagore và tính BC = 10 cm', 1], ['Tính diện tích bằng 24 cm²', 1]]], ['Xác suất', 'Gieo một xúc xắc cân đối sáu mặt một lần.\na) Liệt kê các kết quả có thể xảy ra.\nb) Tính xác suất xuất hiện số chấm chẵn.', 'a) Không gian mẫu Ω = {1; 2; 3; 4; 5; 6}.\nb) Có 3 kết quả thuận lợi là 2, 4, 6; xác suất bằng 3/6 = 1/2.', [['Liệt kê đủ sáu kết quả', 1], ['Xác định 3 kết quả thuận lợi và tính xác suất 1/2', 1]]], ['Phương trình', 'Một hình chữ nhật có chiều dài hơn chiều rộng 3 cm và diện tích 40 cm². Tính chiều dài và chiều rộng.', 'Gọi chiều rộng là x cm (x > 0), chiều dài x + 3 cm.\nTa có x(x + 3) = 40 ⇔ (x + 8)(x − 5) = 0.\nDo x > 0, chọn x = 5. Chiều rộng 5 cm, chiều dài 8 cm.', [['Đặt ẩn và điều kiện', 0.5], ['Lập đúng phương trình', 0.5], ['Giải được x = 5, loại nghiệm âm', 0.5], ['Kết luận đúng hai kích thước', 0.5]]]]; e.questions = entries.map(([topic, stem, explanation, rubric]) => ({ id: uid(), v: 1, type: 'essay', stem, explanation, options: [], answer: null, points: 2, topic, level: 1, source: { docId: doc.id, location: 'Tư liệu ôn tập tự soạn' }, rubric: rubric.map(([text, points]) => ({ text, points })) })); e.matrix = [...new Set(entries.map(x => x[0]))].map(topic => ({ topic, targets: [0, e.questions.filter(q => q.topic === topic).length, 0] })); e.questions.forEach(q => check(e, q)); return e; }
 
 export function refreshReferenceScope(context) { c = context; const box = $('.compose-box'); if (!box) return; box.querySelector('.selection-chip')?.remove(); const scope = c.currentScope(); if (scope) { const chip = document.createElement('div'); chip.className = 'selection-chip'; chip.title = scope.text; chip.innerHTML = b('scope-details', `↳ Câu ${c.exam().questions.findIndex(q => q.id === scope.id) + 1} · ${esc(scope.text.slice(0, 64))}`); box.prepend(chip); } }
@@ -1230,5 +1159,5 @@ export function audioAttachmentCardHTML(audio, { scope = 'question', targetId = 
 
 /** Empty Canvas hành động nhanh khi đề chưa có câu hỏi nào. */
 export function emptyCanvasHTML(e) {
-  return `<div class="empty-paper-canvas paper-empty" role="region" aria-label="Bắt đầu soạn đề"><div class="empty-whale-art" aria-hidden="true"><svg viewBox="0 0 64 40" width="64" height="40"><path d="M8 22c0-8 7.5-14 18-14 8 0 14 3.5 16.2 9l6.8-3.6c.8-.4 1.6.3 1.3 1.1-1 3.7-3 6.5-6.2 8.2C41.8 27.6 35 30 26.5 30 15.2 30 8 27.2 8 22z" fill="#e8f2fc" stroke="#0f4c81" stroke-width="2" stroke-linejoin="round"/><circle cx="17.5" cy="19.5" r="1.7" fill="#0f4c81"/><path d="M6 34.5c5.5 2.4 11 2.4 16.5 0s11-2.4 16.5 0c4.8 2.1 9.5 2.3 14.5.7" fill="none" stroke="#1e78c8" stroke-width="2" stroke-linecap="round"/></svg></div><h3>Bắt đầu đề thi ${esc(e?.subject || 'mới')} · Lớp ${esc(e?.grade || '')}</h3><p>Chọn cách tạo đề hoặc thêm từng câu bằng nút bên dưới.</p><div class="empty-canvas-actions">${b('local-matrix', 'Soạn theo ma trận', 'class="primary"')}${b('import-doc', 'Tạo từ tài liệu')}${b('load-ai-demo', 'Mở đề mẫu')}</div></div>`;
+  return `<div class="empty-paper-canvas paper-empty" role="region" aria-label="Bắt đầu soạn đề"><div class="empty-whale-art" aria-hidden="true"><img src="/assets/exam-icon.svg" width="64" height="64" alt=""></div><h3>Bắt đầu đề thi ${esc(e?.subject || 'mới')} · Lớp ${esc(e?.grade || '')}</h3><p>Chọn cách tạo đề hoặc thêm từng câu bằng nút bên dưới.</p><div class="empty-canvas-actions">${b('local-matrix', 'Soạn theo ma trận', 'class="primary"')}${b('import-doc', 'Tạo từ tài liệu')}${b('load-ai-demo', 'Mở đề mẫu')}</div></div>`;
 }

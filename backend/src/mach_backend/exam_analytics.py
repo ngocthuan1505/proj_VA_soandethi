@@ -1775,25 +1775,26 @@ def analyze_exam(exam: dict[str, Any]) -> dict[str, Any]:
     duplicates: list[dict[str, Any]] = []
     for i in range(total_questions):
         s1 = token_sets[i]
-        if len(s1) < 2:
+        exact_i = exact_stems[i]
+        if len(s1) < 2 and not exact_i:
             continue
         sk1, ph1 = skeleton_data[i]
         for j in range(i + 1, total_questions):
             s2 = token_sets[j]
-            if len(s2) < 2:
-                continue
-            union_len = len(s1 | s2)
-            if union_len == 0:
-                continue
-            raw_sim = len(s1 & s2) / union_len
-            same_type = qtypes[i] == qtypes[j]
-
             match_type: str | None = None
-            sim_score = raw_sim
-            if exact_stems[i] and exact_stems[i] == exact_stems[j]:
+            sim_score = 0.0
+            if exact_i and exact_i == exact_stems[j]:
                 match_type = "exact"
                 sim_score = 1.0
             else:
+                if len(s1) < 2 or len(s2) < 2:
+                    continue
+                union_len = len(s1 | s2)
+                if union_len == 0:
+                    continue
+                raw_sim = len(s1 & s2) / union_len
+                same_type = qtypes[i] == qtypes[j]
+                sim_score = raw_sim
                 sk_sim = 0.0
                 sk2, ph2 = skeleton_data[j]
                 if same_type and ph1 >= 1 and ph2 >= 1 and len(sk1) >= 5 and len(sk2) >= 5:

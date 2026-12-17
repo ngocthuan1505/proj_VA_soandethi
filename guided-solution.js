@@ -1,5 +1,6 @@
 import {esc,extractApiErrorMessage,formatTeacherError} from './core.js';
 import {validateMath} from './math-content.js';
+import {resolveAuthoritativeExamRevision} from './matrix-synthesis.js';
 import {renderMarkdownKatexHTML} from './reference.js';
 import {readSolutionResponse} from './solution-progress.js';
 
@@ -45,7 +46,7 @@ function getOrInitDraft(exam,question){
   const existingSteps=Array.isArray(question.solutionSteps)&&question.solutionSteps.length?question.solutionSteps:[];
   draft={
    teacherGuidance:'',
-   stepOrderText:existingSteps.join('\n'),
+   stepOrderText:existingSteps.map(s=>typeof s==='string'?s:String(s?.text??s?.content??'')).filter(Boolean).join('\n'),
    proposal:null,
    editedExplanation:'',
    editedStepsText:'',
@@ -54,7 +55,9 @@ function getOrInitDraft(exam,question){
    progressText:'',
    busy:false,
    approving:false,
+   awaitingReload:false,
   };
+  if(draftMap.size>=50)draftMap.delete(draftMap.keys().next().value);
   draftMap.set(key,draft);
  }
  return draft;
@@ -88,16 +91,18 @@ function renderComparisonHTML(draft,question){
  </div>`;
 }
 
-function renderPreviewHTML(draft){
+function renderExplanationPreview(draft){
+ const text=String(draft.editedExplanation||'');
+ if(text.length>12000)return '<span class="hint">Giải thích vượt 12.000 ký tự.</span>';
+ return text.trim()?renderMarkdownKatexHTML(text):'<span class="hint">Chưa có giải thích tổng quan.</span>';
+}
+function renderStepsPreview(draft){
  const steps=parseStepLines(draft.editedStepsText);
- return {
-  explanationHTML:String(draft.editedExplanation||'').trim()
-   ?renderMarkdownKatexHTML(draft.editedExplanation)
-   :'<span class="hint">Chưa có giải thích tổng quan.</span>',
-  stepsHTML:steps.length
-   ?steps.map(step=>`<li class="read-formula">${renderMarkdownKatexHTML(step)}</li>`).join('')
-   :'<li class="hint">Nhập từ 2 đến 12 bước (mỗi dòng 1 bước).</li>',
- };
+ if(steps.length>12||steps.some(step=>step.length>12000))return '<li class="hint">Tối đa 12 bước, mỗi bước 12.000 ký tự.</li>';
+ return steps.length?steps.map(step=>`<li class="read-formula">${renderMarkdownKatexHTML(step)}</li>`).join(''):'<li class="hint">Nhập từ 2 đến 12 bước (mỗi dòng 1 bước).</li>';
+}
+function renderPreviewHTML(draft){
+ return {explanationHTML:renderExplanationPreview(draft),stepsHTML:renderStepsPreview(draft)};
 }
 
 function renderProposalSectionHTML(draft,question){
@@ -182,6 +187,7 @@ export async function openGuidedSolutionModal(c,questionId,opts={}){
  const syncUiRegions=(rebuildProposal=false)=>{
   const root=document.getElementById('guided-solution-root');
   if(!root)return;
+  root.querySelectorAll('textarea').forEach(el=>{el.disabled=Boolean(draft.approving||draft.awaitingReload);});
   const {exam,question}=resolveTargets();
   if(!exam||!question)return;
   const idx=exam.questions.indexOf(question)+1;
@@ -208,7 +214,7 @@ export async function openGuidedSolutionModal(c,questionId,opts={}){
   if(progressEl){
    const genLabel=draft.proposal?'Tạo lại đề xuất':'Tạo đề xuất lời giải';
    const genCls=draft.proposal?'':'primary';
-   progressEl.innerHTML=`<button type="button" class="${genCls}" data-guided-action="generate" ${draft.busy||draft.approving?'disabled':''}>${genLabel}</button>${draft.busy
+   progressEl.innerHTML=`<button type="button" class="${genCls}" data-guided-action="generate" ${draft.busy||draft.approving||draft.awaitingReload?'disabled':''}>${genLabel}</button>${draft.busy
     ?`<div class="guided-progress-bar" data-guided-solution-busy><span class="spinner" aria-hidden="true"></span><span role="status" data-guided-progress>${esc(draft.progressText||'Đang tạo đề xuất lời giải qua AI…')}</span><button type="button" data-guided-action="stop">Dừng chờ</button></div>`
     :''}`;
   }
@@ -225,7 +231,8 @@ export async function openGuidedSolutionModal(c,questionId,opts={}){
   const footEl=document.getElementById('guided-foot-region');
   if(footEl){
    const cid=draft.proposal?.confirmationId||'';
-   const canApprove=Boolean(cid&&!draft.busy&&!draft.approving&&!appliedConfirmationIds.has(cid));
+   const canApprove=Boolean(cid&&!draft.busy&&!draft.approving&&!draft.awaitingReload&&!appliedConfirmationIds.has(cid));
+   if(draft.awaitingReload){footEl.innerHTML='<button type="button" data-action="close">Đóng</button>';root.querySelectorAll('textarea').forEach(el=>{el.disabled=true;});return;}
    footEl.innerHTML=`<button type="button" data-guided-action="discard" ${draft.approving?'disabled':''}>✕ Hủy, giữ nguyên câu</button><button type="button" class="primary" data-guided-action="approve" ${canApprove?'':'disabled'}>${draft.approving?'Đang áp dụng…':'Duyệt &amp; áp dụng'}</button>`;
   }
  };
@@ -238,7 +245,7 @@ export async function openGuidedSolutionModal(c,questionId,opts={}){
  }
 
  async function generateProposal(){
-  if(draft.busy||draft.approving)return;
+  if(draft.busy||draft.approving||draft.awaitingReload)return;
   syncInputsToDraft();
   const {exam,question}=resolveTargets();
   if(!exam||!question)return;
@@ -254,6 +261,7 @@ export async function openGuidedSolutionModal(c,questionId,opts={}){
   session.abortController=controller;
   try{
    const fingerprint=await fetchLatestFingerprint();
+   const baseRevision=await resolveAuthoritativeExamRevision(exam,c);
    const headers={
     'Content-Type':'application/json',
     Accept:'text/event-stream, application/json',
@@ -262,7 +270,7 @@ export async function openGuidedSolutionModal(c,questionId,opts={}){
    if(fingerprint)headers['X-PoC-Config']=fingerprint;
    const body={
     examId:String(exam.id),
-    baseRevision:Math.max(1,Number(exam.revision)||1),
+    baseRevision,
     questionId:String(question.id),
     questionVersion:Math.max(1,Number(question.v)||1),
     consent:true,
@@ -359,11 +367,7 @@ export async function openGuidedSolutionModal(c,questionId,opts={}){
   draft.approving=true;
   draft.errorText='';
   draft.conflictText='';
-  const approveBtn=document.querySelector('[data-guided-action="approve"]');
-  if(approveBtn){
-   approveBtn.disabled=true;
-   approveBtn.textContent='Đang áp dụng…';
-  }
+  syncUiRegions();
   try{
    const headers={...c.workspaceHeaders()};
    const fetchInit={method:'POST',headers};
@@ -385,11 +389,23 @@ export async function openGuidedSolutionModal(c,questionId,opts={}){
     syncUiRegions();
     return;
    }
+   if(appliedConfirmationIds.size>=100)appliedConfirmationIds.delete(appliedConfirmationIds.values().next().value);
    appliedConfirmationIds.add(cid);
-   draft.proposal=null;
+   draft.awaitingReload=true;
    draft.conflictText='';
    draft.errorText='';
-   try{await c.reloadWorkspaceState?.();}catch{}
+   const {question}=resolveTargets();
+   try{
+    if(typeof c.reloadWorkspaceState!=='function')throw Error('Chưa có chức năng tải lại đề.');
+    await c.reloadWorkspaceState({focusQuestionId:question?.id||questionId,solutionMode:'steps',clearStaleSolutionBasis:true});
+   }catch(error){
+    draft.approving=false;
+    draft.conflictText='Lời giải đã lưu trên máy chủ nhưng chưa tải lại được. Bấm “Tải lại đề mới nhất”; không cần duyệt lại. '+formatTeacherError(error,'Chưa kết nối được máy chủ.');
+    syncUiRegions();
+    return;
+   }
+   draft.awaitingReload=false;
+   draft.proposal=null;
    draft.approving=false;
    const dlg=document.getElementById('dialog');
    if(dlg?.open)dlg.close();
@@ -402,6 +418,7 @@ export async function openGuidedSolutionModal(c,questionId,opts={}){
  }
 
  async function discardProposal(){
+  if(draft.approving||draft.awaitingReload)return;
   if(session.abortController)session.abortController.abort();
   draft.busy=false;
   const {exam}=resolveTargets();
@@ -425,9 +442,18 @@ export async function openGuidedSolutionModal(c,questionId,opts={}){
   syncInputsToDraft();
   draft.errorText='';
   try{
-   await c.reloadWorkspaceState?.();
+   if(typeof c.reloadWorkspaceState!=='function')throw Error('Chưa có chức năng tải lại đề.');
+   await c.reloadWorkspaceState();
+   if(draft.awaitingReload){
+    draft.awaitingReload=false;draft.proposal=null;draft.conflictText='';
+    document.getElementById('dialog')?.close();
+    c.toast?.('Đã tải lời giải đã lưu trên máy chủ.');return;
+   }
    draft.conflictText='';
    draft.proposal=null;
+   const latestTargets=resolveTargets();
+   const stemEl=document.querySelector('#guided-solution-root .guided-stem-preview');
+   if(stemEl&&latestTargets.question)stemEl.innerHTML=renderMarkdownKatexHTML(latestTargets.question.stem||'');
    syncUiRegions(true);
    c.toast?.('Đã tải lại phiên bản đề mới nhất. Nội dung hướng dẫn bạn đang gõ vẫn được giữ.');
   }catch(err){
@@ -441,6 +467,24 @@ export async function openGuidedSolutionModal(c,questionId,opts={}){
 
  const root=document.getElementById('guided-solution-root');
  if(!root)return;
+ let previewFrame=0;
+ const previewDirty=new Set();
+ const previewValues={};
+ const schedulePreview=field=>{
+  previewDirty.add(field);
+  if(previewFrame)return;
+  previewFrame=requestAnimationFrame(()=>{
+   previewFrame=0;
+   if(!root.isConnected||!document.getElementById('dialog')?.open||document.getElementById('guided-solution-root')!==root){previewDirty.clear();return;}
+   for(const key of previewDirty){
+    const value=key==='explanation'?draft.editedExplanation:draft.editedStepsText;
+    if(previewValues[key]===value)continue;
+    const target=root.querySelector(key==='explanation'?'[data-guided-explanation-preview]':'[data-guided-steps-preview]');
+    if(target){target.innerHTML=key==='explanation'?renderExplanationPreview(draft):renderStepsPreview(draft);previewValues[key]=value;}
+   }
+   previewDirty.clear();
+  });
+ };
  root.addEventListener('input',event=>{
   const t=event.target;
   if(!t)return;
@@ -448,12 +492,10 @@ export async function openGuidedSolutionModal(c,questionId,opts={}){
   else if(t.id==='guided-step-order')draft.stepOrderText=t.value;
   else if(t.id==='guided-edit-explanation'){
    draft.editedExplanation=t.value;
-   const prev=root.querySelector('[data-guided-explanation-preview]');
-   if(prev)prev.innerHTML=renderPreviewHTML(draft).explanationHTML;
+   schedulePreview('explanation');
   }else if(t.id==='guided-edit-steps'){
    draft.editedStepsText=t.value;
-   const prev=root.querySelector('[data-guided-steps-preview]');
-   if(prev)prev.innerHTML=renderPreviewHTML(draft).stepsHTML;
+   schedulePreview('steps');
   }
  });
  root.addEventListener('click',event=>{
@@ -477,6 +519,8 @@ export async function openGuidedSolutionModal(c,questionId,opts={}){
  });
  const dlg=document.getElementById('dialog');
  dlg?.addEventListener('close',()=>{
+  if(previewFrame)cancelAnimationFrame(previewFrame);
+  previewFrame=0;previewDirty.clear();
   if(session.abortController)session.abortController.abort();
   draft.busy=false;
  },{once:true});

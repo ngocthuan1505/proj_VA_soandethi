@@ -1,5 +1,4 @@
-let sortMode = "recent";
-export const isSelectableSource = doc => Boolean(doc?.notebookNote || doc?.textbookId || doc?.fullBookIndexed) || isReadableSource(doc);
+import { automaticReadLabel } from './local-ocr.js';
 import { commit as commitExam } from './core.js';
 import { createNoteEditor, noteContentFromText } from './note-editor.js';
 import { documentPages, selectedDocumentPages } from './assistant-sources.js';
@@ -8,7 +7,28 @@ import { citationItemFromEvidence } from './citation-popover.js';
 import { mountStudioPanel, isStudioTabActive, setStudioTabActive, closeStudioViewer } from './studio-panel.js';
 import { mountSourceSearch } from './notebook-search.js';
 import { sourceTypeIcon } from './source-icons.js';
-import { referenceCompose, syncComposeSourceSummary } from './reference.js';
+import { syncComposeSourceSummary } from './reference.js';
+
+const SORT_STORAGE_KEY = 'examaker:source-sort';
+const getSortStorage = () => (typeof window !== 'undefined' ? window.localStorage : null);
+let sortMode = (() => {
+  try {
+    const saved = getSortStorage()?.getItem?.(SORT_STORAGE_KEY);
+    return ['recent', 'title', 'type'].includes(saved) ? saved : 'recent';
+  } catch { return 'recent'; }
+})();
+function compareDocsBySortMode(a, b, mode) {
+  if (mode === 'title') return String(a.doc.name || '').localeCompare(String(b.doc.name || ''), 'vi');
+  if (mode === 'type') return String(a.doc.kind || '').localeCompare(String(b.doc.kind || ''), 'vi') || String(a.doc.name || '').localeCompare(String(b.doc.name || ''), 'vi');
+  return (Number(b.doc.updatedAt) || b.index) - (Number(a.doc.updatedAt) || a.index);
+}
+function sortDocsList(list, mode) {
+  if (!Array.isArray(list) || list.length <= 1 || mode === 'recent') return list;
+  return list.map((doc, index) => ({ doc, index })).sort((a, b) => compareDocsBySortMode(a, b, mode)).map(item => item.doc);
+}
+export function isSelectableSource(doc) {
+  return Boolean(doc?.notebookNote || doc?.textbookId || doc?.fullBookIndexed) || isReadableSource(doc);
+}
 
 const escape = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -322,16 +342,16 @@ export function renderSourceRowHTML(doc,selected,exam=null,editingId=null){
  const open=doc.notebookNote
   ?`<button type="button" class="notebook-source-open" data-note-open data-doc="${escape(doc.id)}" title="${escape(doc.name)}">${typeIcon} <span class="notebook-source-name">${escape(doc.name)}</span></button>`
   :`<button type="button" class="notebook-source-open" data-action="source" data-doc="${escape(doc.id)}" title="Mở xem nguồn: ${escape(doc.name)}">${typeIcon} <span class="notebook-source-name">${escape(doc.name)}</span></button>`;
- const hint=readable?'':(doc.notebookNote?' (ghi chú trống nên chưa dùng làm nguồn được)':(doc.textbookId||doc.fullBookIndexed)?' (PDF scan · mở nguồn để chạy OCR AI)':' (chưa có chữ để dùng làm nguồn)');
+ const hint=readable?'':(doc.notebookNote?' (ghi chú trống nên chưa dùng làm nguồn được)':(doc.textbookId||doc.fullBookIndexed)?' (đang chờ đọc tài liệu tự động)':' (chưa có chữ để dùng làm nguồn)');
  const allPages=documentPages(doc);
  const pageScopeLabel=formatSourcePageScopeLabel(exam,doc);
  const rawSel=Array.isArray(exam?.assistantSourcePages?.[doc.id])?exam.assistantSourcePages[doc.id]:null;
  const isFiltered=Boolean(rawSel&&rawSel.length&&rawSel.length<allPages.length);
  const isEditing=Boolean(editingId&&editingId===doc.id&&allPages.length>1);
  const prefill=isFiltered?formatPageRangeCompact(rawSel).replace(/–/g,'-'):'';
- const pagesChipHTML=allPages.length>1
-  ?`<div class="notebook-source-pages-row"><button type="button" class="notebook-page-chip${isFiltered?' is-filtered':''}" data-source-page-toggle="${escape(doc.id)}" aria-expanded="${isEditing}" title="Chọn phạm vi trang trích xuất cho nguồn này">${escape(pageScopeLabel)}</button></div>`
-  :'';
+ const pagesChipHTML='';
+ const pagesMenuHTML=allPages.length>1
+  ?`<button type="button" data-source-page-toggle="${escape(doc.id)}" aria-expanded="${isEditing}" title="Chọn phạm vi trang"><span>${escape(pageScopeLabel)}</span></button>`:'';
  const pageEditorHTML=isEditing
   ?`<form class="notebook-page-editor" data-source-page-form="${escape(doc.id)}">
    <input type="text" class="notebook-page-input" data-source-page-input="${escape(doc.id)}" value="${escape(prefill)}" placeholder="Ví dụ: 2-4, 7" aria-label="Phạm vi trang cho ${escape(doc.name)}">
@@ -343,7 +363,7 @@ export function renderSourceRowHTML(doc,selected,exam=null,editingId=null){
    <p class="notebook-page-error" data-source-page-error role="alert" hidden></p>
   </form>`
   :'';
- return `<div class="notebook-source-row" data-source-row="${escape(doc.id)}" data-source-version="${Number(doc.version)||1}" data-source-role="${escape(role.roleKey)}">
+ return `<div class="notebook-source-row${['queued','processing','paused'].includes(doc.autoRead?.status)?' is-reading-source':''}" aria-busy="${['queued','processing','paused'].includes(doc.autoRead?.status)}" data-source-row="${escape(doc.id)}" data-source-version="${Number(doc.version)||1}" title="${escape(automaticReadLabel(doc.autoRead))}" data-source-role="${escape(role.roleKey)}">
   <div class="notebook-source-top">
    <label class="notebook-checkbox-hitbox"><input type="checkbox" data-note-source="${escape(doc.id)}" aria-label="Dùng làm nguồn cho trợ lý: ${escape(doc.name)}${escape(hint)}" ${selected.has(doc.id)?'checked':''} ${selectable?'':'disabled'}></label>
    ${open}
@@ -353,9 +373,11 @@ export function renderSourceRowHTML(doc,selected,exam=null,editingId=null){
    <details class="notebook-source-menu"><summary aria-label="Thao tác ${escape(doc.name)}">⋮</summary><div>
     <button type="button" data-source-delete="${escape(doc.id)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg><span>Xóa ${doc.notebookNote?'ghi chú':'nguồn'}</span></button>
     <button type="button" data-source-rename="${escape(doc.id)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 16 16 4l4 4L8 20H4zM13 7l4 4"/></svg><span>Đổi tên ${doc.notebookNote?'ghi chú':'nguồn'}</span></button>
+    ${pagesMenuHTML}
     ${doc.notebookNote?`<button type="button" data-note-export="${escape(doc.id)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6v20h14V8zM14 2v6h6M9 13h8M9 17h8"/></svg><span>Xuất sang tài liệu</span></button>`:''}
    </div></details>
   </div>
+  ${doc.autoRead?`<p class="notebook-source-read-state" data-source-read-state role="status">${escape(automaticReadLabel(doc.autoRead))}</p>`:''}
   ${pagesChipHTML}
   ${pageEditorHTML}
  </div>`;
@@ -451,7 +473,7 @@ function watchChatTurns(c) {
 
 function confirmDeleteSource(c, doc) {
   const examId = c.exam().id;
-  c.modal(`Xóa ${escape(doc.name || 'nguồn này')}?`, `<div class="source-delete-confirm"><p>Nguồn này sẽ bị xóa khỏi danh sách nguồn của đề. Các câu hỏi và nội dung bạn đã tạo từ nguồn này vẫn được giữ lại.</p><div class="source-delete-actions"><button type="button" data-source-delete-cancel>Hủy</button><button type="button" data-source-delete-confirm>Xóa</button></div></div>`);
+  c.modal(`Xóa ${escape(doc.name || 'nguồn này')}?`, `<div class="source-delete-confirm"><p>Nguồn này sẽ bị xóa khỏi danh sách nguồn của đề. Các câu hỏi và nội dung bạn đã tạo từ nguồn này vẫn được giữ lại.</p><div class="source-delete-actions modal-foot"><button type="button" data-source-delete-cancel>Hủy</button><button type="button" class="danger" data-source-delete-confirm>Xóa</button></div></div>`);
   document.querySelector('[data-source-delete-cancel]').onclick = () => c.act('close');
   document.querySelector('[data-source-delete-confirm]').onclick = event => {
     event.currentTarget.disabled = true;
@@ -467,14 +489,19 @@ function confirmDeleteSource(c, doc) {
       el?.focus?.({ preventScroll: true });
     }, { once: true });
     c.act('close');
+    const sourceScroll = document.querySelector('.notebook-sources')?.scrollTop || 0;
     c.change(doc.notebookNote ? 'Xóa ghi chú' : 'Xóa nguồn học liệu', ex => {
       ex.docs = ex.docs.filter(d => d.id !== doc.id);
       ex.assistantSources = (ex.assistantSources || []).filter(id => id !== doc.id);
       if (!ex.assistantSources.length) ex.sourceSendConsent = false;
       if (ex.assistantSourcePages) delete ex.assistantSourcePages[doc.id];
-    });
+    }, {renderPage:'none'});
+    c.refreshInline?.();
+    mountNotebookPanel(c);
+    const sourcePanel = document.querySelector('.notebook-sources');
+    if (sourcePanel) sourcePanel.scrollTop = sourceScroll;
   };
-  document.querySelector('[data-source-delete-cancel]').focus();
+  document.querySelector('[data-source-delete-cancel]').focus({preventScroll:true});
 }
 
 export function mountNotebookPanel(c) {
@@ -492,8 +519,8 @@ export function mountNotebookPanel(c) {
   const docs = Array.isArray(e.docs) ? e.docs : [];
   const eligible = docs.filter(isSelectableSource);
   const usedCount = eligible.filter(doc => selected.has(doc.id)).length;
-  const primary = docs.filter(doc => sourceGroupOf(doc) === 'primary');
-  const supplementary = docs.filter(doc => sourceGroupOf(doc) === 'supplementary');
+  const primary = sortDocsList(docs.filter(doc => !doc.notebookNote), sortMode);
+  const supplementary = sortDocsList(docs.filter(doc => doc.notebookNote), sortMode);
 
   const toggle = document.createElement('button');
   toggle.type = 'button'; toggle.dataset.notebookTab = '';
@@ -510,7 +537,7 @@ export function mountNotebookPanel(c) {
  <div class="notebook-actions"><button type="button" data-action="import-notebook-source">＋ Thêm nguồn</button><button type="button" data-note-new>＋ Tạo ghi chú</button></div>
  <div class="notebook-drop"${docs.length ? ' hidden' : ''} tabindex="0" role="button" aria-label="Thêm hoặc thả tài liệu">Kéo và thả tài liệu vào đây<small>PDF, Word, PowerPoint, TXT, ảnh</small></div>
  <div class="notebook-source-tools" ${docs.length?'':'hidden'}><details class="notebook-sort"><summary aria-label="Phân loại nguồn" title="Phân loại nguồn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h5"/></svg></summary><div class="notebook-sort-menu" role="group" aria-label="Thứ tự nguồn">${[['recent','Gần đây'],['title','Tiêu đề'],['type','Loại']].map(([id,label])=>`<button type="button" data-note-sort="${id}" aria-pressed="${sortMode===id}"><span>${label}</span><span aria-hidden="true">${sortMode===id?'✓':''}</span></button>`).join('')}</div></details><label class="notebook-select-all">Chọn tất cả <span class="notebook-checkbox-hitbox"><input type="checkbox" data-note-all ${eligible.length&&usedCount===eligible.length?'checked':''} ${eligible.length?'':'disabled'}></span></label><button type="button" data-note-select-all hidden>Chọn tất cả</button><button type="button" data-note-clear-all hidden>Bỏ chọn</button></div>
- <div class="notebook-source-list">${docs.length ? `${groupHTML('primary', 'Nguồn chính', primary, selected, e, editingPagesDocId)}${groupHTML('supplementary', 'Nguồn bổ sung', supplementary, selected, e, editingPagesDocId)}` : '<div class="notebook-empty" data-notebook-empty><p>Đề này chưa có nguồn nào.</p><div class="notebook-empty-actions"><button type="button" data-action="lesson-sources">Chọn bài SGK</button><button type="button" data-action="import-doc">Tải tài liệu</button></div></div>'}</div>`;
+ <div class="notebook-source-list">${docs.length ? `${supplementary.length ? `<details class="notebook-notes-group" open><summary><span>Ghi chú</span><input type="checkbox" data-note-group aria-label="Chọn tất cả ghi chú" ${supplementary.filter(isSelectableSource).length && supplementary.filter(isSelectableSource).every(doc=>selected.has(doc.id)) ? 'checked' : ''}></summary>${groupHTML('supplementary', 'Ghi chú', supplementary, selected, e, editingPagesDocId)}</details>` : ''}${groupHTML('primary', 'Tài liệu', primary, selected, e, editingPagesDocId)}` : '<div class="notebook-empty" data-notebook-empty><p>Đề này chưa có nguồn nào.</p><div class="notebook-empty-actions"><button type="button" data-action="lesson-sources">Chọn bài SGK</button><button type="button" data-action="import-doc">Tải tài liệu</button></div></div>'}</div>`;
   mountSourceSearch(panel, c);
 
   const sync = () => {
@@ -527,7 +554,15 @@ export function mountNotebookPanel(c) {
   toggle.onclick = () => { sourceTab = true; setStudioTabActive(false); closeStudioViewer(); studioMount?.sync(); sync(); };
   tabs.addEventListener('click', event => { if (event.target.closest('[data-action="tab"]')) { sourceTab = false; setStudioTabActive(false); closeStudioViewer(); studioMount?.sync(); sync(); } }, { signal: menuController.signal });
 
-  const commit = (label, mutator, focusId = '') => { pendingFocus = focusId; c.change(label, mutator); };
+  const commit = (label, mutator, focusId = '') => {
+    const scroll = panel.scrollTop;
+    pendingFocus = focusId;
+    c.change(label, mutator, {renderPage:'none'});
+    c.refreshInline?.();
+    mountNotebookPanel(c);
+    const nextPanel = document.querySelector('.notebook-sources');
+    if (nextPanel) nextPanel.scrollTop = scroll;
+  };
   const syncSelection = () => {
     const current = c.exam();
     const currentDocs = Array.isArray(current?.docs) ? current.docs : [];
@@ -538,8 +573,10 @@ export function mountNotebookPanel(c) {
     panel.querySelectorAll('[data-note-source]').forEach(input => {
       const doc = docsById.get(input.dataset.noteSource);
       const readable = isReadableSource(doc);
-      input.checked = isSelectableSource(doc) && ids.has(input.dataset.noteSource);
-      input.disabled = !isSelectableSource(doc);
+      const checked = isSelectableSource(doc) && ids.has(input.dataset.noteSource);
+      if (input.checked !== checked) input.checked = checked;
+      const disabled = !isSelectableSource(doc);
+      if (input.disabled !== disabled) input.disabled = disabled;
       const rowEl = panel.querySelector(`[data-source-row="${CSS.escape(input.dataset.noteSource)}"]`);
       if (doc && rowEl) {
         rowEl.dataset.sourceVersion = String(Number(doc.version) || 1);
@@ -553,6 +590,11 @@ export function mountNotebookPanel(c) {
         input.setAttribute('aria-label', `Dùng làm nguồn cho trợ lý: ${doc.name || ''}${hintText}`);
       }
     });
+    const notesAll = panel.querySelector('[data-note-group]');
+    if (notesAll) {
+      const notes = currentEligible.filter(doc=>doc.notebookNote), count = notes.filter(doc=>ids.has(doc.id)).length;
+      notesAll.checked = notes.length > 0 && count === notes.length; notesAll.indeterminate = count > 0 && count < notes.length; notesAll.disabled = !notes.length;
+    }
     const all = panel.querySelector('[data-note-all]');
     if (all) { all.checked = currentEligible.length > 0 && picked === currentEligible.length; all.indeterminate = picked > 0 && picked < currentEligible.length; all.disabled = !currentEligible.length; }
     const selectAllBtn = panel.querySelector('[data-note-select-all]');
@@ -590,27 +632,31 @@ export function mountNotebookPanel(c) {
       const chooseBtn = counter.querySelector('[data-action="notebook-choose-source"]');
       if (chooseBtn) chooseBtn.textContent = snapshot.length ? 'Đổi nguồn' : 'Chọn nguồn';
     });
-    const disclosure = document.querySelector('details.assistant-source-disclosure');
-    if (disclosure && typeof document !== 'undefined') {
-      const host = document.createElement('div');
-      host.innerHTML = referenceCompose(current, c.currentScope?.());
-      const nextDisclosure = host.querySelector('details.assistant-source-disclosure');
-      if (nextDisclosure) {
-        disclosure.open = nextDisclosure.hasAttribute('open');
-        const curSummary = disclosure.querySelector('.assistant-source-summary');
-        const nextSummary = nextDisclosure.querySelector('.assistant-source-summary');
-        if (curSummary && nextSummary) curSummary.innerHTML = nextSummary.innerHTML;
-        const curSources = disclosure.querySelector('.assistant-sources');
-        const nextSources = nextDisclosure.querySelector('.assistant-sources');
-        if (curSources && nextSources) curSources.innerHTML = nextSources.innerHTML;
-        const curPerm = disclosure.querySelector('[data-source-permission-bar],[data-missing-source-guide],[data-missing-source-hint]');
-        const nextPerm = nextDisclosure.querySelector('[data-source-permission-bar],[data-missing-source-guide],[data-missing-source-hint]');
-        if (curPerm && nextPerm) curPerm.replaceWith(nextPerm);
-      }
-    }
+
   };
   syncActivePanel = syncSelection;
-  const commitSelection = (label, mutator) => { c.change(label, mutator, { renderPage: 'none', sourceSelectionOnly: true }); syncSelection(); document.dispatchEvent(new CustomEvent('studio-refreshed')); };
+  document.addEventListener('source-read-finished',syncSelection,{signal:menuController.signal});
+  let selectionFrame = 0, selectionTimer = 0;
+  const selectionController = menuController;
+  const scheduleSelection = () => {
+    if (selectionFrame || selectionTimer) return;
+    selectionFrame = requestAnimationFrame(() => {
+      selectionFrame = 0;
+      selectionTimer = setTimeout(() => {
+        selectionTimer = 0;
+        if (selectionController.signal.aborted || c.exam()?.id !== e.id) return;
+        syncSelection();
+        document.dispatchEvent(new CustomEvent('source-selection-changed'));
+      }, 0);
+    });
+  };
+  selectionController.signal.addEventListener('abort', () => {
+    cancelAnimationFrame(selectionFrame); clearTimeout(selectionTimer);
+  }, {once:true});
+  const commitSelection = (label, mutator) => {
+    c.change(label, mutator, {renderPage:'none',sourceSelectionOnly:true});
+    scheduleSelection();
+  };
   panel.querySelectorAll('[data-note-source]').forEach(input => {
     input.onchange = () => commitSelection('Đổi nguồn học liệu', ex => {
       const set = new Set(ex.assistantSources || []);
@@ -645,21 +691,37 @@ export function mountNotebookPanel(c) {
  panel.querySelectorAll('[data-note-export]').forEach(button=>button.onclick=()=>{const doc=c.exam().docs.find(d=>d.id===button.dataset.noteExport);if(!doc)return;c.change('Xuất ghi chú sang tài liệu',ex=>{const text=String(doc.text||'');ex.docs.push({...structuredClone(doc),id:newId('note-export'),name:doc.name+' — Tài liệu',notebookNote:false,kind:'text',sourceOrigin:'note_export',text,pages:[{number:1,text}],version:1});});});
  panel.querySelectorAll('[data-note-sort]').forEach(button=>button.onclick=()=>{
   sortMode=button.dataset.noteSort;
+  try { getSortStorage()?.setItem?.(SORT_STORAGE_KEY, sortMode); } catch {}
   const list=panel.querySelector('.notebook-source-list');
-  const rows=new Map([...list.querySelectorAll('[data-source-row]')].map(row=>[row.dataset.sourceRow,row]));
-  const ordered=[...(c.exam().docs||[])].map((doc,index)=>({doc,index})).sort((a,b)=>
-   sortMode==='title'?a.doc.name.localeCompare(b.doc.name,'vi'):
-   sortMode==='type'?String(a.doc.kind||'').localeCompare(String(b.doc.kind||''),'vi')||a.doc.name.localeCompare(b.doc.name,'vi'):
-   (Number(b.doc.updatedAt)||b.index)-(Number(a.doc.updatedAt)||a.index));
-  for(const {doc} of ordered){const row=rows.get(doc.id);if(row)list.append(row);}
+  const docsById=new Map((c.exam().docs||[]).map((doc,index)=>[doc.id,{doc,index}]));
+  list.querySelectorAll('.notebook-group').forEach(group=>{
+   const rows=[...group.querySelectorAll(':scope > [data-source-row]')];
+   rows.sort((ra,rb)=>{
+    const a=docsById.get(ra.dataset.sourceRow), b=docsById.get(rb.dataset.sourceRow);
+    if(!a||!b)return 0;
+    return compareDocsBySortMode(a,b,sortMode);
+   });
+   for(const row of rows)group.append(row);
+  });
   panel.querySelectorAll('[data-note-sort]').forEach(option=>{
    const active=option.dataset.noteSort===sortMode;
    option.setAttribute('aria-pressed',String(active));
    option.lastElementChild.textContent=active?'✓':'';
   });
+  const sortMenu=button.closest('details.notebook-sort');
+  if(sortMenu)sortMenu.open=false;
  });
  const all=panel.querySelector('[data-note-all]');if(all){all.indeterminate=usedCount>0&&usedCount<eligible.length;all.onchange=()=>commitSelection('Đổi lựa chọn toàn bộ nguồn',ex=>{ex.assistantSources=all.checked?ex.docs.filter(isSelectableSource).map(d=>d.id):[];if(!all.checked){ex.assistantSourcePages={};ex.sourceSendConsent=false;}});}
 
+  const notesAll = panel.querySelector('[data-note-group]');
+  if (notesAll) {
+    notesAll.onclick = event => event.stopPropagation();
+    notesAll.onchange = () => commitSelection('Đổi lựa chọn ghi chú', ex => {
+      const ids = new Set(ex.assistantSources || []);
+      ex.docs.filter(doc=>doc.notebookNote && isSelectableSource(doc)).forEach(doc=>notesAll.checked ? ids.add(doc.id) : ids.delete(doc.id));
+      ex.assistantSources = [...ids]; if (!ids.size) ex.sourceSendConsent = false;
+    });
+  }
   panel.querySelectorAll('[data-source-page-toggle]').forEach(button => button.onclick = () => {
     const id = button.dataset.sourcePageToggle;
     editingPagesDocId = editingPagesDocId === id ? null : id;

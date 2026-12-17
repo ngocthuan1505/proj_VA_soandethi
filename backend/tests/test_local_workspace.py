@@ -50,8 +50,8 @@ class FixtureProvider:
                 "answer": 0,
                 "explanation": "Phản hồi soạn sẵn cho test, không dùng trong demo AI thật.",
                 "solutionSteps": [
-                    "Đọc đoạn trích về việc mở cửa thư viện.",
-                    "Xác định nhân vật rồi đối chiếu với phương án.",
+                    "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                    "Đối chiếu dữ kiện, tính toán và kết luận.",
                 ],
                 "rubric": [{"text": "Chọn đáp án", "pointsQ4": slot.pointsQ4}],
                 "evidence": [
@@ -495,8 +495,8 @@ class AgentModelFixture:
                             "answer": 1 if self.attempts == 1 or self.always_wrong else 0,
                             "explanation": "Mai mở cửa thư viện.",
                             "solutionSteps": [
-                                "Tìm đoạn nói về lúc mở thư viện.",
-                                "Đối chiếu tên người xuất hiện trong đoạn với danh sách.",
+                                "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                                "Đối chiếu dữ kiện, tính toán và kết luận.",
                             ],
                             "evidenceIds": [0],
                         }

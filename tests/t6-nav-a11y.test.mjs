@@ -9,11 +9,12 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 test('t6 · Trang chủ có lối tắt Rút trích PDF/OCR, hỗ trợ Ctrl+Enter và giữ focus khi làm mới Trợ lý Chủ động', () => {
   const src = read('home.js');
-  assert.match(src, /data-action="home-go-extract"/);
+  assert.match(src, /data-action="home-go-sources"/);
   assert.match(src, /ctrlEnterBound/);
   assert.match(src, /focusedAction/);
   assert.match(src, /Thông báo Trợ lý Chủ động/);
-  assert.match(src, /home-open-campaign/);
+  assert.doesNotMatch(src, /home-open-campaign/);
+  assert.match(src, /home-open-exam/);
 });
 
 test('t6 · Kho SGK Kết nối tri thức hỗ trợ phím mũi tên tablist, roving tabindex, role=tabpanel và phản hồi tiếng Việt', () => {

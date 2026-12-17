@@ -1,5 +1,6 @@
 """Nối bộ kiểm độc lập vào workspace local; đọc câu/nguồn thật, không nhận đáp án từ UI."""
 
+import asyncio
 import inspect
 import json
 import math
@@ -390,117 +391,124 @@ def _extract_question_passage_text(exam: dict[str, Any], question: dict[str, Any
 
 def install_workspace_check(app, store, provider, fixture_call, directory, *, owner_id="local"):
     async def read_inputs(owner, exam_id, question_id, keys):
-        try:
+        def _read_inputs_sync():
             try:
-                _, exam = store.exam(exam_id)
-            except AIError:
-                return None
-            question = next((q for q in exam["questions"] if q["id"] == str(question_id)), None)
-            if question is None:
-                return None
-            if (
-                question.get("figure")
-                or question.get("images")
-                or _contains_rich_image(question.get("richDoc"))
-                or _contains_rich_image(question.get("optionDocs"))
-                or _contains_rich_image(question.get("passageRichDoc"))
-            ):
-                raise AIError(
-                    "unsupported_check",
-                    "Bộ giải riêng chưa đọc hình đính kèm; chưa gửi câu thiếu hình.",
-                )
-            if question.get("audio") or question.get("passageAudio"):
-                raise AIError(
-                    "unsupported_check",
-                    "Bộ giải riêng chưa đọc âm thanh đính kèm; chưa gửi câu thiếu dữ liệu.",
-                )
-            raw_stem = question["stem"]
-            if not isinstance(raw_stem, str):
-                raise TypeError("invalid question stem")
-            stem = raw_stem
-            if not stem.strip() and isinstance(question.get("richDoc"), dict):
-                stem = project(question["richDoc"], [])
-
-            extras: list[str] = []
-            if question.get("dataLinked") is True or question.get("rule") in {"max", "difference"}:
-                if not exam.get("data"):
+                try:
+                    exam = store.read_single_exam(exam_id)
+                except AIError:
+                    return None
+                question = next((q for q in exam["questions"] if q["id"] == str(question_id)), None)
+                if question is None:
+                    return None
+                if (
+                    question.get("figure")
+                    or question.get("images")
+                    or _contains_rich_image(question.get("richDoc"))
+                    or _contains_rich_image(question.get("optionDocs"))
+                    or _contains_rich_image(question.get("passageRichDoc"))
+                ):
                     raise AIError(
-                        "missing_data", "Câu đang liên kết bảng nhưng bảng dữ kiện trống."
+                        "unsupported_check",
+                        "Bộ giải riêng chưa đọc hình đính kèm; chưa gửi câu thiếu hình.",
                     )
-                extras.append(
-                    "\nBảng 1 · dữ kiện đang lưu:\n"
-                    + "\n".join(
-                        str(row["label"]) + ": " + str(row["value"]) for row in exam["data"]
+                if question.get("audio") or question.get("passageAudio"):
+                    raise AIError(
+                        "unsupported_check",
+                        "Bộ giải riêng chưa đọc âm thanh đính kèm; chưa gửi câu thiếu dữ liệu.",
                     )
-                )
-            for formula in question.get("formulas") or []:
-                extras.append("\nCông thức kèm câu: $" + formula["latex"] + "$")
-            for table in question.get("tables") or []:
-                if not isinstance(table, dict):
-                    continue
-                rows_text: list[str] = []
-                headers = table.get("headers")
-                if isinstance(headers, (list, tuple)) and headers:
-                    rows_text.append(" | ".join(_table_cell_text(h) for h in headers))
-                for row in table.get("rows", []):
-                    if not isinstance(row, (list, tuple)):
+                raw_stem = question["stem"]
+                if not isinstance(raw_stem, str):
+                    raise TypeError("invalid question stem")
+                stem = raw_stem
+                if not stem.strip() and isinstance(question.get("richDoc"), dict):
+                    stem = project(question["richDoc"], [])
+
+                extras: list[str] = []
+                if question.get("dataLinked") is True or question.get("rule") in {
+                    "max",
+                    "difference",
+                }:
+                    if not exam.get("data"):
+                        raise AIError(
+                            "missing_data", "Câu đang liên kết bảng nhưng bảng dữ kiện trống."
+                        )
+                    extras.append(
+                        "\nBảng 1 · dữ kiện đang lưu:\n"
+                        + "\n".join(
+                            str(row["label"]) + ": " + str(row["value"]) for row in exam["data"]
+                        )
+                    )
+                for formula in question.get("formulas") or []:
+                    extras.append("\nCông thức kèm câu: $" + formula["latex"] + "$")
+                for table in question.get("tables") or []:
+                    if not isinstance(table, dict):
                         continue
-                    rows_text.append(" | ".join(_table_cell_text(cell) for cell in row))
-                if rows_text:
-                    extras.append("\nBảng kèm câu:\n" + "\n".join(rows_text))
+                    rows_text: list[str] = []
+                    headers = table.get("headers")
+                    if isinstance(headers, (list, tuple)) and headers:
+                        rows_text.append(" | ".join(_table_cell_text(h) for h in headers))
+                    for row in table.get("rows", []):
+                        if not isinstance(row, (list, tuple)):
+                            continue
+                        rows_text.append(" | ".join(_table_cell_text(cell) for cell in row))
+                    if rows_text:
+                        extras.append("\nBảng kèm câu:\n" + "\n".join(rows_text))
 
-            passage_ctx = _extract_question_passage_text(exam, question)
-            if passage_ctx:
-                extras.append("\nNgữ liệu kèm câu:\n" + passage_ctx)
+                passage_ctx = _extract_question_passage_text(exam, question)
+                if passage_ctx:
+                    extras.append("\nNgữ liệu kèm câu:\n" + passage_ctx)
 
-            if len(stem) <= MAX_BLOCK_TEXT:
-                for block in extras:
-                    remaining = MAX_BLOCK_TEXT - len(stem)
-                    if remaining <= 0:
-                        break
-                    stem += block[:remaining]
-            strict_teacher = bool(exam.get("strictTeacherOnly"))
-            with store.connect() as db:
-                sources = workspace_page_sources(
-                    exam,
-                    owner,
-                    keys,
-                    db,
-                    teacher_files_only=strict_teacher,
-                )
-            if strict_teacher and not sources:
-                raise AIError(
-                    "missing_source",
-                    "Đề đang bật chế độ chỉ bám tài liệu giáo viên (strictTeacherOnly); "
-                    "cần chọn tài liệu nguồn của giáo viên để giải đối chiếu.",
-                    http_status=400,
-                )
-            try:
-                blind = BlindQuestion.model_validate_json(
-                    json.dumps(
-                        {
-                            "questionId": question["id"],
-                            "questionVersion": question["v"],
-                            "type": normalize_question_type(question.get("type")),
-                            "stem": stem,
-                            "options": question.get("options", []),
-                        },
-                        ensure_ascii=False,
+                if len(stem) <= MAX_BLOCK_TEXT:
+                    for block in extras:
+                        remaining = MAX_BLOCK_TEXT - len(stem)
+                        if remaining <= 0:
+                            break
+                        stem += block[:remaining]
+                strict_teacher = bool(exam.get("strictTeacherOnly"))
+                with store.connect() as db:
+                    sources = workspace_page_sources(
+                        exam,
+                        owner,
+                        keys,
+                        db,
+                        teacher_files_only=strict_teacher,
                     )
-                )
-                saved = saved_answer(question)
-            except ValidationError:
+                if strict_teacher and not sources:
+                    raise AIError(
+                        "missing_source",
+                        "Đề đang bật chế độ chỉ bám tài liệu giáo viên (strictTeacherOnly); "
+                        "cần chọn tài liệu nguồn của giáo viên để giải đối chiếu.",
+                        http_status=400,
+                    )
+                try:
+                    blind = BlindQuestion.model_validate_json(
+                        json.dumps(
+                            {
+                                "questionId": question["id"],
+                                "questionVersion": question["v"],
+                                "type": normalize_question_type(question.get("type")),
+                                "stem": stem,
+                                "options": question.get("options", []),
+                            },
+                            ensure_ascii=False,
+                        )
+                    )
+                    saved = saved_answer(question)
+                except ValidationError:
+                    raise AIError(
+                        "invalid_question",
+                        "Câu đang lưu thiếu nội dung hoặc sai định dạng; sửa trước khi kiểm.",
+                    ) from None
+                return CheckInputs(owner, exam_id, exam["revision"], blind, saved, sources)
+            except AIError:
+                raise
+            except (ValueError, TypeError, KeyError, IndexError):
                 raise AIError(
                     "invalid_question",
-                    "Câu đang lưu thiếu nội dung hoặc sai định dạng; sửa trước khi kiểm.",
+                    "Câu hoặc nguồn đang lưu sai định dạng; sửa trước khi kiểm.",
                 ) from None
-            return CheckInputs(owner, exam_id, exam["revision"], blind, saved, sources)
-        except AIError:
-            raise
-        except (ValueError, TypeError, KeyError, IndexError):
-            raise AIError(
-                "invalid_question", "Câu hoặc nguồn đang lưu sai định dạng; sửa trước khi kiểm."
-            ) from None
+
+        return await asyncio.to_thread(_read_inputs_sync)
 
     async def solve(job):
         log = RunLog(directory / "check-logs" / str(job.jobId))
@@ -547,7 +555,7 @@ def install_workspace_check(app, store, provider, fixture_call, directory, *, ow
             gen_model = ""
             gen_family = ""
             try:
-                _, stored_exam = store.exam(job.examId)
+                stored_exam = await asyncio.to_thread(store.read_single_exam, job.examId)
                 stored_q = next(
                     (
                         q
@@ -858,7 +866,7 @@ def _build_be04_rubric_router(store) -> APIRouter:
     ) -> dict[str, Any]:
         req = body or CognitiveCheckRequest()
         try:
-            _, exam = store.exam(exam_id)
+            exam = await asyncio.to_thread(store.read_single_exam, exam_id)
         except AIError as err:
             raise HTTPException(404, detail={"code": err.code, "message": str(err)}) from None
         question = next(
@@ -889,7 +897,7 @@ def _build_be04_rubric_router(store) -> APIRouter:
         question_id: UUID,
         body: RubricAdjustmentRequest,
     ) -> dict[str, Any]:
-        try:
+        def _patch_sync() -> dict[str, Any]:
             with store.connect() as db:
                 db.execute("BEGIN IMMEDIATE")
                 kv_row = store.get("state", db)
@@ -941,6 +949,17 @@ def _build_be04_rubric_router(store) -> APIRouter:
                 questions[q_idx] = updated_q
                 exam["revision"] = int(exam.get("revision") or 1) + 1
                 store.put("state", state, base=kv_rev, db=db)
+            return {
+                "examId": str(exam_id),
+                "questionId": str(question_id),
+                "revision": exam["revision"],
+                "questionVersion": updated_q["v"],
+                "question": updated_q,
+                "rubricCheck": validation,
+            }
+
+        try:
+            return await asyncio.to_thread(_patch_sync)
         except AIError as err:
             status = (
                 404
@@ -950,13 +969,5 @@ def _build_be04_rubric_router(store) -> APIRouter:
                 else 422
             )
             raise HTTPException(status, detail={"code": err.code, "message": str(err)}) from None
-        return {
-            "examId": str(exam_id),
-            "questionId": str(question_id),
-            "revision": exam["revision"],
-            "questionVersion": updated_q["v"],
-            "question": updated_q,
-            "rubricCheck": validation,
-        }
 
     return router

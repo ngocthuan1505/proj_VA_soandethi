@@ -25,15 +25,6 @@ test('Chrome: popover Chèn bảng 5x10 (1 × 1, Tùy chọn khác) và hộp th
 
     browser = await dependency('playwright-core').chromium.launch({headless: true, executablePath: chromePath()});
     const page = await browser.newPage({viewport: {width: 1440, height: 900}});
-    const openTablePicker = async () => {
-      const toolbarButton = page.locator('.editor-toolbar [data-action="studio-table"]');
-      if (await toolbarButton.isVisible()) {
-        await toolbarButton.click();
-        return;
-      }
-      await page.locator('.editor-toolbar [data-priority-more="toolbar"]').click();
-      await page.locator('.priority-more-popover').getByText('Chèn bảng', {exact:true}).click();
-    };
     const errors = [];
     page.on('pageerror', err => errors.push(err.message));
 
@@ -42,9 +33,14 @@ test('Chrome: popover Chèn bảng 5x10 (1 × 1, Tùy chọn khác) và hộp th
     await q1Editor.waitFor({state: 'visible'});
     await q1Editor.click();
 
-    await openTablePicker();
+    await page.locator('.editor-toolbar [data-action="studio-table"]').click();
     const picker = page.locator('.floating-panel.table-picker-panel');
     await picker.waitFor({state: 'visible'});
+    await page.locator('.paper-scroll').evaluate(async el=>{
+      el.scrollTop=el.scrollTop ? 0 : 1;
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    });
+    assert.equal(await picker.isVisible(),true,'Cuộn bản giấy không được đóng popover neo vào thanh công cụ cố định');
 
     assert.equal(await picker.locator('.table-grid button[data-action="studio-table-size"]').count(), 50);
     assert.equal(await picker.locator('.table-grid .hover-cell').count(), 1);
@@ -77,7 +73,7 @@ test('Chrome: popover Chèn bảng 5x10 (1 × 1, Tùy chọn khác) và hộp th
 
     const q2Editor = page.locator(`#q-${q2.id} .stem-editor .tiptap`);
     await q2Editor.click();
-    await openTablePicker();
+    await page.locator('.editor-toolbar [data-action="studio-table"]').click();
     await page.locator('.table-picker-panel [data-action="studio-table-custom"]').click();
     await form.waitFor({state: 'visible'});
     await form.locator('[name="rows"]').fill('2');
@@ -103,8 +99,11 @@ test('Chrome: popover Chèn bảng 5x10 (1 × 1, Tùy chọn khác) và hộp th
     assert.equal(await page.locator('.insert-submenu').count(), 1);
     await insertMenu.locator('[data-action="studio-question"]').hover();
     await page.locator('.insert-submenu.studio-question-menu').waitFor({state: 'visible'});
-    await insertMenu.locator('[data-action="geometry"]').hover();
-    await page.locator('.insert-submenu.figure-menu-panel').waitFor({state: 'visible'});
+    await insertMenu.locator('[data-action="geometry"]').click();
+    await page.locator('#figure-form').waitFor({state: 'visible'});
+    assert.equal(await page.locator('.insert-submenu').count(), 0);
+    await page.locator('#dialog [data-action="close"]').click();
+    await page.locator('[data-action="menu"][data-menu="insert"]').first().click();
     await insertMenu.locator('[data-action="studio-table"]').hover();
     await submenu.locator('[data-action="studio-table-custom"]').click();
     await form.waitFor({state: 'visible'});

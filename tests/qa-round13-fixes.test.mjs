@@ -1,3 +1,4 @@
+import {openWorkspaceLibrary} from './open-workspace-library.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -86,7 +87,7 @@ test('Round 13 Chrome + FastAPI: Lối vào Định dạng trang & 2 cột, kh�
     await page.locator('.paper .question').first().waitFor({state: 'visible'});
 
     // 1. Giữ nguyên đúng 5 menu chính và mở #layout-form qua Tệp, Thiết lập trang, và Ctrl+K
-    assert.equal(await page.locator('.menubar .menu-button').count(), 5);
+    assert.equal(await page.locator('.menubar .menu-button[data-menu]').count(), 5);
 
     await page.locator('.menubar .menu-button[data-menu="file"]').click();
     assert.equal(await page.locator('.document-menu [data-action="layout"]').count(), 0);
@@ -109,16 +110,14 @@ test('Round 13 Chrome + FastAPI: Lối vào Định dạng trang & 2 cột, kh�
     await page.locator('#layout-form button[type="submit"]').click();
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
     await page.locator('.paper.mcq-two-col').waitFor({state: 'visible'});
-    await page.waitForFunction(async id => {
-      const saved = await (await fetch('/api/kv?key=state')).json();
-      return saved.value.exams.find(e => e.id === id)?.layout?.mcqColumns === 2;
-    }, seedExam.id);
+    await page.locator('header.top .saved[data-save-state="saved"]').waitFor({timeout: 10000});
 
     await page.reload({waitUntil: 'domcontentloaded'});
     await page.locator('.paper.mcq-two-col').waitFor({state: 'visible'});
 
     // 2. Khử lặp .passage-box trong xem trước mã đề (.variant-preview)
-    await page.locator('header.top [data-action="export"]:visible').first().click();
+    await page.locator('.menubar [data-action="menu"][data-menu="file"]').click();
+    await page.locator('.document-menu [data-action="export"]').click();
     await page.locator('#export-variants summary').waitFor({state: 'visible'});
     await page.locator('#export-variants summary').click();
     await page.locator('#export-variants [data-action="variant-select-all"]').click();
@@ -159,15 +158,15 @@ test('Round 13 Chrome + FastAPI: Lối vào Định dạng trang & 2 cột, kh�
     await page2.close();
 
     // Tab 1 (chưa reload) mở Kho đề -> syncLatestRemoteStateIfClean cập nhật ngay thành 2 đề Đang sử dụng
-    await page.locator('header.top [data-action="library"]').dispatchEvent('click');
+    await openWorkspaceLibrary(page);
     await page.locator('#library-tab-active-count').waitFor({state: 'visible'});
     await page.waitForFunction(() => document.getElementById('library-tab-active-count')?.textContent === '2');
 
     // Chuyển sang Thùng rác -> Khôi phục trả HTTP 200
-    await page.locator('#dialog [data-action="library-tab"][data-tab="trash"]').click();
+    await page.locator('.library-page [data-action="library-tab"][data-tab="trash"]').click();
     const [restoreRes] = await Promise.all([
       page.waitForResponse((res) => res.url().includes('/api/kv') && res.request().method() === 'PUT'),
-      page.locator('#dialog [data-action="restore-trashed-exam"]').first().click(),
+      page.locator('.library-page [data-action="restore-trashed-exam"]').first().click(),
     ]);
     assert.equal(restoreRes.status(), 200);
     await page.waitForFunction(
@@ -177,18 +176,18 @@ test('Round 13 Chrome + FastAPI: Lối vào Định dạng trang & 2 cột, kh�
     );
 
     // Chuyển 1 đề lại Thùng rác (HTTP 200) để kiểm thử kịch bản xung đột 409 khi modal đang mở
-    await page.locator('#dialog [data-action="library-tab"][data-tab="active"]').click();
-    await page.locator('#dialog .wb-library-select').last().check();
+    await page.locator('.library-page [data-action="library-tab"][data-tab="active"]').click();
+    await page.locator('.library-page .wb-library-select').last().check();
     const [trashRes] = await Promise.all([
       page.waitForResponse((res) => res.url().includes('/api/kv') && res.request().method() === 'PUT'),
-      page.locator('#dialog [data-action="library-batch-delete"]').click(),
+      page.locator('.library-page [data-action="library-batch-delete"]').click(),
     ]);
     assert.equal(trashRes.status(), 200);
     await page.waitForFunction(() => document.getElementById('library-tab-trash-count')?.textContent === '1');
 
     // Mở tab Thùng rác trên Tab 1, đồng thời Tab 3 mở ?copy= để đẩy revision máy chủ lên -> gây 409 thật khi bấm Xóa hẳn
-    await page.locator('#dialog [data-action="library-tab"][data-tab="trash"]').click();
-    await page.locator('#dialog [data-action="purge-trashed-exam"]').first().waitFor({state: 'visible'});
+    await page.locator('.library-page [data-action="library-tab"][data-tab="trash"]').click();
+    await page.locator('.library-page [data-action="purge-trashed-exam"]').first().waitFor({state: 'visible'});
 
     const page3 = await context.newPage();
     page3.on('pageerror', (err) => pageErrors.push(err.message));
@@ -199,12 +198,12 @@ test('Round 13 Chrome + FastAPI: Lối vào Định dạng trang & 2 cột, kh�
 
     const [conflictPurgeRes] = await Promise.all([
       page.waitForResponse((res) => res.url().includes('/api/kv') && res.request().method() === 'PUT'),
-      page.locator('#dialog [data-action="purge-trashed-exam"]').first().click(),
+      page.locator('.library-page [data-action="purge-trashed-exam"]').first().click(),
     ]);
     assert.equal(conflictPurgeRes.status(), 409);
 
-    await page.locator('#dialog [data-library-conflict-banner]').waitFor({state: 'visible'});
-    await page.locator('#dialog [data-library-conflict-banner] [data-action="save-conflict"]').click();
+    await page.locator('.library-page [data-library-conflict-banner]').waitFor({state: 'visible'});
+    await page.locator('.library-page [data-library-conflict-banner] [data-action="save-conflict"]').click();
     await page.locator('[data-action="save-conflict-resolve"][data-mode="remote"]').waitFor({state: 'visible'});
     await page.locator('[data-action="save-conflict-resolve"][data-mode="remote"]').click();
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);

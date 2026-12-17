@@ -1,3 +1,4 @@
+import {openWorkspaceNotebook} from './open-workspace-notebook.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -227,7 +228,7 @@ test('Round 21 Chrome + FastAPI: consent q-generate-solution, validation #matrix
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
 
     // 4. [data-source-delete] giữ focus trong .sidebar (không rơi về BODY)
-    await page.locator('[data-notebook-tab]').click();
+    await openWorkspaceNotebook(page);
     await page.locator('[data-source-row="doc-r21-1"] .notebook-source-menu > summary').click();
     await page.locator('[data-source-delete="doc-r21-1"]').waitFor({state: 'visible'});
     await page.locator('[data-source-delete="doc-r21-1"]').focus();
@@ -256,8 +257,7 @@ test('Round 21 Chrome + FastAPI: consent q-generate-solution, validation #matrix
 
     // 5. Mobile 390x844 Dark Mode Ngân hàng câu hỏi: #qbank-search không cắt placeholder & overflowX = false
     await page.locator('[data-theme-toggle]').click();
-    await page.locator('.menubar [data-menu="tools"]').click();
-    await page.locator('.document-menu [data-action="question-bank"]').click();
+    await page.locator('.design-rail [data-action="question-bank"]').click();
     await page.locator('#qbank-search').waitFor({state: 'visible'});
     await page.setViewportSize({width: 390, height: 844});
     await page.waitForTimeout(150);

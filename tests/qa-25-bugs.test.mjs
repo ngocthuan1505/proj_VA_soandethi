@@ -1,3 +1,4 @@
+import {openWorkspaceLibrary, openLibraryExam} from './open-workspace-library.mjs';
 import assert from 'node:assert/strict';
 import {spawn, spawnSync} from 'node:child_process';
 import fs, {existsSync, readFileSync} from 'node:fs';
@@ -780,7 +781,7 @@ test('t12 · V1#1, V1#6, V1#7, V1#8: FastAPI ES module, tách đề cũ UI, ki�
       });
     });
 
-    await page.locator('[data-action="menu"][data-menu="tools"]').click();
+    await page.locator('[data-action="menu"][data-menu="insert"]').click();
     await page.locator('[data-action="quotes"]').click();
     await page.locator('#dialog [data-action="web-search"]').waitFor({state: 'visible'});
     await page.locator('#dialog [data-action="web-search"]').click();
@@ -1018,7 +1019,8 @@ test('t12 · V1#9, V2#2, V1#5, V2#1, V2#3, V2#7: QR V10+/tách mã từ UI, OMR 
     await page.waitForFunction(() => document.querySelector('.saved')?.dataset.saveState === 'saved', {timeout: 15000});
 
     // A. V1#9 + V2#2: Xuất QR V11 từ UI cho exam45 và giải mã trong JS
-    await page.locator('.header-actions [data-action="export"]').click();
+    await page.locator('.menubar [data-action="menu"][data-menu="file"]').click();
+    await page.locator('.document-menu [data-action="export"]').click();
     await page.locator('#dialog[open] #export-variants').waitFor({state: 'visible'});
     await page.locator('#export-variants summary').click();
     const boxCount45 = await page.locator('#export-variants input[data-kind]').count();
@@ -1058,10 +1060,11 @@ test('t12 · V1#9, V2#2, V1#5, V2#1, V2#3, V2#7: QR V10+/tách mã từ UI, OMR 
     await page.locator('#dialog [data-action="close"]').first().click();
 
     // B. V1#9 + V2#2: Xuất QR tách mã (60 câu có Đ/S + 58 MCQ > 1367B -> 6 QR V10 + cảnh báo UI)
-    await page.locator('header.top [data-action="library"]').dispatchEvent('click');
-    await page.locator(`#dialog [data-action="open-exam"][data-id="${exam60Split.id}"]`).click();
+    await openWorkspaceLibrary(page);
+    await openLibraryExam(page,exam60Split.id);
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
-    await page.locator('.header-actions [data-action="export"]').click();
+    await page.locator('.menubar [data-action="menu"][data-menu="file"]').click();
+    await page.locator('.document-menu [data-action="export"]').click();
     await page.locator('#dialog[open] #export-variants').waitFor({state: 'visible'});
     await page.locator('#export-variants summary').click();
     await page.evaluate(() => {
@@ -1103,10 +1106,11 @@ test('t12 · V1#9, V2#2, V1#5, V2#1, V2#3, V2#7: QR V10+/tách mã từ UI, OMR 
     await page.locator('#dialog [data-action="close"]').first().click();
 
     // C. V1#5: Phiếu OMR Đáp án GV & HS qua Chrome UI ở 1280×720 & 1440×900
-    await page.locator('header.top [data-action="library"]').dispatchEvent('click');
-    await page.locator(`#dialog [data-action="open-exam"][data-id="${omrExam.id}"]`).click();
+    await openWorkspaceLibrary(page);
+    await openLibraryExam(page,omrExam.id);
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
-    await page.locator('.header-actions [data-action="export"]').click();
+    await page.locator('.menubar [data-action="menu"][data-menu="file"]').click();
+    await page.locator('.document-menu [data-action="export"]').click();
     await page.locator('#dialog[open] #export-omr-disclosure > summary').click();
     await page.locator('#dialog[open] [data-action="export-omr-teacher"]').waitFor({state: 'visible'});
 
@@ -1164,7 +1168,8 @@ test('t12 · V1#9, V2#2, V1#5, V2#1, V2#3, V2#7: QR V10+/tách mã từ UI, OMR 
       [40, '0.25'],
       [50, '0.20'],
     ]) {
-      await page.locator('header.top [data-menu="view"]').click(); await page.locator('.menu-list [data-action="matrix"]').click();
+      await page.locator('.menubar [data-action="menu"][data-menu="view"]').click();
+    await page.locator('.document-menu [data-action="matrix"]').click();
       await page.locator('#dialog[open] #matrix-form').waitFor({state: 'visible'});
       const row = page.locator('#matrix-rows tr[data-matrix-row]').first();
       await row.locator('[name="matrix-points"]').fill(pts);
@@ -1180,11 +1185,12 @@ test('t12 · V1#9, V2#2, V1#5, V2#1, V2#3, V2#7: QR V10+/tách mã từ UI, OMR 
     }
 
     // E. V2#3 & V2#7: Chuyển sang twoTrackExam -> Xuất Ma trận & Đặc tả HTML A4 (%) + Chia sẻ /s/<token>
-    await page.locator('header.top [data-action="library"]').dispatchEvent('click');
-    await page.locator(`#dialog [data-action="open-exam"][data-id="${twoTrack.id}"]`).click();
+    await openWorkspaceLibrary(page);
+    await openLibraryExam(page,twoTrack.id);
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
 
-    await page.locator('.header-actions [data-action="export"]').click();
+    await page.locator('.menubar [data-action="menu"][data-menu="file"]').click();
+    await page.locator('.document-menu [data-action="export"]').click();
     await page.locator('#dialog[open] #export-extended-a4').waitFor({state: 'visible'});
     await page.locator('#export-extended-a4 summary').click();
     const [specDownload] = await Promise.all([
@@ -1348,7 +1354,7 @@ test('t12 · Nghiệm thu Desktop 1280x720 & 1440x900 (V1#11a/b, V2#4/5/6a/6b/8/
 
     browser = await chromium.launch({headless: true, executablePath: chrome});
     const context = await browser.newContext({viewport: {width: 1280, height: 720}});
-    await context.route('**/api/account/me', async (route) => {
+    await context.route('**/api/account', async (route) => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -1369,16 +1375,16 @@ test('t12 · Nghiệm thu Desktop 1280x720 & 1440x900 (V1#11a/b, V2#4/5/6a/6b/8/
       // Home view (V1#11a, V2#11)
       await page.goto(`${base}/#home`, {waitUntil: 'networkidle'});
       await page.locator('.proactive-bell-badge').waitFor({state: 'visible'});
-      await page.locator('.studio-avatar').waitFor({state: 'visible'});
+      await page.locator('.auth-header-avatar').waitFor({state: 'visible'});
       const homeCheck = await page.evaluate(() => {
         const vw = window.innerWidth;
-        const av = document.querySelector('.studio-avatar')?.getBoundingClientRect();
+        const av = document.querySelector('.auth-header-avatar')?.getBoundingClientRect();
         const badge = document.querySelector('.proactive-bell-badge');
         return {
           overflowX: document.documentElement.scrollWidth > vw + 1,
           badgeText: badge?.textContent?.trim(),
           badgePos: badge ? getComputedStyle(badge).position : '',
-          avatarText: document.querySelector('.studio-avatar')?.textContent?.trim(),
+          avatarText: document.querySelector('.auth-header-avatar')?.textContent?.trim(),
           avatarInside: Boolean(av && av.left >= 0 && av.right <= vw && av.width >= 24),
           homeYear: /\b2026\b/.test(document.querySelector('.home-recent-meta')?.textContent || ''),
         };
@@ -1407,7 +1413,7 @@ test('t12 · Nghiệm thu Desktop 1280x720 & 1440x900 (V1#11a/b, V2#4/5/6a/6b/8/
       const teacherCheck = await page.evaluate((q0Id) => {
         const vw = window.innerWidth;
         const sel = document.querySelector(`#q-${q0Id} .answer-select`);
-        const av = document.querySelector('.studio-avatar')?.getBoundingClientRect();
+        const av = document.querySelector('.auth-header-avatar')?.getBoundingClientRect();
         const tb = document.querySelector('.editor-toolbar')?.getBoundingClientRect();
         const u = document.querySelector('.editor-toolbar [data-command="underline"]')?.getBoundingClientRect();
         return {

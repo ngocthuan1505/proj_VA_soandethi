@@ -1,9 +1,10 @@
+import { renderExplanationHTML } from './formatted-content.js';
 import { esc, clone, usesTable, linkedDataLabels, dataChartSVG } from './core.js';
 import { richTextHTML, mathParts } from './math-content.js';
 import { canonicalMathLatex } from './math-notation.js';
 import { runsHTML, notationRichDocument } from './editor.js';
 import { renderRichDocument, documentPlain } from './rich-document.js';
-import { renderFigure } from './geometry.js';
+import { renderFigure, formatFigureCaptionForKatex } from './geometry.js';
 import { tableCellHTML, renderMarkdownKatexHTML } from './reference.js';
 import { redactExamForStudent } from './vip-tools.js';
 
@@ -241,32 +242,77 @@ function renderQuestionAssetsForPrint(q) {
     try {
       const width = Math.min(640, Math.max(180, Number(fig.width) || 420));
       parts.push(
-        `<figure class="print-figure" style="max-width:${width}px">${renderFigure(fig)}${fig.caption ? `<figcaption>${esc(fig.caption)}</figcaption>` : ''}</figure>`,
+        `<figure class="print-figure" style="max-width:${width}px">${renderFigure(fig)}${fig.caption ? `<figcaption>${richTextHTML(formatFigureCaptionForKatex(fig.caption))}</figcaption>` : ''}</figure>`,
       );
     } catch { }
   }
   return parts.join('');
 }
 
+function extractPrintMcqLetters(q) {
+  const maxOpt = Math.max(4, Math.min(8, Array.isArray(q?.options) ? q.options.length : 4));
+  const letters = 'ABCDEFGH'.slice(0, maxOpt);
+  const parse = raw => {
+    const out = [];
+    if (Number.isInteger(raw) && raw >= 0 && raw < maxOpt) return [raw];
+    if (Array.isArray(raw)) {
+      for (const item of raw) {
+        if (Number.isInteger(item) && item >= 0 && item < maxOpt && !out.includes(item)) out.push(item);
+        else if (typeof item === 'string') {
+          const tok = item.trim().toUpperCase();
+          if (tok.length === 1 && letters.includes(tok)) {
+            const idx = letters.indexOf(tok);
+            if (!out.includes(idx)) out.push(idx);
+          }
+        }
+      }
+      return out.sort((a, b) => a - b);
+    }
+    if (typeof raw === 'string' && raw.trim()) {
+      const parts = raw.trim().split(/[,;/+&]|\bvà\b/i).map(s => s.trim().toUpperCase()).filter(Boolean);
+      if (parts.length && parts.every(p => p.length === 1 && letters.includes(p))) {
+        for (const p of parts) {
+          const idx = letters.indexOf(p);
+          if (!out.includes(idx)) out.push(idx);
+        }
+        return out.sort((a, b) => a - b);
+      }
+    }
+    return [];
+  };
+  for (const raw of [q?.answers, q?.correctAnswers, q?.answer]) {
+    const parsed = parse(raw);
+    if (parsed.length) return parsed.map(i => letters[i]);
+  }
+  return [];
+}
+
 function renderTeacherAnswerForPrint(q) {
   const qType = normalizePrintType(q?.type);
   let ansText = '';
+  let ansIsRich = false;
   if (qType === 'mcq') {
-    ansText = q?.answerKnown !== false && Number.isInteger(q?.answer) && q.answer >= 0
-      ? `Đáp án: ${String.fromCharCode(65 + q.answer)}`
+    const picked = q?.answerKnown !== false ? extractPrintMcqLetters(q) : [];
+    ansText = picked.length
+      ? `${picked.length > 1 ? 'Các đáp án' : 'Đáp án'}: ${picked.join(', ')}`
       : 'Đáp án: Chưa xác nhận';
   } else if (qType === 'truefalse') {
     const vals = Array.isArray(q?.truthValues) && q.truthValues.length ? q.truthValues : Array.isArray(q?.answer) ? q.answer : [];
-    ansText = 'Đáp án: ' + [0, 1, 2, 3].map(j => `${String.fromCharCode(97 + j)}) ${vals[j] === true ? 'Đúng' : vals[j] === false ? 'Sai' : '?'}`).join(' · ');
+    const count = Math.max(2, Math.min(6, vals.length || (Array.isArray(q?.options) ? q.options.length : 4) || 4));
+    ansText = 'Đáp án: ' + Array.from({ length: count }, (_, j) => `${String.fromCharCode(97 + j)}) ${vals[j] === true ? 'Đúng' : vals[j] === false ? 'Sai' : '?'}`).join(' · ');
   } else if (qType === 'short') {
-    ansText = `Đáp án: ${String(q?.answerText ?? q?.answer ?? '').trim() || 'Chưa xác nhận'}`;
+    const rawShort = String(q?.answerText ?? q?.answer ?? '').trim();
+    ansText = rawShort ? `Đáp án: ${rawShort}` : 'Đáp án: Chưa xác nhận';
+    ansIsRich = Boolean(rawShort);
   } else {
     ansText = 'Hướng dẫn giải & thang điểm';
   }
   const explRaw = String(q?.explanation || '').trim() ? q.explanation : documentPlain(q?.explanationDoc);
+  const optNote = String(q?.variantOptionNote || '').trim();
   const steps = Array.isArray(q?.solutionSteps) ? q.solutionSteps.map(s => String(s || '').replace(/^Bước\s*\d+\s*[:.)-]\s*/i, '').trim()).filter(Boolean) : [];
   const rubric = Array.isArray(q?.rubric) ? q.rubric : [];
-  return `<div class="print-teacher-box"><div class="print-teacher-ans"><b>${esc(ansText)}</b></div>${explRaw ? `<div class="print-teacher-expl">${renderMarkdownKatexHTML(explRaw)}</div>` : ''}${steps.length ? `<ol class="print-teacher-steps">${steps.map((s, idx) => `<li><b>Bước ${idx + 1}:</b> ${renderMarkdownKatexHTML(s)}</li>`).join('')}</ol>` : ''}${rubric.length ? `<table class="print-table print-rubric-table"><thead><tr><th>Nội dung chấm</th><th class="num">Điểm</th></tr></thead><tbody>${rubric.map(r => `<tr><td>${renderMarkdownKatexHTML(String(r?.text ?? r?.step ?? ''))}</td><td class="num">${esc(formatViPoints(r?.points ?? (r?.pointsQ4 != null ? Number(r.pointsQ4) / 4 : null)) || String(r?.points ?? ''))}</td></tr>`).join('')}</tbody></table>` : ''}</div>`;
+  const ansHtml = ansIsRich ? renderMarkdownKatexHTML(ansText) : esc(ansText);
+  return `<div class="print-teacher-box"><div class="print-teacher-ans"><b>${ansHtml}</b></div>${explRaw ? `<div class="print-teacher-expl">${renderExplanationHTML(explRaw)}</div>` : ''}${optNote ? `<div class="print-teacher-note" style="font-size:0.9em;font-style:italic;opacity:0.85;margin-top:2px">${esc(optNote)}</div>` : ''}${steps.length ? `<ol class="print-teacher-steps">${steps.map((s, idx) => `<li><b>Bước ${idx + 1}:</b> ${renderMarkdownKatexHTML(s)}</li>`).join('')}</ol>` : ''}${rubric.length ? `<table class="print-table print-rubric-table"><thead><tr><th>Nội dung chấm</th><th class="num">Điểm</th></tr></thead><tbody>${rubric.map(r => `<tr><td>${renderMarkdownKatexHTML(String(r?.text ?? r?.step ?? ''))}</td><td class="num">${esc(formatViPoints(r?.points ?? (r?.pointsQ4 != null ? Number(r.pointsQ4) / 4 : null)) || String(r?.points ?? ''))}</td></tr>`).join('')}</tbody></table>` : ''}</div>`;
 }
 
 function buildHeaderHTML(e, teacher) {
@@ -346,7 +392,12 @@ export function buildPrintableExamHTML(rawExam, { teacher = false, baseHref = ''
     essay: 'Tự luận',
   };
   const romans = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
-  const perPartNum = l.partNumbering === 'per_part';
+  const preset = String(l.examPreset || e.examPreset || 'classic').trim().toLowerCase();
+  const perPartNum = l.partNumbering === 'per_part' || (!l.partNumbering && preset !== 'classic');
+  const qPointValue = item => {
+    const raw = item?.points != null && item?.points !== '' ? Number(item.points) : (item?.pointsQ4 != null ? Number(item.pointsQ4) / 4 : NaN);
+    return Number.isFinite(raw) && raw > 0 ? raw : 0;
+  };
   let prevPartType = null;
   let partIdx = 0;
   let localInPart = 0;
@@ -362,8 +413,7 @@ export function buildPrintableExamHTML(rawExam, { teacher = false, baseHref = ''
       let blockPts = 0;
       for (let k = i; k < questions.length; k++) {
         if (normalizePrintType(questions[k]?.type) !== qType) break;
-        const pVal = Number(questions[k]?.points);
-        if (Number.isFinite(pVal) && pVal > 0) blockPts += pVal;
+        blockPts += qPointValue(questions[k]);
       }
       const ptsSuffix = blockPts > 0
         ? ` (${blockPts.toLocaleString('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 2 })} điểm)`
@@ -388,7 +438,7 @@ export function buildPrintableExamHTML(rawExam, { teacher = false, baseHref = ''
 
     const qPrefix = qType === 'essay' ? 'Bài' : 'Câu';
     const displayNum = (autoPartHeaders && perPartNum) ? localInPart : (i + 1);
-    const pts = formatViPoints(q?.points);
+    const pts = formatViPoints(qPointValue(q));
     const labelHTML = `<b class="print-q-num">${qPrefix} ${displayNum}${pts ? ` (${pts} điểm)` : ''}.</b>`;
     const plainStem = String(q?.stem || '').trim() || documentPlain(q?.richDoc).trim();
     const rawStemHTML = renderInlineOrRich(q?.stem || '', q?.richDoc || q?.stemDoc, q?.runs);

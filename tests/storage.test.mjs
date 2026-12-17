@@ -643,7 +643,8 @@ test('sharing.js ẩn đáp án khi sao cộng đồng, bảo toàn render khi H
     if(communityCalls===1)return {page:2,hasMore:false,exams:[{token:'tok1',title:'Đề cộng đồng',subject:'Toán',grade:'6',questions:2,allowCopy:true}]};
     throw Error('Mất kết nối');
    });
-   assert.ok(resultsEl.innerHTML.includes('min-height:40px'));
+   assert.ok(resultsEl.innerHTML.includes('aria-label="Xem đề"'));
+   assert.ok(resultsEl.innerHTML.includes('<svg'));
    assert.ok(resultsEl.innerHTML.includes('Xem đề'));
    assert.ok(resultsEl.innerHTML.includes('Sao về kho của tôi'));
    await nextBtn.onclick();
@@ -844,9 +845,12 @@ test('t5 Kho đề · Chrome: xác nhận nhập JSON lô hiện Ghép đề và
   page.on('pageerror',err=>pageErrors.push(err.message));
 
   await page.goto(`${baseUrl}/#home`,{waitUntil:'domcontentloaded'});
-  await page.locator('header.top .design-rail').waitFor({state:'visible',timeout:15000});
+  await page.locator('.library-nav > summary').click();
+   await page.locator('[data-action="library"]').first().waitFor({state:'visible',timeout:15000});
 
   const openLibraryAndChooseBackup=async(fileName,payloadObj)=>{
+   if(!await page.locator('[data-action="library"]').first().isVisible())await page.locator('.library-nav > summary').click();
+   await page.locator('[data-action="library"]').first().click();
    await openWorkspaceFileMenu(page);
    const importBtn=page.locator('.floating-panel [data-action="import-backup"]');
    await importBtn.waitFor({state:'visible',timeout:10000});
@@ -1009,4 +1013,75 @@ test('Đồng bộ Kho đề không nhận revision mới khi thao tác cục b�
   await h.storage.put('state',{title:'Bản sửa cục bộ'});
   assert.equal(h.writes[0].headers['If-Match'],'1');
  }finally{h.restore();}
+});
+
+test('Chia sẻ lên cộng đồng từ Kho đề mở modal tức thì trước khi /api/share xong và dùng ensureSaved thay cho persist toàn kho',async()=>{
+ const prevDoc=globalThis.document,prevFD=globalThis.FormData;
+ try{
+  const modals=[];
+  let slotEl={outerHTML:''};
+  const submitBtn={disabled:false,textContent:''};
+  const shareForm={
+   isConnected:true,
+   dataset:{exam:'exam-2',revision:'4'},
+   elements:{community:{checked:true,addEventListener(){}},answers:{disabled:false,checked:false,addEventListener(){}},consentPublic:{checked:true}},
+   querySelector:sel=>sel==='[type=submit]'?submitBtn:null,
+   parentElement:{querySelector:sel=>sel==='[data-shared-links]'?slotEl:null},
+  };
+  const dialog={open:true,querySelector:sel=>sel==='[data-shared-links]'?slotEl:null};
+  globalThis.document={
+   querySelector:sel=>sel==='#share-form'?shareForm:sel==='#dialog'?dialog:sel==='#dialog [data-shared-links]'?slotEl:null,
+  };
+  globalThis.FormData=class{
+   has(k){return ['community','allowCopy','consentPublic'].includes(k);}
+   get(){return '';}
+  };
+  const {openSharing,createSharing}=await import('../sharing.js?test='+crypto.randomUUID());
+  const state={
+   current:'exam-1',
+   exams:[
+    {id:'exam-1',title:'Đề đang mở',revision:1,questions:[]},
+    {id:'exam-2',title:'Đề Vật lí 12',revision:4,series:'KNTT',chapter:'Nhiệt học',questions:[{id:'q1'}]},
+   ],
+  };
+  let persistCalls=0,ensureSavedCalls=0,releaseShares;
+  const sharesPending=new Promise(resolve=>{releaseShares=resolve;});
+  const apiCalls=[];
+  const mockApi=async(path,body)=>{
+   apiCalls.push({path,body});
+   if(path.startsWith('/api/share?examId='))return await sharesPending;
+   if(path==='/api/share')return {token:'t'.repeat(43),url:'http://localhost/s/'+'t'.repeat(43),community:true,team:false,revision:4,created:Date.now()};
+   throw Error('Unexpected API: '+path);
+  };
+  const ctx={
+   exam:()=>state.exams.find(e=>e.id===state.current),
+   getState:()=>state,
+   modal:(title,body)=>{modals.push({title,body});},
+   persist:async()=>{persistCalls+=1;},
+   ensureSaved:async()=>{ensureSavedCalls+=1;},
+   flushEditor:()=>true,
+   toast:()=>{},
+  };
+  const opening=openSharing(ctx,mockApi,{localPoC:true,sharedSnapshots:true,teamMode:true,examId:'exam-2',presetCommunity:true});
+  // Modal phải mở đồng bộ ngay lập tức trước khi GET /api/share trả về, không gọi /api/account và không đổi state.current.
+  assert.equal(modals.length,1);
+  assert.equal(state.current,'exam-1');
+  assert.ok(modals[0].body.includes('Đề Vật lí 12'));
+  assert.ok(modals[0].body.includes('name="community" type="checkbox" checked'));
+  assert.ok(modals[0].body.includes('Công bố bản học sinh</button>'));
+  releaseShares({shares:[{revision:4,answers:false,community:true,created:Date.now(),url:'http://localhost/s/1',token:'a'.repeat(43)}]});
+  await opening;
+  assert.ok(slotEl.outerHTML.includes('Liên kết đang mở'));
+  assert.equal(apiCalls.some(c=>c.path==='/api/account'),false);
+
+  await createSharing(ctx,mockApi,shareForm);
+  assert.equal(persistCalls,0);
+  assert.equal(ensureSavedCalls,1);
+  assert.equal(apiCalls.at(-1).body.examId,'exam-2');
+  assert.equal(apiCalls.at(-1).body.baseRevision,4);
+  assert.ok(modals.at(-1).body.includes('data-exam-id="exam-2"'));
+ }finally{
+  if(prevDoc===undefined)delete globalThis.document;else globalThis.document=prevDoc;
+  if(prevFD===undefined)delete globalThis.FormData;else globalThis.FormData=prevFD;
+ }
 });

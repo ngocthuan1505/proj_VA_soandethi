@@ -173,11 +173,10 @@ test('Round 17 Chrome + FastAPI: Mobile 390x844 mở được Mục lục/Nguồ
     assert.equal(openAudit.closeVisible, true);
     assert.equal(openAudit.overflowX, false);
     assert.ok(openAudit.sbRect.right <= 390 && openAudit.sbRect.top >= 56, JSON.stringify(openAudit.sbRect));
-    assert.ok(openAudit.tabs.some((t) => /Nguồn/i.test(t.text)) && openAudit.tabs.some((t) => /Studio/i.test(t.text)));
+    assert.ok(openAudit.tabs.some((t) => /Nguồn/i.test(t.text)));
+    assert.equal(await mobilePage.locator('[data-studio-tab]').count(), 0);
 
     // Bấm tab Nguồn & Studio trong .sidebar.open vẫn giữ drawer mở
-    await mobilePage.locator('.sidebar.open .tabs button').filter({hasText: 'Studio'}).click();
-    assert.equal(await mobilePage.locator('.sidebar.open').count(), 1);
     await mobilePage.locator('.sidebar.open .tabs button').filter({hasText: 'Nguồn'}).click();
     assert.equal(await mobilePage.locator('.sidebar.open').count(), 1);
 
@@ -229,8 +228,8 @@ test('Round 17 Chrome + FastAPI: Mobile 390x844 mở được Mục lục/Nguồ
     await deskPage.keyboard.press('Escape');
 
     // Mở Mở rộng -> Phân tích
-    await deskPage.locator('header.top .teaching-nav summary').click();
-    await deskPage.locator('header.top [data-action="exam-analytics"]').click();
+    await deskPage.locator('.menubar [data-menu="tools"]').click();
+    await deskPage.locator('.document-menu [data-action="exam-analytics"]').click();
     await deskPage.locator('#dialog[open] .analytics-modal').waitFor({state: 'visible'});
 
     const analyticsAudit = await deskPage.evaluate(() => {

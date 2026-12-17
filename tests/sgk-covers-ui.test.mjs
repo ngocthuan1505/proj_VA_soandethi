@@ -1,3 +1,4 @@
+import {openWorkspaceNotebook} from './open-workspace-notebook.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp} from 'node:fs/promises';
@@ -13,11 +14,8 @@ test('Thêm nguồn: bìa SGK hiển thị và mở đúng PDF trên desktop/mob
  try{
   browser=await dependency('playwright-core').chromium.launch({headless:true,executablePath:chrome});
   const page=await browser.newPage({viewport:{width:1440,height:900}});
-  const fileUrl='/assets/textbooks/demo/sgk-10-02.pdf';
-  const coverUrl='/assets/textbooks/demo/sgk-10-02.jpg';
-  await page.route('**/assets/textbook-catalog.json*', route => route.fulfill({json:{version:1,books:[{id:'sgk-cung-cap-10-02',title:'Toán mẫu',level:'Lớp 10',category:'Toán',fileUrl,coverUrl,pageCount:1}]}}));
-  await page.route('**'+coverUrl, route => route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="64" height="80"><rect width="64" height="80" fill="green"/></svg>'}));
   await page.goto(server.base+'/#workspace');
+  await openWorkspaceNotebook(page);
   await page.locator('.notebook-actions [data-action="import-notebook-source"]').click();
   await page.locator('[data-source-picker="book"]').click();
   await page.locator('.textbook-card').first().waitFor();
@@ -28,8 +26,9 @@ test('Thêm nguồn: bìa SGK hiển thị và mở đúng PDF trên desktop/mob
   const img=card.locator('img');
   assert.match(await img.getAttribute('src'),/sgk-10-02.jpg$/);
   assert.match(await card.locator('.textbook-pdf-detail').getAttribute('href'),/sgk-10-02.pdf$/);
-  const res=await img.evaluate(async el=>({status:(await fetch(el.src)).status}));
-  assert.equal(res.status,200);
+  const res=await fetch(new URL(await img.getAttribute('src'),server.base));
+  assert.equal(res.status,200);assert.match(res.headers.get('content-type'),/image/);
+  await page.screenshot({path:'C:/Users/admin/AppData/Local/Temp/examaker-sgk-library.png'});
   await page.setViewportSize({width:390,height:844});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   assert.ok(await img.isVisible());

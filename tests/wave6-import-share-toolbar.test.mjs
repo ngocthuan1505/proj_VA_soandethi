@@ -1,3 +1,5 @@
+import {openWorkspaceNotebook} from './open-workspace-notebook.mjs';
+import {openWorkspaceAssistant, toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
@@ -205,18 +207,21 @@ test('Chrome + FastAPI Wave 6 E2E: toolbar/spacing/ruler, SGK pageCount=0 & #doc
   }
 
   await page.locator('.stem-editor .tiptap').first().click();
-  await page.locator('header [data-action="toggle-ai"]').click();
+  await openWorkspaceAssistant(page);
   await page.locator('.assistant').waitFor({state:'visible'});
   await page.waitForTimeout(200);
   const moreBtn=page.locator('.editor-toolbar [data-priority-more="toolbar"]:visible').first();
   await moreBtn.waitFor({state:'visible'});
-  const spacingHiddenInMore=await page.evaluate(()=>Boolean(document.querySelector('.editor-toolbar [data-editor-spacing]')?.dataset?.priorityHidden));
-  assert.equal(spacingHiddenInMore,true,'Ở 1440px khi mở khung Trợ lý, nút giãn dòng nằm trong ⋮');
-  const moreBox=await moreBtn.boundingBox();
-  await moreBtn.click();
-  const spacingMenuItem=page.locator('.priority-more-popover .priority-more-item').filter({hasText:'Giãn dòng và đoạn'}).first();
-  await spacingMenuItem.waitFor({state:'visible'});
-  await spacingMenuItem.click();
+  const directSpacing=page.locator('.editor-toolbar [data-editor-spacing]:visible');
+  const spacingTrigger=await directSpacing.count()?directSpacing.first():moreBtn;
+  const moreBox=await spacingTrigger.boundingBox();
+  const anchor=await spacingTrigger.elementHandle();
+  await spacingTrigger.click();
+  if(!await directSpacing.count()) {
+    const spacingMenuItem=page.locator('.priority-more-popover .priority-more-item').filter({hasText:'Giãn dòng và đoạn'}).first();
+    await spacingMenuItem.waitFor({state:'visible'});
+    await spacingMenuItem.click();
+  }
   await page.locator('.editor-spacing-menu').waitFor({state:'visible'});
   const menuBox=await page.locator('.editor-spacing-menu').boundingBox();
   assert.ok(menuBox.x>=8,'Menu giãn dòng không được văng về góc trái 0px: '+JSON.stringify(menuBox));
@@ -227,7 +232,7 @@ test('Chrome + FastAPI Wave 6 E2E: toolbar/spacing/ruler, SGK pageCount=0 & #doc
   }
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('.editor-spacing-menu').count(),0);
-  const focusedMore=await page.evaluate(()=>document.activeElement?.dataset?.priorityMore==='toolbar');
+  const focusedMore=await anchor.evaluate(node=>document.activeElement===node);
   assert.equal(focusedMore,true,'Escape khỏi .editor-spacing-menu phải trả focus về nút ⋮');
   await page.locator('.assistant-head [aria-label="Đóng trợ lý"]').click();
   await page.locator('.assistant').waitFor({state:'hidden'});
@@ -274,14 +279,22 @@ test('Chrome + FastAPI Wave 6 E2E: toolbar/spacing/ruler, SGK pageCount=0 & #doc
   await page.locator('[data-textbook-select="sgk-toan-10-zero"]').waitFor({state:'visible'});
   await page.locator('[data-textbook-select="sgk-toan-10-zero"]').click();
   await page.locator('[data-textbook-add]').click();
-  const inlineAlert=page.locator('.textbook-picker [role="alert"]');
-  await inlineAlert.waitFor({state:'visible'});
+  await openWorkspaceNotebook(page);
+  await page.locator('.notebook-source-read-state').filter({hasText:/1-120/}).waitFor();
   assert.equal(textbookPosts,1);
-  assert.match(await inlineAlert.innerText(),/1-120/);
+  assert.equal(await page.locator('#dialog').evaluate(el=>el.open),false,'Nhập sách chạy nền không giữ hộp thoại mở');
 
   textbookMockMode='200';
+  await page.locator('.menubar .menu-button[data-menu="file"]').click();
+  await page.locator('.document-menu [data-action="import-doc"]').click();
+  await page.locator('#dialog [data-source-picker="book"], #dialog [data-action="open-textbook-catalog"]').first().click();
+  await page.locator('[data-textbook-select="sgk-toan-10-zero"]').click();
   await page.locator('[data-textbook-add]').click();
-  await page.locator('#dialog #source-text-form').waitFor({state:'visible'});
+  await openWorkspaceNotebook(page);
+  await page.locator('.notebook-source-open').filter({hasText:'Toán 10 KNTT Tập 1 · Toàn bộ (120 trang)'}).click();
+  await page.locator('#dialog .source-reader').waitFor({state:'visible'});
+  assert.equal(textbookPosts,2,'Thử lại sách lỗi phải gửi đúng một request mới');
+  assert.equal(await page.locator('#dialog #source-text-form').count(),0);
   assert.match(await page.locator('#dialog h2').innerText(),/Toán 10 KNTT Tập 1 · Toàn bộ \(120 trang\)/);
   await page.locator('#dialog [data-action="close"]').click();
   await page.waitForFunction(()=>!document.getElementById('dialog')?.open);
@@ -401,6 +414,17 @@ test('Chrome + FastAPI Wave 6 E2E: toolbar/spacing/ruler, SGK pageCount=0 & #doc
    document.body.append(btn);
    btn.click();
    btn.remove();
+  });
+  await page.locator('#dialog .source-reader').waitFor({state:'visible'});
+  assert.equal(await page.locator('#source-text-form').count(),0,'Trình đọc hiện tại không đưa lại biểu mẫu chỉnh sửa cũ');
+  // Kiểm hợp đồng lưu của biểu mẫu cũ bằng fixture; giao diện người dùng vẫn chỉ đọc.
+  await page.evaluate(async()=>{
+   const state=(await(await fetch('/api/kv?key=state')).json()).value;
+   const exam=state.exams.find(e=>e.id===state.current),doc=exam.docs.find(d=>d.id==='doc-marks-1');
+   const form=document.createElement('form');form.id='source-text-form';
+   Object.assign(form.dataset,{doc:doc.id,exam:exam.id,page:'1',version:String(doc.version||1)});
+   form.innerHTML='<textarea name="text"></textarea><button type="submit">Lưu fixture</button>';
+   document.querySelector('#dialog .modal-body').append(form);
   });
   await page.locator('#source-text-form textarea[name="text"]').waitFor({state:'visible'});
   await page.locator('#source-text-form textarea[name="text"]').fill('Câu 1. Thủ đô của Việt Nam là thành phố nào?\nA. TP.HCM\nB. Hà Nội\nC. Đà Nẵng\nD. Huế');

@@ -1,3 +1,4 @@
+import { openWorkspaceAssistant } from './toggle-workspace-assistant.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -23,7 +24,7 @@ test('Chrome: ô chat mở mẫu lệnh, chọn SGK và giữ hàng nút gọn',
     const errors=[];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(base+'/#workspace');
-    await page.locator('header.top [data-action="toggle-chat"],header.top [data-action="toggle-ai"]').first().click();
+    await openWorkspaceAssistant(page);
     const prompt=page.locator('.compose-bottom .prompt-library-trigger');
     await prompt.waitFor({state:'visible'});
     await page.locator('.ux-view-tabs [data-action="view-teacher"]').click();
@@ -36,6 +37,7 @@ test('Chrome: ô chat mở mẫu lệnh, chọn SGK và giữ hàng nút gọn',
     assert.equal(await page.locator('.q-quick-btn:is([data-action="select"],[data-action="quick-formula"],[data-action="duplicate-question"])').count(),0);
     assert.equal(await page.locator('.q-quick-btn[data-action="quick-table"] svg').innerHTML(),await page.locator('.editor-toolbar [data-action="studio-table"] svg').innerHTML());
     assert.equal(await page.locator('.q-quick-btn[data-action="quick-figure"] svg').count(),1);
+    await page.locator('.document-outline-toggle').click();
     const source=page.locator('[data-note-source]').first();
     await page.locator('#chat-input').fill('Giữ yêu cầu đang nhập');
     await source.check();

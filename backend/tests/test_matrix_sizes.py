@@ -49,8 +49,8 @@ def test_changed_matrix_size_repairs_previews_and_saves_exact_count(workspace, t
                                         "answer": 1 if attempts == 1 else 0,
                                         "explanation": "Mai mở cửa thư viện.",
                                         "solutionSteps": [
-                                            "Đọc đoạn nói về thời điểm thư viện mở cửa.",
-                                            "Đối chiếu tên người trong đoạn với các lựa chọn.",
+                                            "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                                            "Đối chiếu dữ kiện, tính toán và kết luận.",
                                         ],
                                         "evidenceIds": [0],
                                     }
@@ -218,8 +218,8 @@ def test_workshop_matrix_generation_and_targeted_repair(workspace, tmp_path, cou
                     "answer": answer if mixed else 0,
                     "explanation": "Giải từng bước theo dữ kiện.",
                     "solutionSteps": [
-                        "Xác định yêu cầu và dữ kiện trong câu mẫu.",
-                        "Tính kết quả rồi so sánh với đáp án của câu.",
+                        "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                        "Đối chiếu dữ kiện, tính toán và kết luận.",
                     ],
                     "evidenceIds": [],
                 }
@@ -366,7 +366,7 @@ def test_workshop_matrix_generation_and_targeted_repair(workspace, tmp_path, cou
         if count == 50:
             run = app.state.store.get("matrix-agent-result:" + created["jobId"])["value"]
             assert run["modelCalls"] == 3 * len(generation_batches) > 30
-            assert run["budget"]["timeoutSeconds"] > 900
+            assert run["budget"]["timeoutSeconds"] == 900
             saved[0]["stemDoc"] = {
                 "type": "doc",
                 "content": [{"type": "paragraph", "content": [{"type": "text", "text": "a²"}]}],

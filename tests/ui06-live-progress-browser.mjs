@@ -1,3 +1,4 @@
+import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import assert from 'node:assert/strict';
 import {mkdtemp} from 'node:fs/promises';
 import os from 'node:os';
@@ -298,7 +299,7 @@ try {
   await page.locator('.paper-scroll .paper').waitFor({state: 'visible'});
 
   // Mở Trợ lý AI
-  await page.locator('header [data-action="toggle-ai"]').click();
+  await toggleWorkspaceAssistant(page);
   await page.locator('aside.assistant.open').waitFor({state: 'visible'});
 
   // --- Phần 1: Gợi ý sửa theo câu đang chọn (Câu 1 -> Câu 3) ---
@@ -406,7 +407,7 @@ try {
     })+'\n\n',
   }));
   if (!await page.locator('aside.assistant.open').count()) {
-    await page.locator('header [data-action="toggle-ai"]').first().click();
+    await toggleWorkspaceAssistant(page);
     await page.locator('aside.assistant.open').waitFor({state: 'visible'});
   }
   const sourceDisclosureSummary = page.locator('aside.assistant details.assistant-source-disclosure:not([open]) > summary');

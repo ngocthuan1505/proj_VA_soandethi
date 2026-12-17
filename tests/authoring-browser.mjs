@@ -1,3 +1,4 @@
+import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import {subjectId} from '../authoring-catalog.js';
 // Own-app authoring QA on FastAPI local workspace. No external AI or user documents are used.
 import assert from 'node:assert/strict';
@@ -90,7 +91,7 @@ try {
   await page.locator('.paper-scroll .paper').waitFor({state: 'visible'});
   assert.equal(await page.title(), 'Soạn đề thi · Bàn soạn thông minh');
   assert.equal(await page.locator('.mach-logo').getAttribute('aria-label'), 'Soạn đề thi · Bàn soạn');
-  assert.equal(await page.locator('.mach-logo svg').count(), 1);
+  assert.equal(await page.locator('.mach-logo img').count(), 1);
 
   const loading = await page.evaluate(() => ({
     workspaceReadyObservedMs: Math.round(performance.now()),
@@ -238,7 +239,7 @@ try {
   assert.ok((await page.locator('[data-cmd-item]').filter({hasText: 'Xuất Word'}).count()) >= 1);
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => document.getElementById('mach-command-palette')?.hidden === true);
-  await page.locator('header [data-action="toggle-ai"]').click();
+  await toggleWorkspaceAssistant(page);
   await page.locator('aside.assistant').waitFor({state: 'visible'});
   await page.locator('.assistant-head [aria-label="Đóng trợ lý"]').click();
   assert.ok(!(await page.locator('aside.assistant').isVisible()));

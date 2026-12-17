@@ -131,7 +131,7 @@ def generation_format(job: GenerateJob) -> dict:
                 "answer": answer_formats[slot.type],
                 "evidence": {
                     **question["properties"]["evidence"],
-                    "minItems": 1 if job.requireEvidence else 0,
+                    "minItems": 1 if (job.requireEvidence or citable_sources) else 0,
                     "maxItems": evidence_max_items,
                 },
                 **(

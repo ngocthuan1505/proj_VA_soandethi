@@ -1,0 +1,121 @@
+import {openWorkspaceNotebook} from './open-workspace-notebook.mjs';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,readFile,writeFile,mkdir} from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {blank,uid} from '../core.js';
+import {dependency,chromePath} from '../runtime.mjs';
+import {startQaFixtureServer} from './qa-workspace-server.mjs';
+
+test('OCR local: hủy/đọc tiếp, cửa sổ chỉ đọc và không tự xác nhận nguồn',async()=>{
+ const dir=await mkdtemp(path.join(os.tmpdir(),'local-ocr-ui-'));
+ const {base,stop}=await startQaFixtureServer(dir,{extraEnv:{MACH_QA_LOCAL_OCR:'1',MACH_TEAM_DATA_DIR:path.join(dir,'unused-team')}});let browser;
+ try{
+  const exam=blank('Toán'),docId=uid(),fileId=uid();
+  exam.docs=[{id:docId,fileId,name:'Ảnh bài toán kiểm thử',kind:'image',version:1,pages:[{number:1,text:'',needsOCR:true,needsReview:true}],needsReview:true}];
+  const data='data:image/png;base64,'+(await readFile(new URL('./fixtures/ocr-de-toan-mau.png',import.meta.url))).toString('base64');
+  for(const [key,value] of [['file:'+fileId,data],['state',{version:1,current:exam.id,exams:[exam],prefs:[]}]]){
+   const response=await fetch(base+'/api/kv',{method:'PUT',headers:{Origin:base,'Content-Type':'application/json'},body:JSON.stringify({key,value})});assert.ok(response.ok);
+  }
+  browser=await dependency('playwright-core').chromium.launch({headless:true,executablePath:chromePath()});
+  const page=await browser.newPage({viewport:{width:1600,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(base+'/#workspace');await page.locator('.paper').waitFor();
+  await openWorkspaceNotebook(page);await page.locator('.notebook-source-open').first().click();
+  assert.equal(await page.locator('[data-action="local-ocr-source"],[data-action="source-extract"],#textbook-ocr-run').count(),0);
+  await page.waitForFunction(()=>document.querySelector('[data-source-read-state]'));
+  await page.locator('header.top .saved[data-save-state="saved"]').waitFor();
+  const snapshot=async()=> (await(await page.request.get(base+'/api/kv?key=state')).json()).value;
+  const initial=await snapshot(),jobId=initial.exams.find(e=>e.id===exam.id).docs[0].autoRead.jobId;
+  assert.ok(jobId);
+  assert.equal((await page.request.post(base+`/api/local-ocr/${jobId}/confirm`,{headers:{Origin:base},data:{}})).status(),409);
+  assert.ok((await page.request.delete(base+`/api/local-ocr/${jobId}`,{headers:{Origin:base}})).ok());
+  await writeFile(path.join(dir,'ocr-release'),'release');
+  assert.ok((await page.request.post(base+`/api/local-ocr/${jobId}/retry`,{headers:{Origin:base},data:{batchSize:0,pageRange:''}})).ok());
+  await page.waitForFunction(()=>document.querySelector('[data-source-read-state]')?.textContent==='Đã đọc');
+  await page.keyboard.press('Escape');await page.locator('.notebook-source-open').first().click();
+  assert.equal(await page.locator('.source-reader-tools:visible,#source-text-form:visible,[data-chapter-scope]:visible').count(),0);
+  assert.equal(await page.locator('.source-reader-manual-edit:visible').count(),0);
+  assert.ok((await page.locator('.source-reader-content').textContent()).length>0);
+  for(const width of [1600,1280,1100,390]){
+   await page.setViewportSize({width,height:1000});
+   assert.ok(await page.locator('.source-reader').evaluate(el=>el.getBoundingClientRect().right<=innerWidth+1&&el.getBoundingClientRect().left>=-1));
+  }
+  const after=await snapshot(),doc=after.exams.find(e=>e.id===exam.id).docs[0];
+  assert.equal(doc.needsReview,true);assert.equal(doc.version,1);
+  await page.keyboard.press('Escape');assert.equal(await page.locator('#dialog[open]').count(),0);
+  const calls=await(await page.request.get(base+'/__qa/calls')).json();assert.equal(calls.count,0);
+  assert.deepEqual(errors,[]);
+ }finally{await browser?.close();await stop();}
+});
+
+
+
+import {execFileSync} from 'node:child_process';
+
+test('Tài liệu tải lên tự đọc, viền chỉ chạy khi đang xử lý, không hỏi OCR và không tự duyệt',async()=>{
+ const dir=await mkdtemp(path.join(os.tmpdir(),'auto-ocr-upload-'));
+ const {base,stop}=await startQaFixtureServer(dir,{extraEnv:{MACH_QA_LOCAL_OCR:'1',MACH_TEAM_DATA_DIR:path.join(dir,'unused-team')}});let browser;
+ try{
+  const exam=blank('Toán');
+  assert.ok((await fetch(base+'/api/kv',{method:'PUT',headers:{Origin:base,'Content-Type':'application/json'},body:JSON.stringify({key:'state',value:{version:1,current:exam.id,exams:[exam],prefs:[]}})})).ok);
+  browser=await dependency('playwright-core').chromium.launch({headless:true,executablePath:chromePath()});
+  const page=await browser.newPage({viewport:{width:1280,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(base+'/#workspace');await page.locator('.paper').waitFor();await openWorkspaceNotebook(page);
+  let header=await page.locator('header.top').elementHandle(),paper=await page.locator('.paper').elementHandle();
+  await page.locator('.sidebar [data-action="import-notebook-source"]').first().click();
+  await page.locator('#doc-file').setInputFiles({name:'scan-auto.png',mimeType:'image/png',buffer:await readFile(new URL('./fixtures/ocr-de-toan-mau.png',import.meta.url))});
+  const row=page.locator('[data-source-row]').filter({hasText:'scan-auto.png'});
+  await row.locator('[data-source-read-state]').waitFor();
+  assert.equal(await row.getAttribute('aria-busy'),'true');
+  assert.match(await row.getAttribute('class'),/is-reading-source/);
+  assert.equal(await page.locator('#source-ocr-form,[data-local-ocr]').count(),0);
+  assert.equal(await page.locator('#dialog[open]').count(),0);
+  assert.equal(await header.evaluate(el=>el===document.querySelector('header.top')),true);
+  assert.equal(await paper.evaluate(el=>el===document.querySelector('.paper')),true);
+  for(const theme of ['light','dark'])for(const width of [1280,390]){
+   await page.setViewportSize({width,height:1000});await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
+   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))));
+   if (!(await row.isVisible())) await page.locator('[data-action="toggle-left"]:visible').first().click();
+   await row.waitFor({state:'visible'}); assert.equal(await row.isVisible(),true);
+   const style=await row.evaluate(el=>getComputedStyle(el,'::after').animationName);assert.equal(style,'source-reading-border');
+   if(process.env.MARKER_UI_CAPTURE){await mkdir(process.env.MARKER_UI_CAPTURE,{recursive:true});await page.screenshot({path:path.join(process.env.MARKER_UI_CAPTURE,`automatic-${theme}-${width}.png`)});}
+  }
+  header=await page.locator('header.top').elementHandle();paper=await page.locator('.paper').elementHandle();
+  await page.emulateMedia({reducedMotion:'reduce'});assert.equal(await row.evaluate(el=>getComputedStyle(el,'::after').animationName),'none');await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.setViewportSize({width:1280,height:1000});
+  await page.reload();await page.locator('.paper').waitFor();
+  if (!(await row.isVisible())) await openWorkspaceNotebook(page);
+  await row.locator('[data-source-read-state]').waitFor();assert.equal(await row.getAttribute('aria-busy'),'true');
+  header=await page.locator('header.top').elementHandle();paper=await page.locator('.paper').elementHandle();
+  await writeFile(path.join(dir,'ocr-release'),'release');
+  await page.waitForFunction(()=>[...document.querySelectorAll('[data-source-read-state]')].some(el=>el.textContent==='Đã đọc'));
+  assert.equal(await row.getAttribute('aria-busy'),'false');assert.ok(!(await row.getAttribute('class')).includes('is-reading-source'));
+  assert.equal(await header.evaluate(el=>el===document.querySelector('header.top')),true);
+  assert.equal(await paper.evaluate(el=>el===document.querySelector('.paper')),true);
+  await page.locator('header.top .saved[data-save-state="saved"]').waitFor();
+  let snapshot=await(await page.request.get(base+'/api/kv?key=state')).json();
+  const doc=snapshot.value.exams[0].docs[0];assert.ok(doc.pages[0].text);assert.equal(doc.pages[0].needsReview,true);assert.equal(doc.needsReview,true);
+  assert.equal(snapshot.value.exams[0].assistantSources?.length||0,0);
+  await page.setViewportSize({width:1280,height:1000});
+  const pdf=path.join(dir,'scan-101.pdf');
+  execFileSync(process.env.QA_PYTHON||path.resolve('backend/.venv',process.platform==='win32'?'Scripts/python.exe':'bin/python'),['-c','from pypdf import PdfWriter; import sys; w=PdfWriter(); [w.add_blank_page(width=200,height=200) for _ in range(101)]; w.write(sys.argv[1])',pdf],{windowsHide:true});
+  await page.locator('.sidebar [data-action="import-notebook-source"]').first().click();await page.locator('#doc-file').setInputFiles(pdf);
+  await page.waitForFunction(()=>[...document.querySelectorAll('[data-source-row]')].some(row=>row.textContent.includes('scan-101.pdf')&&row.querySelector('[data-source-read-state]')?.textContent==='Đã đọc'));
+  await page.locator('header.top .saved[data-save-state="saved"]').waitFor();
+  snapshot=await(await page.request.get(base+'/api/kv?key=state')).json();
+  const pdfDoc=snapshot.value.exams[0].docs.find(d=>d.name==='scan-101.pdf');assert.equal(pdfDoc.pages.length,101);assert.equal(pdfDoc.autoRead.status,'done');assert.equal(pdfDoc.needsReview,true);
+  assert.equal(await row.locator('[data-note-source]').isDisabled(),false);
+  assert.equal(await page.locator('[data-note-all]').isDisabled(),false);
+  await page.locator('.sidebar [data-action="import-notebook-source"]').first().click();
+  await page.locator('#doc-file').setInputFiles({name:'broken.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7\nbroken')});
+  await page.waitForFunction(()=>[...document.querySelectorAll('[data-source-row]')].some(el=>el.textContent.includes('broken.pdf')&&el.getAttribute('aria-busy')==='false'));
+  const broken=page.locator('[data-source-row]').filter({hasText:'broken.pdf'});
+  assert.ok(!(await broken.getAttribute('class')).includes('is-reading-source'));
+  await broken.locator('.notebook-source-open').click();await page.locator('.source-reader').waitFor();
+  assert.equal(await page.locator('.source-reader-manual-edit #source-text-form').count(),1);
+  assert.equal(await page.locator('.source-reader-manual-edit').getAttribute('open'),null);
+  assert.equal(await page.locator('#source-text-form textarea').inputValue(),'');
+  const calls=await(await page.request.get(base+'/__qa/calls')).json();assert.equal(calls.count,0);assert.deepEqual(errors,[]);
+ }finally{await browser?.close();await stop();}
+});

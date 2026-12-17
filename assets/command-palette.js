@@ -412,8 +412,8 @@ export function buildCommandList(ctx = paletteCtx) {
       id: 'nav-home',
       group: 'Không gian làm việc',
       ico: '⌂',
-      title: 'Trang chủ Cá Voi Xanh',
-      desc: 'Command Center Bento 2.0, KPI & chiến dịch',
+      title: 'Trang chủ ExaMaker',
+      desc: 'Tổng quan đề thi, số liệu và việc cần làm',
       badge: 'Không gian',
       keywords: 'trang chu home dashboard bento',
       run: () => ctx?.act?.('design-home'),
@@ -493,13 +493,13 @@ export function buildCommandList(ctx = paletteCtx) {
       id: 'sys-theme',
       group: 'Giao diện & Hệ thống',
       ico: isDark ? '☀' : '☾',
-      title: isDark ? 'Chuyển sang giao diện Sáng' : 'Đổi giao diện Sáng / Tối (Chế độ Tối)',
-      desc: 'Chuyển đổi tức thì Light / Dark Mode đạt chuẩn WCAG AA',
+      title: isDark ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối',
+      desc: 'Chuyển đổi tức thì giữa giao diện Sáng và Tối',
       badge: isDark ? 'Đang: Tối' : 'Đang: Sáng',
       keywords: 'doi giao dien sang toi dark light mode theme',
       run: () => {
         const next = toggleTheme();
-        ctx?.toast?.(next === 'dark' ? 'Đã bật giao diện Tối (Dark Mode).' : 'Đã bật giao diện Sáng (Light Mode).');
+        ctx?.toast?.(next === 'dark' ? 'Đã bật giao diện Tối.' : 'Đã bật giao diện Sáng.');
       },
     },
     {
@@ -686,7 +686,7 @@ function ensurePaletteDOM() {
         <span class="cmd-palette-search-ico" aria-hidden="true">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
         </span>
-        <input id="${INPUT_ID}" type="search" autocomplete="off" spellcheck="false" aria-label="Tìm đề hoặc công cụ" placeholder="Tìm đề, môn, lớp hoặc công cụ…">
+        <input id="${INPUT_ID}" type="search" autocomplete="off" spellcheck="false" aria-label="Tìm đề hoặc công cụ" placeholder="Tìm đề, môn, lớp hoặc công cụ (không dấu)…">
         <button type="button" class="cmd-palette-esc" data-cmd-close>Esc</button>
       </div>
       <div class="cmd-palette-body" id="mach-command-palette-list" role="listbox" aria-label="Kết quả tìm kiếm"></div>

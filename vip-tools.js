@@ -2186,6 +2186,7 @@ async function refreshQuestionBankList(c, {append = false} = {}) {
   const originExamId = c?.exam?.()?.id;
   const listEl = document.querySelector('#qbank-list');
   const loadMoreBtn = document.querySelector('#qbank-load-more');
+  const previousCount = bankCache.length;
   const seq = ++bankRequestSeq;
   if (!append && listEl) {
     listEl.innerHTML = '<div class="busy"><span class="spinner"></span>Đang tải Ngân hàng câu hỏi…</div>';
@@ -2205,7 +2206,7 @@ async function refreshQuestionBankList(c, {append = false} = {}) {
     params.set('offset', String(append ? bankCache.length : 0));
 
     const data = await vipApi(`/api/question-bank?${params.toString()}`);
-    if (seq !== bankRequestSeq || c?.exam?.()?.id !== originExamId) return;
+    if (seq !== bankRequestSeq || c?.exam?.()?.id !== originExamId || !listEl?.isConnected) return;
     const incoming = Array.isArray(data?.items) ? data.items : [];
     if (append) {
       const seen = new Set(bankCache.map((it) => it.id));
@@ -2228,8 +2229,11 @@ async function refreshQuestionBankList(c, {append = false} = {}) {
       return;
     }
     paintQuestionBankList();
+    if (append && bankCache.length > previousCount) {
+      listEl.querySelectorAll('.qbank-card')[previousCount]?.scrollIntoView({block:'start', behavior:'smooth'});
+    }
   } catch (err) {
-    if (seq !== bankRequestSeq || c?.exam?.()?.id !== originExamId) return;
+    if (seq !== bankRequestSeq || c?.exam?.()?.id !== originExamId || !listEl?.isConnected) return;
     const topicSelect = document.querySelector('#qbank-topic');
     if (topicSelect) topicSelect.disabled = false;
     if (loadMoreBtn) loadMoreBtn.disabled = false;
@@ -2409,7 +2413,7 @@ export async function openQuestionBank(c) {
     `<div class="qbank-modal">
       <div class="qbank-toolbar">
         <input id="qbank-search" type="text" placeholder="Tìm câu hỏi, chủ đề, thẻ (không dấu)…" aria-label="Tìm trong ngân hàng câu hỏi">
-        <button type="button" class="qbank-save-all-btn" data-action="save-all-to-bank">★ Lưu cả đề vào kho</button>
+        ${c.getViewMode?.() === 'workspace' ? '<button type="button" class="qbank-save-all-btn" data-action="save-all-to-bank">★ Lưu cả đề vào kho</button>' : ''}
       </div>
       <div class="qbank-filters">
         <select id="qbank-subject" aria-label="Lọc theo môn"><option value="">Tất cả môn</option></select>

@@ -1,3 +1,4 @@
+import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
@@ -186,10 +187,10 @@ test('FINAL05 · Sạch thuật ngữ Dev cho giáo viên, giữ nguyên chuỗi
   assert.ok(srvHtml.includes('Chế độ máy dùng chung'));
 
   const homeHtml = renderHomeViewHTML({exams: [], bank: [], teachingMatrices: []}, {});
-  assert.ok(homeHtml.includes('Có một bộ đề<br>để bắt đầu ngay'));
-  assert.ok(homeHtml.includes('id="btn-seed-workshop"'));
-  assert.ok(homeHtml.includes('data-seed-workshop'));
-  assert.ok(homeHtml.includes('data-action="home-seed-workshop"'));
+  assert.ok(homeHtml.includes('<h1>Soạn đề kiểm tra</h1>'));
+  assert.ok(homeHtml.includes('id="home-prompt-form"'));
+  assert.ok(homeHtml.includes('data-action="new"'));
+  assert.ok(homeHtml.includes('data-action="home-new-matrix"'));
   assert.ok(!homeHtml.includes('Bộ dữ liệu Workshop'));
 
   const cmds = buildCommandList({});
@@ -215,9 +216,10 @@ test('FINAL05 · Sạch thuật ngữ Dev cho giáo viên, giữ nguyên chuỗi
       constructor(form) { this._d = form._fields; }
       get(k) { return this._d[k] ?? ''; }
     };
-    await assert.rejects(
-      () => handleHomeSubmit({id: 'new-campaign-form', _fields: {title: 'Chiến dịch A'}}, {}),
-      (err) => !err.message.includes('500') && !/HTTP/i.test(err.message),
+    assert.equal(
+      await handleHomeSubmit({id: 'new-campaign-form', _fields: {title: 'Chiến dịch A'}}, {}),
+      false,
+      'Form chiến dịch đã gỡ không còn được xử lý',
     );
     await assert.rejects(
       () => handleHomeSubmit({id: 'new-reminder-form', _fields: {title: 'Nhắc lịch A'}}, {}),
@@ -235,7 +237,8 @@ test('FINAL05 · Sạch thuật ngữ Dev cho giáo viên, giữ nguyên chuỗi
   const layoutCss = readText('assets/layout.css');
   const paperCss = readText('assets/paper.css');
   const homeSrc = readText('home.js');
-  assert.equal(countImp(tokensCss) + countImp(layoutCss) + countImp(paperCss), 12);
+  // Có thêm quy tắc ẩn các phần thư viện khi soạn công thức hóa học.
+  assert.equal(countImp(tokensCss) + countImp(layoutCss) + countImp(paperCss), 13);
   assert.equal(countImp(homeSrc), 0);
   assert.match(paperCss, /\.dual-solution-body\s*\{[^}]*overflow-x:\s*auto;[^}]*overflow-y:\s*hidden;/);
 });
@@ -305,7 +308,7 @@ test('FINAL05 · Chrome E2E: Cold-start readiness=false, CTA lỗi kết nối A
     await page.goto(`${backend.base}/?view=workspace`, {waitUntil: 'domcontentloaded'});
     await page.locator('.paper-scroll .paper').waitFor({state: 'visible', timeout: 15000});
     if (!(await page.locator('#chat-input').isVisible())) {
-      await page.locator('header [data-action="toggle-ai"]').first().click();
+      await toggleWorkspaceAssistant(page);
     }
     await page.locator('.assistant-onboarding-card').waitFor({state: 'visible', timeout: 15000});
 
@@ -389,10 +392,11 @@ test('FINAL05 · Chrome E2E: Cold-start readiness=false, CTA lỗi kết nối A
       await page.locator('#dialog #connections-form').waitFor({state: 'visible', timeout: 10000});
     }
 
-    await page.goto(`${backend.base}/?view=home`, {waitUntil: 'domcontentloaded'});
-    await page.locator('#btn-seed-workshop').waitFor({state: 'visible', timeout: 10000});
-    const workshopTitle = await page.locator('.home-workshop-card h2').innerText();
-    assert.equal(workshopTitle.replace(/\s+/g, ' ').trim(), 'Có một bộ đề để bắt đầu ngay');
+    await page.goto(`${backend.base}/#home`, {waitUntil: 'domcontentloaded'});
+    await page.locator('#home-prompt-form').waitFor({state: 'visible', timeout: 10000});
+    assert.equal(await page.locator('.home-hero h1').innerText(), 'Soạn đề kiểm tra');
+    assert.equal(await page.locator('.home-cta-row [data-action="new"]').isVisible(), true);
+    assert.equal(await page.locator('.home-cta-row [data-action="home-new-matrix"]').isVisible(), true);
   } finally {
     await page?.unrouteAll({behavior: 'ignoreErrors'}).catch(() => {});
     await context?.close().catch(() => {});

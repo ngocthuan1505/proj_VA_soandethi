@@ -33,7 +33,12 @@ from mach_backend.matrix_agent import sha256_json
 from mach_backend.matrix_sources import _allowed_matrix_doc_pages
 from mach_backend.poc_matrix import RunLog
 from mach_backend.poc_policy import CallBudget
-from mach_backend.poc_scoped_patch import _build_default_patch_router, wait_for_disconnect
+from mach_backend.poc_scoped_patch import (
+    _build_default_patch_router,
+    prune_scoped_receipts,
+    wait_for_disconnect,
+)
+from mach_backend.solution_scope import solution_scope
 from mach_backend.source_policy import collect_status_map, require_citable_source
 
 
@@ -71,7 +76,7 @@ def install_solution_generation(app, store, provider, fixture_call, directory: P
             raise AIError("consent_required", "Cần cho phép gửi câu hỏi tới AI.")
         if lock.locked() or app.state.runner.active:
             raise AIError("job_limit", "Chờ tác vụ AI hiện tại hoàn tất rồi thử lại.")
-        _, exam = store.exam(submission.examId)
+        exam = store.read_single_exam(submission.examId)
         question = next(
             (
                 q
@@ -86,6 +91,7 @@ def install_solution_generation(app, store, provider, fixture_call, directory: P
             or question.get("v", 1) != submission.questionVersion
         ):
             raise AIError("stale_snapshot", "Câu hỏi đã đổi. Mở lại lời giải rồi thử lại.")
+        scope = solution_scope(exam, submission.questionId)
         kind = normalize_question_type(question.get("type", "mcq"))
         if kind not in {"mcq", "essay", "short", "truefalse"}:
             raise AIError("invalid_question", "Dạng câu hỏi đang lưu chưa hợp lệ.")
@@ -356,7 +362,7 @@ def install_solution_generation(app, store, provider, fixture_call, directory: P
                         )
                 notify("validating", "Đã nhận phản hồi. Đang kiểm tra các bước giải và công thức.")
                 result = validate_result(response)
-                _, latest = store.exam(submission.examId)
+                latest = store.read_single_exam(submission.examId)
                 latest_q = next(
                     (
                         q
@@ -366,7 +372,7 @@ def install_solution_generation(app, store, provider, fixture_call, directory: P
                     None,
                 )
                 if (
-                    latest.get("revision") != submission.baseRevision
+                    solution_scope(latest, submission.questionId) != scope
                     or latest_q is None
                     or latest_q.get("v", 1) != submission.questionVersion
                 ):
@@ -389,8 +395,8 @@ def install_solution_generation(app, store, provider, fixture_call, directory: P
                 candidate.pop("explanationDoc", None)
                 with store.connect() as db:
                     db.execute("BEGIN IMMEDIATE")
-                    _, current = store.exam(submission.examId, db)
-                    if current != exam:
+                    current = store.read_single_exam(submission.examId, db)
+                    if solution_scope(current, submission.questionId, db=db) != scope:
                         raise AIError("stale_snapshot", "Đề đã đổi trong lúc AI giải.")
                     store.put(
                         "scoped-patch:" + job_id,
@@ -398,6 +404,7 @@ def install_solution_generation(app, store, provider, fixture_call, directory: P
                             "examId": submission.examId,
                             "kind": "solution",
                             "snapshot": sha256_json(exam),
+                            "solutionScope": scope,
                             "message": "Duyệt lời giải từng bước",
                             "updates": {
                                 submission.questionId: {
@@ -408,10 +415,7 @@ def install_solution_generation(app, store, provider, fixture_call, directory: P
                         },
                         db=db,
                     )
-                    db.execute(
-                        "DELETE FROM kv WHERE key IN (SELECT key FROM kv "
-                        "WHERE key LIKE 'scoped-patch:%' ORDER BY rowid DESC LIMIT -1 OFFSET 50)"
-                    )
+                    prune_scoped_receipts(db)
                 log.write("result.json", result.model_dump())
                 log.emit("run_end", status="complete", saved=False)
                 notify("ready", "Lời giải đã sẵn sàng để thầy cô xem và duyệt.")

@@ -1,3 +1,4 @@
+import {openWorkspaceLibrary, openLibraryExam} from './open-workspace-library.mjs';
 import assert from 'node:assert/strict';
 import {spawn, spawnSync} from 'node:child_process';
 import fs from 'node:fs';
@@ -376,8 +377,8 @@ test('t9 · Chrome E2E (1280x720 & 1440x900): xuất nhiều phần với LaTeX/
     assert.equal(stripApproval.trim(), '3/10');
     assert.match(footerText, /3 câu đã duyệt/);
 
-    await page.locator('.design-rail .teaching-nav summary').click();
-    await page.locator('.design-rail .teaching-nav-menu [data-action="exam-analytics"]').click();
+    await page.locator('.menubar [data-menu="tools"]').click();
+    await page.locator('.document-menu [data-action="exam-analytics"]').click();
     await page.locator('#dialog[open] .analytics-modal').waitFor({state: 'visible'});
     const mixedAnalytics = await page.evaluate(() => {
       const modal = document.querySelector('#dialog .analytics-modal');
@@ -399,7 +400,8 @@ test('t9 · Chrome E2E (1280x720 & 1440x900): xuất nhiều phần với LaTeX/
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
 
     // Mở Xuất đề: kiểm tra LaTeX, chọn đủ 10 câu (gồm Tự luận 1 đơn vị), gửi variant.sections, preview và tải ZIP + QR
-    await page.locator('.header-actions [data-action="export"]').click();
+    await page.locator('.menubar [data-action="menu"][data-menu="file"]').click();
+    await page.locator('.document-menu [data-action="export"]').click();
     await page.locator('#dialog[open] #export-variants').waitFor({state: 'visible'});
     await page.locator('#export-variants summary').click();
 
@@ -506,8 +508,8 @@ test('t9 · Chrome E2E (1280x720 & 1440x900): xuất nhiều phần với LaTeX/
 
     // Chuyển sang đề 2 hướng ở viewport 1440x900 và đối chiếu thống kê hiệu lực + số duyệt khớp thanh đáy
     await page.setViewportSize({width: 1440, height: 900});
-    await page.locator('header.top [data-action="library"]').dispatchEvent('click');
-    await page.locator(`#dialog [data-action="open-exam"][data-id="${twoTrackExam.id}"]`).click();
+    await openWorkspaceLibrary(page);
+    await openLibraryExam(page,twoTrackExam.id);
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
 
     const twoStripApproval = await page.locator('.wf-step-edit small').innerText();
@@ -515,8 +517,8 @@ test('t9 · Chrome E2E (1280x720 & 1440x900): xuất nhiều phần với LaTeX/
     assert.equal(twoStripApproval.trim(), '2/4');
     assert.match(twoFooterText, /2 câu đã duyệt/);
 
-    await page.locator('.design-rail .teaching-nav summary').click();
-    await page.locator('.design-rail .teaching-nav-menu [data-action="exam-analytics"]').click();
+    await page.locator('.menubar [data-menu="tools"]').click();
+    await page.locator('.document-menu [data-action="exam-analytics"]').click();
     await page.locator('#dialog[open] .analytics-modal').waitFor({state: 'visible'});
     const twoAnalytics = await page.evaluate(() => {
       const modal = document.querySelector('#dialog .analytics-modal');

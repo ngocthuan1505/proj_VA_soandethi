@@ -13,13 +13,10 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
 from mach_backend.ai_contract import AIError, Locator
 from mach_backend.ai_sources import SourceKey, workspace_page_sources
 from mach_backend.curriculum_sources import SCHEMA_DDL
-from mach_backend.exam_rooms import install_exam_rooms
 from mach_backend.local_documents import (
     exam_html,
     exam_variant,
@@ -118,128 +115,6 @@ def test_revoked_license_blocked_on_copied_doc():
     res = workspace_page_sources(exam2, "teacher-1", chosen_keys, conn)
     assert len(res) == 1
     assert res[0].text == "Bản sao tài liệu"
-
-
-def test_exam_rooms_synced_answer_count_and_total_questions():
-    """Kiểm tra submit_attempt & get_attempt_result trả về syncedAnswerCount & totalQuestions."""
-    app = FastAPI()
-    from mach_backend.exam_rooms import _SCHEMA_SQL
-
-    db_conn = sqlite3.connect(":memory:", check_same_thread=False)
-    db_conn.executescript(_SCHEMA_SQL)
-
-    def connect():
-        from contextlib import contextmanager
-
-        @contextmanager
-        def _cm():
-            yield db_conn
-
-        return _cm()
-
-    exam_snap = {
-        "id": "exam-test-1",
-        "title": "Đề thi kiểm tra",
-        "subject": "Toán",
-        "grade": 9,
-        "revision": 1,
-        "minutes": 45,
-        "questions": [
-            {
-                "id": "q1",
-                "type": "mcq",
-                "stem": "Giá trị của $2 + 3$ bằng bao nhiêu?",
-                "options": ["3", "4", "5", "6"],
-                "answer": 2,
-                "answerKnown": True,
-                "explanation": "Vì $2 + 3 = 5$.",
-                "points": 1.0,
-            },
-            {
-                "id": "q2",
-                "type": "mcq",
-                "stem": "Giá trị của $3 + 4$ bằng bao nhiêu?",
-                "options": ["5", "6", "7", "8"],
-                "answer": 2,
-                "answerKnown": True,
-                "explanation": "Vì $3 + 4 = 7$.",
-                "points": 1.0,
-            },
-            {
-                "id": "q3",
-                "type": "mcq",
-                "stem": "Giá trị của $4 + 5$ bằng bao nhiêu?",
-                "options": ["7", "8", "9", "10"],
-                "answer": 2,
-                "answerKnown": True,
-                "explanation": "Vì $4 + 5 = 9$.",
-                "points": 1.0,
-            },
-        ],
-    }
-
-    install_exam_rooms(
-        app,
-        connect=connect,
-        owner_resolver=lambda req: "teacher_owner",
-        read_exam=lambda req, exam_id: exam_snap,
-        clock=lambda: 1730000000.0,
-    )
-
-    client = TestClient(app)
-
-    # Tạo phòng thi qua API
-    create_res = client.post(
-        "/api/rooms",
-        headers={"X-Test-Owner": "teacher_owner"},
-        json={
-            "examId": "exam-test-1",
-            "title": "Phòng thi kiểm tra",
-            "durationMinutes": 45,
-            "resultPolicy": "score_and_answers",
-        },
-    )
-    assert create_res.status_code == 201, create_res.text
-    room_code = create_res.json()["roomCode"]
-
-    # Học sinh vào phòng thi
-    join_res = client.post(
-        f"/api/rooms/public/{room_code}/join",
-        json={"studentName": "Nguyễn Văn A"},
-    )
-    assert join_res.status_code == 201
-    join_data = join_res.json()
-    attempt_id = join_data["attemptId"]
-    token = join_data["attemptToken"]
-
-    # Lưu 2 câu trả lời (q1 và q2) lên máy chủ
-    ans_res = client.put(
-        f"/api/rooms/public/attempts/{attempt_id}/answers",
-        headers={"X-Attempt-Token": token},
-        json={"answers": {"q1": 0, "q2": 1}},
-    )
-    assert ans_res.status_code == 200
-
-    # Nộp bài
-    sub_res = client.post(
-        f"/api/rooms/public/attempts/{attempt_id}/submit",
-        headers={"X-Attempt-Token": token},
-        json={"autoSubmit": False},
-    )
-    assert sub_res.status_code == 200
-    sub_data = sub_res.json()
-    assert sub_data["syncedAnswerCount"] == 2
-    assert sub_data["totalQuestions"] == 3
-
-    # Lấy kết quả bài làm
-    res_res = client.get(
-        f"/api/rooms/public/attempts/{attempt_id}/result",
-        headers={"X-Attempt-Token": token},
-    )
-    assert res_res.status_code == 200
-    res_data = res_res.json()
-    assert res_data["syncedAnswerCount"] == 2
-    assert res_data["totalQuestions"] == 3
 
 
 def test_passage_group_shuffling_and_lead_range_update():

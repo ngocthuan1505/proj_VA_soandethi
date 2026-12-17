@@ -12,7 +12,6 @@ import json
 import mimetypes
 import os
 import re
-import sqlite3
 import time
 import zipfile
 from functools import lru_cache
@@ -68,6 +67,12 @@ from mach_backend.ai_sources import (
     selected_source_keys,
     workspace_page_sources,
 )
+from mach_backend.auth_rbac import AuthRBACStore
+from mach_backend.auth_routes import (
+    CSRF_COOKIE,
+    DEFAULT_SESSION_COOKIE,
+    install_auth_rbac_routes,
+)
 from mach_backend.auto_create import register_auto_create_routes
 from mach_backend.campaigns import install_campaign_routes
 from mach_backend.curriculum_sources import install_curriculum_sources
@@ -80,7 +85,6 @@ from mach_backend.exam_planning import (
     propose_structure,
     reverse_matrix,
 )
-from mach_backend.exam_rooms import install_exam_rooms, is_public_room_path, retired_room_response
 from mach_backend.exam_shuffle import (
     export_answer_key_file,
     export_custom_variant_pack,
@@ -88,6 +92,7 @@ from mach_backend.exam_shuffle import (
 )
 from mach_backend.exam_spec_export import install_extended_exports
 from mach_backend.export_preflight import audit_export_preflight, install_export_preflight
+from mach_backend.export_queue import ExportQueue
 from mach_backend.gemini_model import GeminiModel, is_vertex_express_key
 from mach_backend.generation_submission import GenerationInputs
 from mach_backend.hybrid_retrieval import (
@@ -104,6 +109,7 @@ from mach_backend.local_documents import (
     parse_page_range,
     preview_exam_variant,
 )
+from mach_backend.local_ocr_jobs import register_local_ocr
 from mach_backend.matrix_import import matrix_slots, read_matrix
 from mach_backend.matrix_sources import automatic_matrix_sources
 from mach_backend.matrix_templates import install_matrix_templates
@@ -138,6 +144,9 @@ from mach_backend.poc_scoped_patch import install_scoped_patch
 from mach_backend.poc_trace import inspect_run
 from mach_backend.question_bank import register_question_bank_routes
 from mach_backend.question_parser import install_question_parser
+from mach_backend.retired_features import retired_room_response
+from mach_backend.save_exports import save_export_payload
+from mach_backend.shared_textbooks import SharedTextbooks
 from mach_backend.solution_generation import install_solution_generation
 from mach_backend.source_ocr import read_source
 from mach_backend.source_policy import (
@@ -152,16 +161,15 @@ from mach_backend.textbook_index import (
     TextbookIndexRequest,
     TextbookOcrPagesRequest,
     TextbookSearchRequest,
-    index_textbook_full,
     search_textbook_chunks,
     update_textbook_pages_from_ocr,
 )
 from mach_backend.textbook_library import (
     TextbookSourceRequest,
-    read_textbook_source,
     resolve_textbook_entry,
 )
 from mach_backend.tnmaker_export import export_tnmaker_pack
+from mach_backend.variant_ai import install_variant_ai
 from mach_backend.web_sources import DEFAULT_SEARCH, read_web, search_web
 from mach_backend.workshop_seed import (
     WORKSHOP_SEEDED_KEY,
@@ -772,6 +780,14 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
     owner_id = account_info["user"]["id"] if account_info else OWNER
     store = WorkspaceStore(directory, owner=owner_id)
     app.state.store = store
+    app.state.local_ocr = register_local_ocr(app, store, directory, ROOT)
+    shared_library = SharedTextbooks(ROOT)
+    app.state.shared_textbooks = shared_library
+    from mach_backend.shared_library_routes import install_shared_library
+
+    install_shared_library(
+        app, shared_library, lambda: account_info is None or bool(account_info.get("admin", False))
+    )
     agent_mode = provider is None
     model_name = os.environ.get("MACH_MODEL", "qwen2.5:3b")
     provider = (
@@ -788,7 +804,11 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
     app.state.provider = provider
     if isinstance(provider, AgentGeneration):
         provider.team_mode = bool((account_info or {}).get("teamMode"))
-        install_poc_connections(app, provider)
+        install_poc_connections(
+            app,
+            provider,
+            mask_gateway_url=bool(account_info is not None and not account_info.get("admin")),
+        )
         if store.get("workspace-ai-consent")["value"] is True:
             provider.workspace_ai_consent = True
     app.state.runner = runner = PatchJobRunner(
@@ -800,19 +820,6 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         max_retained=50,
     )
     connection_lock = asyncio.Lock()
-
-    def _lan_rooms_enabled() -> bool:
-        if os.environ.get("MACH_ALLOW_LAN_ROOMS") == "1":
-            return True
-        try:
-            with store.connect() as db:
-                row = db.execute(
-                    "SELECT 1 FROM exam_rooms "
-                    "WHERE allow_lan = 1 AND status IN ('open', 'closed') LIMIT 1"
-                ).fetchone()
-                return row is not None
-        except sqlite3.OperationalError:
-            return False
 
     @app.middleware("http")
     async def loopback_boundary(request: Request, call_next):
@@ -832,8 +839,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             else set()
         )
         if host.lower() not in {"127.0.0.1", "localhost", "testserver", *allowed}:
-            if not (is_public_room_path(request.url.path) and _lan_rooms_enabled()):
-                return JSONResponse({"error": "Bản này chỉ dùng tại máy."}, 403)
+            return JSONResponse({"error": "Bản này chỉ dùng tại máy."}, 403)
         base_origin = str(request.base_url).rstrip("/")
         allowed_origins = {base_origin.lower()}
         if os.environ.get("MACH_TEAM_HTTPS") == "1" and base_origin.lower().startswith("http://"):
@@ -892,7 +898,12 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         response = await call_next(request)
         if response.headers.get("cache-control") != PUBLIC_REVALIDATE:
             response.headers["Cache-Control"] = "no-store"
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
         return response
+
+    @app.exception_handler(HTTPException)
+    async def http_error(_request, exc: HTTPException):
+        return JSONResponse({"error": exc.detail, "detail": exc.detail}, exc.status_code)
 
     @app.exception_handler(AIError)
     async def ai_error(_request, error):
@@ -915,30 +926,86 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                 {field: item[field] for field in ("loc", "msg", "type")} for item in error.errors()
             ]
             return JSONResponse({"detail": details}, status_code=422)
-        errors_payload = jsonable_encoder(error.errors())
+        raw_errors = jsonable_encoder(error.errors())
+        sanitized_errors = [
+            {k: v for k, v in item.items() if k != "input"} if isinstance(item, dict) else item
+            for item in raw_errors
+        ]
         return JSONResponse(
             {
                 "code": "validation_error",
-                "error": format_pydantic_errors_vi(errors_payload),
-                "detail": errors_payload,
+                "error": format_pydantic_errors_vi(sanitized_errors),
+                "detail": sanitized_errors,
             },
             status_code=422,
         )
 
+    @app.exception_handler(Exception)
+    async def unexpected_error(_request, _error):
+        return JSONResponse(
+            {
+                "code": "internal_error",
+                "error": "Hệ thống gặp sự cố tạm thời. Vui lòng thử lại sau.",
+            },
+            status_code=500,
+        )
+
+    auth_store: AuthRBACStore | None = None
+    if account_info is None:
+        auth_store = AuthRBACStore(directory, legacy_team_role=False, seed_env_admin=True)
+        app.state.auth_store = auth_store
+        install_auth_rbac_routes(
+            app,
+            auth_store,
+            session_cookie_name=DEFAULT_SESSION_COOKIE,
+            install_login_routes=True,
+            root_dir=ROOT,
+        )
+
     @app.get("/api/account")
-    def account():
+    def account(request: Request):
         if account_info is not None:
             return account_info
-        return {
-            "user": None,
+        current_user = None
+        csrf_token = ""
+        cookie_csrf = request.cookies.get(CSRF_COOKIE) or ""
+        if auth_store is not None:
+            session_token = request.cookies.get(DEFAULT_SESSION_COOKIE)
+            current_user, _ = auth_store.session_user(session_token)
+            if current_user is not None:
+                csrf_token = auth_store.ensure_session_csrf(session_token, cookie_csrf)
+        payload = {
+            "user": current_user,
             "workspace": owner_id,
             "credits": {"balance": 1000},
             "localOnly": True,
             "localPoC": True,
+            "authEnabled": True,
+            "openRegistration": True,
+            "teamMode": False,
             "sharedSnapshots": True,
             "online": False,
-            "admin": True,
+            "admin": True if current_user is None else current_user["rbacRole"] == "ADMIN",
+            "rbacRole": current_user["rbacRole"] if current_user else None,
+            "csrfToken": csrf_token,
         }
+        if current_user is not None and csrf_token and csrf_token != cookie_csrf:
+            response = JSONResponse(payload)
+            response.set_cookie(
+                CSRF_COOKIE,
+                csrf_token,
+                httponly=False,
+                samesite="strict",
+                secure=(
+                    os.environ.get("MACH_HTTPS") == "1"
+                    or request.url.scheme == "https"
+                    or request.headers.get("x-forwarded-proto", "").strip().lower() == "https"
+                ),
+                max_age=7 * 24 * 3600,
+                path="/",
+            )
+            return response
+        return payload
 
     @app.post("/api/ai/cache/clear")
     def clear_ai_cache():
@@ -1023,7 +1090,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                 (
                     "Kho riêng theo tài khoản trên máy. "
                     if account_info
-                    else "Bản PoC local một người dùng; chưa đăng nhập nhiều người. "
+                    else "Hỗ trợ dùng thử tại máy và đăng nhập phân quyền RBAC cục bộ. "
                 )
                 + "Nguồn TXT/MD/DOCX/PPTX/PDF có chữ đọc tại máy. "
                 "Có thể giữ PDF scan/ảnh để nhập chữ hoặc cho phép Gemini nhận dạng. "
@@ -1052,7 +1119,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         if not exam_id or not str(exam_id).strip():
             return None
         try:
-            _, exam_obj = store.exam(str(exam_id).strip())
+            exam_obj = store.read_single_exam(str(exam_id).strip())
             return exam_obj if isinstance(exam_obj, dict) else None
         except AIError:
             return None
@@ -1291,6 +1358,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             router_factory=_build_fixed_router_call,
         )
         install_solution_generation(app, store, provider, agent_call, directory, chat_lock)
+        install_variant_ai(app, store, provider, agent_call, directory, chat_lock)
         install_workspace_check(app, store, provider, agent_call, directory, owner_id=owner_id)
 
     _VISION_MODEL_RE = re.compile(r"(vl|vision|gemma3|llava|minicpm)", re.IGNORECASE)
@@ -1585,9 +1653,8 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         target_pages = (
             [number] if (not has_explicit_pages and type(number) is int and number >= 1) else None
         )
-        result = await recognize_source(
-            request, store.get("file:" + file_id)["value"], page_numbers=target_pages
-        )
+        file_value = await asyncio.to_thread(lambda: store.get("file:" + file_id)["value"])
+        result = await recognize_source(request, file_value, page_numbers=target_pages)
         page = next((p for p in result["pages"] if p["number"] == number), None)
         if page is None:
             raise AIError("invalid_page", "Không có trang cần đọc trong tệp.")
@@ -2088,7 +2155,9 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             "hãy trả thêm suggestedActions đúng cấu trúc JSON: "
             "(1) kind='propose_questions' gồm title và questions[] "
             "đủ type, topic, level (0..3), points, stem, options, "
-            "answer, explanation; "
+            "answer, explanation (nếu đề hiện tại đang tổng 10 điểm và giáo viên "
+            "thêm/bớt câu hỏi mà không đổi thang điểm, hãy tính lại điểm mỗi câu "
+            "để tổng toàn đề vẫn bằng 10 điểm); "
             "(2) kind='propose_patch' gồm title, ordinal, questionId, "
             "patch (stem, options, answer, explanation, points, "
             "topic, level); "
@@ -3226,78 +3295,34 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         async with export_slot:
             return await asyncio.to_thread(export_answer_key_file, payload, directory / "exports")
 
+    export_queue = ExportQueue(export_slot)
+
+    @app.get("/api/export-jobs/{job_id}")
+    async def export_job_status(job_id: str):
+        return export_queue.status(job_id)
+
+    @app.delete("/api/export-jobs/{job_id}")
+    async def cancel_export_job(job_id: str):
+        return export_queue.cancel(job_id)
+
     @app.post("/api/save-export")
     async def save_export(request: Request):
         payload = await request.json()
         if not isinstance(payload, dict):
             raise HTTPException(400, "Dữ liệu xuất không hợp lệ.")
-        kind = payload.get("type")
-        exam_payload = payload.get("exam")
-        export_payload = payload
-        is_draft_export: bool | None = None
-        draft_warnings: list[dict[str, Any]] = []
-        if kind in {"exam", "variant-pack"} and isinstance(exam_payload, dict):
-            preflight = audit_export_preflight(exam_payload)
-            allow_draft = payload.get("allowDraft") is True
-            blocking_issues = [
-                w for w in (preflight.get("blockingIssues") or []) if isinstance(w, dict)
-            ]
-            stale_warnings = [
-                w
-                for w in (preflight.get("warnings") or [])
-                if isinstance(w, dict) and w.get("code") == "stale_quote_evidence"
-            ]
-            if not preflight.get("ready") and not allow_draft:
-                first_msg = (
-                    str(blocking_issues[0].get("message") or "").strip() if blocking_issues else ""
-                )
-                return JSONResponse(
-                    status_code=409,
-                    content={
-                        "code": "export_preflight_blocked",
-                        "error": first_msg
-                        or "Đề còn lỗi kiểm tra khổ in/đáp án. Xác nhận nếu vẫn muốn tải bản nháp.",
-                        "blockingIssues": blocking_issues,
-                        "warnings": list(preflight.get("warnings") or []),
-                        "requiresDraftConfirmation": True,
-                    },
-                )
-            is_draft_export = bool(
-                exam_payload.get("isDraft") is True
-                or exam_payload.get("saved") is False
-                or allow_draft
-                or not preflight.get("ready")
-                or stale_warnings
+
+        async def work(checkpoint):
+            return await save_export_payload(
+                payload,
+                directory,
+                str(request.base_url),
+                audit_export_preflight,
+                export_file,
+                _record_exam_export,
+                checkpoint,
             )
-            draft_warnings = [*blocking_issues, *stale_warnings]
-            export_payload = {
-                **payload,
-                "isDraft": is_draft_export,
-                "draftWarnings": draft_warnings,
-            }
-        async with export_slot:
-            result = await asyncio.to_thread(
-                export_file, export_payload, directory / "exports", str(request.base_url)
-            )
-        if kind in {"exam", "variant-pack"}:
-            _record_exam_export(
-                exam=exam_payload,
-                class_label=str(payload.get("classLabel") or payload.get("class_label") or ""),
-                audience="bundle"
-                if kind == "variant-pack"
-                else ("teacher" if payload.get("teacher") is True else "student"),
-                fmt="zip" if kind == "variant-pack" else str(payload.get("format") or "html"),
-                filename=str(result["filename"]),
-                download_url=str(result["url"]),
-                size_bytes=int(result.get("bytes", 0)),
-                is_draft_override=is_draft_export,
-            )
-            if isinstance(result, dict):
-                if is_draft_export is not None:
-                    result["isDraft"] = is_draft_export
-                if draft_warnings:
-                    result["preflightWarnings"] = draft_warnings
-        return result
+
+        return await export_queue.run(request.headers.get("X-Export-Request-ID"), work)
 
     register_latex_export_routes(app, store)
     register_moodle_export_routes(app, store)
@@ -3378,7 +3403,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
     def exported(name: str):
         if (
             re.fullmatch(
-                r"(?:De_thi|Phieu_OMR)_[A-Za-z0-9_-]{6,130}\.(html|pdf|docx|json|zip)",
+                r"(?:De_thi|Phieu_OMR)_[A-Za-z0-9_-]{6,130}\.(html|pdf|docx|json|zip|csv)",
                 name,
             )
             is None
@@ -3388,7 +3413,12 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         target = (exports_root / name).resolve()
         if target.parent != exports_root or not target.is_file():
             raise HTTPException(404)
-        return FileResponse(target, filename=name if target.suffix != ".html" else None)
+        media_type = "text/csv; charset=utf-8" if target.suffix == ".csv" else None
+        return FileResponse(
+            target,
+            filename=name if target.suffix != ".html" else None,
+            media_type=media_type,
+        )
 
     @app.get("/api/kv", response_model=WorkspaceSnapshot)
     def get_value(
@@ -3602,7 +3632,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         exam_id: UUID, body: ReverseMatrixBody | None = None
     ) -> dict[str, Any]:
         with store.connect() as db:
-            _, stored = store.exam(exam_id, db)
+            stored = store.read_single_exam(exam_id, db)
         payload = body or ReverseMatrixBody()
         if payload.baseRevision is not None and stored["revision"] != payload.baseRevision:
             raise AIError("stale_snapshot", "Đề đã đổi. Mở lại bảng ma trận để lập ngược.")
@@ -3618,12 +3648,15 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         return owner_id
 
     async def read_generation(owner_id, exam_id, _keys):
-        with store.connect() as db:
-            db.execute("BEGIN")
-            _, exam = store.exam(exam_id, db)
-            return GenerationInputs(
-                owner_id, exam, store.plan(exam_id, db), store.current_sources(exam, db)
-            )
+        def _load():
+            with store.connect() as db:
+                db.execute("BEGIN")
+                exam = store.read_single_exam(exam_id, db)
+                return GenerationInputs(
+                    owner_id, exam, store.plan(exam_id, db), store.current_sources(exam, db)
+                )
+
+        return await asyncio.to_thread(_load)
 
     async def no_patch(*_args):
         return None
@@ -3666,7 +3699,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
 
     @app.get("/api/exams/{exam_id}/proposals/latest")
     def latest_job(exam_id: UUID):
-        store.exam(exam_id)
+        store.read_single_exam(exam_id)
         latest = store.get("matrix-latest:" + str(exam_id))["value"]
         if not latest:
             return None
@@ -3849,7 +3882,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
     install_campaign_routes(
         app,
         store.connect,
-        lambda _req=None: (store.get("state") or {}).get("value"),
+        lambda _req=None: store.state_for_campaigns(),
         owner_resolver=lambda _request: owner_id,
     )
 
@@ -3858,19 +3891,8 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             app,
             store.connect,
             lambda _request: owner_id,
-            lambda _request, exam_id: store.exam(exam_id),
+            lambda _request, exam_id: (None, store.read_single_exam(exam_id)),
             read_file=lambda _request, fid: (
-                store.get("file:" + str(fid or "").strip())["value"]
-                if re.fullmatch(r"[\w-]+", str(fid or "").strip())
-                else None
-            ),
-        )
-        install_exam_rooms(
-            app,
-            store.connect,
-            lambda _request: owner_id,
-            lambda _request, exam_id: store.exam(exam_id),
-            read_file_bytes=lambda fid: (
                 store.get("file:" + str(fid or "").strip())["value"]
                 if re.fullmatch(r"[\w-]+", str(fid or "").strip())
                 else None
@@ -3914,7 +3936,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
 
     @app.get("/api/exams/{exam_id}/chat/history")
     def exam_chat_history(exam_id: UUID):
-        store.exam(exam_id)
+        store.read_single_exam(exam_id)
         with store.connect() as db:
             turns = list_chat_turns(db, owner_id=owner_id, exam_id=str(exam_id))
         return {"examId": str(exam_id), "turns": turns}
@@ -3929,15 +3951,27 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
     @app.post("/api/notebook/textbook")
     async def textbook_source_route(body: TextbookSourceRequest):
         try:
-            return await asyncio.to_thread(read_textbook_source, ROOT, body)
+            if not body.consent:
+                raise HTTPException(400, "Xác nhận thêm sách vào nguồn trước khi đọc.")
+
+            def read_cached():
+                with store.connect() as db:
+                    return shared_library.read_pages(db, body.bookId, body.pages)
+
+            return await asyncio.to_thread(read_cached)
         except HTTPException as error:
             return JSONResponse({"error": error.detail}, error.status_code)
+
+    @app.get("/api/notebook/textbook/{book_id}/pages/{number}")
+    def textbook_cached_page(book_id: str, number: int):
+        with store.connect() as db:
+            return shared_library.read_pages(db, book_id, number)
 
     @app.post("/api/notebook/textbook/index")
     async def textbook_index_route(body: TextbookIndexRequest):
         def _run():
             with store.connect() as db:
-                summary = index_textbook_full(ROOT, db, body)
+                summary = shared_library.hydrate(db, body.bookId, body.forceReindex)
                 sample = search_textbook_chunks(
                     db,
                     TextbookSearchRequest(
@@ -3954,6 +3988,14 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             return await asyncio.to_thread(_run)
         except HTTPException as error:
             return JSONResponse({"error": error.detail}, error.status_code)
+
+    @app.post("/api/notebook/textbook/chapters")
+    async def textbook_chapters_route(body: dict):
+        def select():
+            with store.connect() as db:
+                return shared_library.select_chapters(db, body.get("bookId"), body.get("chapters"))
+
+        return await asyncio.to_thread(select)
 
     @app.post("/api/notebook/textbook/search")
     async def textbook_search_route(body: TextbookSearchRequest):

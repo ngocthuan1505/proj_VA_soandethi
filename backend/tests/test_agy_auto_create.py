@@ -542,8 +542,8 @@ def test_chunked_22q_cuts_redundant_finish_exam_calls():
                         "answer": "0" if is_mixed else 0,
                         "explanation": f"Giải câu {q_idx}.",
                         "solutionSteps": [
-                            f"Xác định giá trị cần tìm ở câu {q_idx}.",
-                            f"Đối chiếu các lựa chọn và chọn Đúng {q_idx}.",
+                            "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                            "Đối chiếu dữ kiện, tính toán và kết luận.",
                         ],
                         "evidenceIds": [0],
                     }
@@ -558,8 +558,8 @@ def test_chunked_22q_cuts_redundant_finish_exam_calls():
                             "answer": str(q_idx),
                             "explanation": f"Giải ngắn câu {q_idx}.",
                             "solutionSteps": [
-                                f"Xác định dữ kiện của câu {q_idx}.",
-                                f"Ghi đáp số {q_idx}.",
+                                "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                                "Đối chiếu dữ kiện, tính toán và kết luận.",
                             ],
                             "rubric": [{"text": "Đúng.", "points": slot["points"]}],
                             "evidenceIds": [0],
@@ -654,8 +654,8 @@ def test_chunked_22q_cuts_redundant_finish_exam_calls():
                                         "answer": 0,
                                         "explanation": "Giải.",
                                         "solutionSteps": [
-                                            "Xác định câu mẫu cần kiểm tra.",
-                                            "Đối chiếu kết quả với phương án A.",
+                                            "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                                            "Đối chiếu dữ kiện, tính toán và kết luận.",
                                         ],
                                         "evidenceIds": [0],
                                     }
@@ -814,6 +814,10 @@ def test_auto_create_consent_gate_stale_revision_parallel_swarm_and_goal_repair(
                             "options": opts,
                             "answer": 0,
                             "explanation": f"Giải thích chi tiết câu {ord_num}.",
+                            "solutionSteps": [
+                                "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                                "Đối chiếu dữ kiện, tính toán và kết luận.",
+                            ],
                             "evidenceIds": [0],
                         }
                     )
@@ -824,6 +828,10 @@ def test_auto_create_consent_gate_stale_revision_parallel_swarm_and_goal_repair(
                             "options": [],
                             "answer": None,
                             "explanation": f"Lời giải đầy đủ bài {ord_num}.",
+                            "solutionSteps": [
+                                "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                                "Đối chiếu dữ kiện, tính toán và kết luận.",
+                            ],
                             "rubric": [
                                 {"text": "Biến đổi công thức.", "points": s["points"]},
                             ],
@@ -955,6 +963,17 @@ def test_auto_create_consent_gate_stale_revision_parallel_swarm_and_goal_repair(
                 "persistToStore": False,
             },
         )
+        # Nguồn Toán đang chọn không được dùng để tự sinh đề Ngữ văn.
+        assert resp2.status_code == 422
+        assert resp2.json()["code"] == "source_subject_mismatch"
+        resp2 = client.post(
+            f"/api/exams/{exam_id}/agent/auto-create",
+            json={
+                "prompt": "Soạn đề Toán 11 45 phút",
+                "expectedRevision": 4,
+                "persistToStore": False,
+            },
+        )
         assert resp2.status_code == 200
         events2 = _parse_sse(resp2.text)
         assert events2[-1][0] == "complete"
@@ -1034,6 +1053,10 @@ def test_auto_create_helpers_and_deterministic_fallback_when_offline(tmp_path):
             "options": ["A", "B", "C", "D"],
             "answer": 0,
             "explanation": "OK",
+            "solutionSteps": [
+                "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                "Đối chiếu dữ kiện, tính toán và kết luận.",
+            ],
         },
         {
             "type": "mcq",
@@ -1042,6 +1065,10 @@ def test_auto_create_helpers_and_deterministic_fallback_when_offline(tmp_path):
             "options": ["A", "A", "C", "D"],
             "answer": 9,
             "explanation": "",
+            "solutionSteps": [
+                "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                "Đối chiếu dữ kiện, tính toán và kết luận.",
+            ],
         },
     ]
     found_codes = {i["code"] for i in verify_auto_questions(bad_qs, bad_slots)}

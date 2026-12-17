@@ -1666,13 +1666,13 @@ def test_workshop_seed_multi_owner_isolation(tmp_path: Path) -> None:
     status_b = get_workshop_seed_status(store, owner_id="teacher-b")
     assert status_a["seeded"] is True
     assert status_b["seeded"] is True
-    assert status_a["counts"]["exam_rooms"] == 1
-    assert status_b["counts"]["exam_rooms"] == 1
-    assert status_a["counts"]["submissions"] == 7
-    assert status_b["counts"]["submissions"] == 7
+    assert status_a["counts"]["exam_rooms"] == 0
+    assert status_b["counts"]["exam_rooms"] == 0
+    assert status_a["counts"]["submissions"] == 0
+    assert status_b["counts"]["submissions"] == 0
 
 
-def test_workshop_seed_math_essay_formula_fixed_in_question_and_attempts(tmp_path: Path) -> None:
+def test_workshop_seed_math_essay_formula_fixed_without_room_attempts(tmp_path: Path) -> None:
     store = WorkspaceStore(tmp_path, owner=OWNER)
     seed_workshop_demo_data(store, owner_id=OWNER)
     state = store.get("state")["value"]
@@ -1684,11 +1684,10 @@ def test_workshop_seed_math_essay_formula_fixed_in_question_and_attempts(tmp_pat
     assert "2m(m^2 - 1)" not in q_es["explanation"]
 
     with store.connect() as db:
-        rows = db.execute("SELECT attempt_id, response_json FROM attempt_answers").fetchall()
-    joined = "\n".join(str(row[1]) for row in rows)
-    assert "2m(m² - 1)" not in joined
-    assert "2m³ - 2m" not in joined
-    assert "m(m² - 1)" in joined
+        assert (
+            db.execute("SELECT name FROM sqlite_master WHERE name='attempt_answers'").fetchone()
+            is None
+        )
 
 
 def test_workshop_seed_attaches_deterministic_block_ids_and_approval(tmp_path: Path) -> None:

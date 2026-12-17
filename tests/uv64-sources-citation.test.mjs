@@ -583,6 +583,7 @@ test('UV64 OCR chữ-scan-chữ: chỉ OCR trang cần, giữ nguyên trang ch�
         fileId: 'file-mixed-1',
         kind: 'pdf',
         name: 'mixed.pdf',
+        autoRead: {status: 'cancelled'}, // Kiểm riêng OCR thủ công, không khởi chạy job tự động trong mock.
         method: 'pypdf_local_text',
         version: 1,
         text: 'LOCAL_PAGE_ONE\n\n\n\nLOCAL_PAGE_THREE',

@@ -138,6 +138,35 @@ def rich_copy(node, *, depth=0, budget=None):
 
 
 def figure_copy(spec):
+    if isinstance(spec, dict) and spec.get("kind") == "graph2d":
+        result = fields(
+            spec,
+            "kind variable xLabel yLabel caption width align xMin xMax yMin yMax grid shadeBetween",
+        )
+        exprs = spec.get("expressions")
+        result["expressions"] = (
+            [str(e) for e in exprs[:4] if isinstance(e, str) and e.strip()]
+            if isinstance(exprs, list)
+            else []
+        )
+        return result
+    if isinstance(spec, dict) and spec.get("kind") == "graph3d":
+        return fields(
+            spec,
+            "kind expression style caption width align "
+            "xMin xMax yMin yMax zMin zMax yaw pitch showCritical",
+        )
+    if isinstance(spec, dict) and spec.get("kind") == "chart":
+        result = fields(spec, "kind chartType unit caption width align")
+        raw_items = spec.get("items")
+        result["items"] = [
+            {"label": str(it.get("label") or "").strip(), "value": float(it["value"])}
+            for it in (raw_items[:12] if isinstance(raw_items, list) else [])
+            if isinstance(it, dict)
+            and str(it.get("label") or "").strip()
+            and isinstance(it.get("value"), (int, float))
+        ]
+        return result
     result = fields(spec, "caption width align")
     result["points"] = {
         name: fields(point, "x y") if isinstance(point, dict) else point

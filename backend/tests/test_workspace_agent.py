@@ -54,8 +54,8 @@ def test_managed_generation_streams_failover_and_verifies_each_batch_once(tmp_pa
                                         "answer": 0,
                                         "explanation": "Trong hệ SI, lực đo bằng niutơn.",
                                         "solutionSteps": [
-                                            "Xác định đại lượng cần đo là lực.",
-                                            "Chọn niutơn theo hệ SI.",
+                                            "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                                            "Đối chiếu dữ kiện, tính toán và kết luận.",
                                         ],
                                         "evidenceIds": [],
                                     }
@@ -202,7 +202,6 @@ def test_managed_generation_streams_failover_and_verifies_each_batch_once(tmp_pa
     assert all(q["options"][q["answer"]] == "Niutơn" for q in questions)
     assert [family for ordinal, family in calls if ordinal == 6] == [
         "agy",
-        "agy",
         "gateway",
         "gateway",
         "gemini",
@@ -216,7 +215,7 @@ def test_managed_generation_streams_failover_and_verifies_each_batch_once(tmp_pa
         i for i, e in enumerate(events) if e.get("type") == "batch_done" and e["batchIndex"] == 2
     )
     generation_events = [e for e in events[batch_start:batch_end] if e.get("purpose") == "agent"]
-    assert [e["type"] for e in generation_events] == ["router_fallback"] * 5 + ["router_decision"]
+    assert [e["type"] for e in generation_events] == ["router_fallback"] * 4 + ["router_decision"]
     assert generation_events[0]["reason"] == "provider_auth"
     assert generation_events[-1]["providerFamily"] == "ollama"
     assert generation_events[-1]["fallbackFrom"] == "agy_fast"

@@ -18,6 +18,7 @@ _IMPORT_ENV_KEYS = (
     "MACH_DATA_DIR",
     "MACH_TEAM_DATA_DIR",
     "MACH_SECRETS_FILE",
+    "MACH_TEXTBOOK_LIBRARY_DIR",
     "MACH_TEAM_ADMIN_PASSWORD",
 )
 _IMPORT_ENV_BEFORE = {key: os.environ.get(key) for key in _IMPORT_ENV_KEYS}
@@ -25,6 +26,7 @@ _IMPORT_TEST_ROOT = Path(tempfile.mkdtemp(prefix="examaker-pytest-import-"))
 os.environ["MACH_DATA_DIR"] = str(_IMPORT_TEST_ROOT / "local")
 os.environ["MACH_TEAM_DATA_DIR"] = str(_IMPORT_TEST_ROOT / "team")
 os.environ["MACH_SECRETS_FILE"] = str(_IMPORT_TEST_ROOT / "absent.env")
+os.environ["MACH_TEXTBOOK_LIBRARY_DIR"] = str(_IMPORT_TEST_ROOT / "textbook-library")
 os.environ.pop("MACH_TEAM_ADMIN_PASSWORD", None)
 
 

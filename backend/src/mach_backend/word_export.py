@@ -675,7 +675,28 @@ def format_option_verdict_text(idx: int, verdict: Any, *, q_type: str = "mcq") -
 
 
 def field_inputs(exam, teacher):
-    yield from ((exam.get(k, ""), None, None) for k in ("title", "school", "instructions"))
+    header_keys = (
+        "title",
+        "school",
+        "instructions",
+        "subject",
+        "grade",
+        "department",
+        "teacherTeam",
+        "teacher_team",
+        "examPeriod",
+        "exam_period",
+        "academicYear",
+        "academic_year",
+        "officialLabel",
+        "official_label",
+    )
+    yield from ((str(exam.get(k) or ""), None, None) for k in header_keys if exam.get(k))
+    layout = exam.get("layout")
+    if isinstance(layout, dict):
+        for lk in ("officialLabel", "official_label", "headerText", "footerText"):
+            if layout.get(lk):
+                yield str(layout.get(lk)), None, None
     yield exam.get("quote", {}).get("text", ""), None, None
     if any(uses_table(q) for q in exam["questions"]):
         table_title, chart_caption, col_headers = resolve_linked_data_labels(exam)
@@ -793,9 +814,10 @@ def normalize_image_transform(
     def _clamp_pct(val: Any) -> float:
         if isinstance(val, bool) or not isinstance(val, (int, float)):
             return 0.0
-        if isinstance(val, float) and not math.isfinite(val):
+        f = float(val)
+        if not math.isfinite(f):
             return 0.0
-        return round(float(max(0, min(85, val))), 1)
+        return round(max(0.0, min(85.0, f)), 1)
 
     ct = _clamp_pct(a.get("cropTop"))
     cr = _clamp_pct(a.get("cropRight"))
@@ -813,9 +835,9 @@ def normalize_image_transform(
     if (
         isinstance(raw_rot, (int, float))
         and not isinstance(raw_rot, bool)
-        and (isinstance(raw_rot, int) or math.isfinite(raw_rot))
+        and math.isfinite(float(raw_rot))
     ):
-        rot = (raw_rot if isinstance(raw_rot, int) else math.floor(raw_rot + 0.5)) % 360
+        rot = int(round(float(raw_rot))) % 360
     else:
         rot = 0
     return ct, cr, cb, cl, rot
@@ -855,7 +877,8 @@ def image_bytes_transformed(
             if (
                 isinstance(width_px, (int, float))
                 and not isinstance(width_px, bool)
-                and 48 <= width_px <= 680
+                and math.isfinite(float(width_px))
+                and 48 <= float(width_px) <= 680
             ):
                 fw = float(width_px)
                 if rot:
@@ -951,7 +974,12 @@ def export_inputs(exam, teacher):
     for q in exam["questions"]:
         formulas.extend(f["latex"] for f in q.get("formulas", []))
     figures = [data_chart(exam)] if any(uses_table(q) for q in exam["questions"]) else []
-    figures.extend(q["figure"] for q in exam["questions"] if q.get("figure"))
+    for q in exam["questions"]:
+        if isinstance(q.get("figure"), dict):
+            figures.append(q["figure"])
+        raw_figs = q.get("figures")
+        if isinstance(raw_figs, list):
+            figures.extend(fig for fig in raw_figs if isinstance(fig, dict))
     return formulas, figures
 
 
@@ -1152,13 +1180,18 @@ class WordWriter:
         draft_warnings: list[dict[str, Any]] | None = None,
         *,
         header_config: dict[str, Any] | None = None,
+        rendered_assets: dict[str, Any] | None = None,
     ):
         self.teacher = bool(teacher)
         self.exam = exam if self.teacher else _sanitize_exam_for_student(exam)
         self.is_draft = bool(is_draft) if self.teacher else False
         self.draft_warnings = normalize_draft_warnings(draft_warnings) if self.teacher else []
         formulas, figures = export_inputs(self.exam, self.teacher)
-        self.assets = render_assets(formulas, figures, chrome)
+        self.assets = (
+            rendered_assets
+            if rendered_assets is not None
+            else render_assets(formulas, figures, chrome)
+        )
         self.figure_at = 0
         self.doc = Document()
         zoom = self.doc.settings.element.find(qn("w:zoom"))
@@ -1689,17 +1722,23 @@ class WordWriter:
             fmt.left_indent = fmt.right_indent = Mm(self.content_width_mm * 0.10)
         fmt.keep_with_next = True
         fmt.keep_together = True
-        run = p.add_run(str(text))
-        run.font.name = self.font_name
-        run.font.size = Pt(
+        font_pt = (
             self.header_title_size
             if title
             else self.header_role_size
             if role
             else self.header_meta_size
         )
-        run.bold = title or bold
-        run.italic = False
+        math_assets = self.assets.get("math") if isinstance(self.assets, dict) else None
+        for is_math, value in math_parts(str(text)):
+            if is_math and isinstance(math_assets, dict) and value in math_assets:
+                p._p.append(parse_xml(ET.tostring(omml(math_assets[value]))))
+                continue
+            run = p.add_run(value)
+            run.font.name = self.font_name
+            run.font.size = Pt(font_pt)
+            run.bold = title or bold
+            run.italic = False
         return p
 
     def _write_official_header(self, e: dict[str, Any]) -> None:
@@ -2586,11 +2625,16 @@ class WordWriter:
                     image.get("align") or "center",
                     width_px=image.get("width"),
                 )
-            if q.get("figure"):
+            q_figs: list[dict[str, Any]] = []
+            if isinstance(q.get("figure"), dict):
+                q_figs.append(q["figure"])
+            if isinstance(q.get("figures"), list):
+                q_figs.extend(fig for fig in q["figures"] if isinstance(fig, dict))
+            for fig in q_figs:
                 self.picture(
                     self.assets["figures"][self.figure_at]["png"],
-                    q["figure"].get("caption", ""),
-                    q["figure"].get("align", "center"),
+                    fig.get("caption", ""),
+                    fig.get("align", "center"),
                 )
                 self.figure_at += 1
             options = q.get("options", [])
@@ -2699,11 +2743,15 @@ class WordWriter:
                                 ]
                             }
                         )
+                    step_w = max(14.0, round(self.content_width_mm * 0.095, 1))
+                    pts_w = max(20.0, round(self.content_width_mm * 0.15, 1))
+                    content_w = max(40.0, round(self.content_width_mm - step_w - pts_w, 1))
+                    marking_widths = (step_w, content_w, pts_w)
                     marking = self.table(self.doc, rows)
-                    for column, width in zip(marking.columns, (16, 132, 26), strict=True):
+                    for column, width in zip(marking.columns, marking_widths, strict=True):
                         column.width = Mm(width)
                     for row in marking.rows:
-                        for cell, width in zip(row.cells, (16, 132, 26), strict=True):
+                        for cell, width in zip(row.cells, marking_widths, strict=True):
                             cell.width = Mm(width)
                 if not clean_teacher:
                     for evidence in q.get("evidence") or []:
@@ -2745,6 +2793,7 @@ def export_docx(
     draft_warnings: list[dict[str, Any]] | None = None,
     *,
     header_config: dict[str, Any] | None = None,
+    rendered_assets: dict[str, Any] | None = None,
 ):
     try:
         return WordWriter(
@@ -2754,6 +2803,7 @@ def export_docx(
             is_draft=is_draft,
             draft_warnings=draft_warnings,
             header_config=header_config,
+            rendered_assets=rendered_assets,
         ).write()
     except AIError:
         raise

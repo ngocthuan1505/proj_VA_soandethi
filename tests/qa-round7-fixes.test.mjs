@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {revealExportControl} from './export-controls.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -222,8 +223,9 @@ test('Round 7 Chrome + FastAPI: bảo vệ Esc #sketch-board, #q-meta-form đổ
     const [saveExportRes] = await Promise.all([
       page.waitForResponse((res) => res.url().includes('/api/save-export') && res.request().method() === 'POST'),
       (async () => {
-        await page.locator('header.top [data-action="export"]:visible').first().click();
-        await page.locator('#dialog .is-student .export-extra-formats summary').click();
+        await page.locator('.menubar [data-action="menu"][data-menu="file"]').click();
+        await page.locator('.document-menu [data-action="export"]').click();
+        await revealExportControl(page, '#dialog [data-action="export-file"][data-format="html"][data-teacher="false"]');
         await page.locator('#dialog [data-action="export-file"][data-format="html"][data-teacher="false"]').click();
       })(),
     ]);

@@ -1,4 +1,7 @@
+import {openWorkspaceNotebook} from './open-workspace-notebook.mjs';
+import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import test from 'node:test';
+import {revealExportControl} from './export-controls.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -162,9 +165,9 @@ test('Wave 7 Chrome + FastAPI E2E: commitSelection giữ DOM .paper, exportHTML 
     await page.locator('#q-q-w7-1 .stem-editor .tiptap').waitFor({state: 'visible', timeout: 10000});
 
     // (a) Mở trợ lý + tab Nguồn, lưu tham chiếu DOM của .paper và từng .question rồi bấm tích chọn nguồn
-    await page.locator('header [data-action="toggle-ai"]:visible').first().click();
+    await toggleWorkspaceAssistant(page);
     assert.equal(await page.locator('aside.assistant [data-notebook-chat-count]').count(), 0);
-    await page.locator('[data-notebook-tab]').click();
+    await openWorkspaceNotebook(page);
     await page.locator('[data-note-source="doc-w7-1"]').waitFor({state: 'visible'});
 
     await page.evaluate(() => {
@@ -217,7 +220,7 @@ test('Wave 7 Chrome + FastAPI E2E: commitSelection giữ DOM .paper, exportHTML 
     assert.equal(await page.locator('details.assistant-source-disclosure').count(), 0);
 
     // Đóng trợ lý để tránh che vùng câu hỏi/công cụ nếu cần
-    await page.locator('.assistant-head [data-action="toggle-ai"]').click();
+    if (!await page.locator('.workspace.chat-hidden').count()) await toggleWorkspaceAssistant(page);
 
     // (b) Kiểm tra Đúng/Sai trên .paper không lặp a) a) và xuất HTML thật qua modal
     const tfOptionInfo = await page.evaluate(() => {
@@ -242,8 +245,9 @@ test('Wave 7 Chrome + FastAPI E2E: commitSelection giữ DOM .paper, exportHTML 
     assert.ok(limMatches.length >= 2, `HTML xuất phải chứa \\lim\\limits ở cả stem và instructions, nhận ${limMatches.length}`);
     assert.doesNotMatch(exportedHtml, /a\)\s*a\)|A\.\s*a\)/i);
 
-    await page.locator('header.top [data-action="export"]:visible').first().click();
-    await page.locator('#dialog .is-student .export-extra-formats summary').click();
+    await page.locator('.menubar [data-action="menu"][data-menu="file"]').click();
+    await page.locator('.document-menu [data-action="export"]').click();
+    await revealExportControl(page, '#dialog [data-action="export-file"][data-format="html"][data-teacher="false"]');
     await page.locator('#dialog [data-action="export-file"][data-format="html"][data-teacher="false"]').waitFor({state: 'visible'});
     await page.locator('#dialog [data-action="export-file"][data-format="html"][data-teacher="false"]').click();
     const confirmDraftBtn = page.locator('#dialog [data-action="export-file"][data-confirmed="true"]');
@@ -301,7 +305,7 @@ test('Wave 7 Chrome + FastAPI E2E: commitSelection giữ DOM .paper, exportHTML 
     await stemEd.click();
     await page.keyboard.press('End');
     await page.keyboard.type(' (da-flush-w7)');
-    await page.locator('header [data-action="toggle-ai"]:visible').first().click();
+    await toggleWorkspaceAssistant(page);
     await page.waitForFunction(async () => {
       const res = await fetch('/api/kv?key=state');
       const data = await res.json();

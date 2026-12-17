@@ -136,3 +136,28 @@ def test_downloaded_pdf_and_docx_preserve_print_data(tmp_path):
                 xml = archive.read("word/document.xml").decode()
                 assert "Đủ bốn góc" in xml and "ENDCODE" in xml
                 assert "**" not in xml and "word/footer1.xml" not in archive.namelist()
+
+
+def test_caption_math_and_custom_latex_page_chrome():
+    from mach_backend.latex_export import export_exam_latex
+    from mach_backend.local_documents import _image_html
+
+    data = BytesIO()
+    Image.new("RGB", (10, 10), "white").save(data, format="PNG")
+    image = _image_html(
+        "data:image/png;base64," + base64.b64encode(data.getvalue()).decode(), r"Đồ thị $x^2$"
+    )
+    assert '<span class="math">x^2</span>' in image
+    exam = {
+        "title": "Đề",
+        "questions": [],
+        "layout": {
+            "headerText": "HEADER_TUY_CHINH",
+            "footerText": "FOOTER_TUY_CHINH",
+            "watermarkText": "BAN_NHAP",
+        },
+    }
+    result = export_exam_latex(exam)
+    assert r"HEADER\_TUY\_CHINH" in result
+    assert r"FOOTER\_TUY\_CHINH" in result
+    assert r"BAN\_NHAP" in result

@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 import unicodedata
 import zipfile
+from copy import deepcopy
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict
 from uuid import uuid4
@@ -39,7 +40,7 @@ from mach_backend.exam_paper_format import (
     resolve_exam_paper_config,
     student_identity_lines,
 )
-from mach_backend.export_assets import chrome_render_slot, render_assets
+from mach_backend.export_assets import chrome_render_slot, headless_browser_args, render_assets
 from mach_backend.export_preflight import audit_export_preflight
 from mach_backend.matrix_import import validate_raster
 from mach_backend.page_geometry import page_geometry
@@ -521,11 +522,6 @@ def _docx_paragraph_segments_with_marks(
     return parts_text, parts_marks
 
 
-def _docx_paragraph_segments(node: ET.Element) -> list[str]:
-    """Tách đoạn Word theo ngắt trang `w:br[@w:type='page']` hoặc `w:lastRenderedPageBreak`."""
-    return _docx_paragraph_segments_with_marks(node)[0]
-
-
 def _strip_text_marks(text: str, marks: list[_RunMark | None]) -> tuple[str, list[_RunMark | None]]:
     if not text:
         return "", []
@@ -626,10 +622,6 @@ def _docx_normalize_cell_line_with_marks(
     return "".join(out_chars), out_marks
 
 
-def _docx_normalize_cell_line(text: str) -> str:
-    return re.sub(r"[\r\n\t]+", " ", text).strip()
-
-
 def _docx_format_table_row_with_marks(
     cells: list[tuple[str, list[_RunMark | None]]],
 ) -> tuple[str, list[_RunMark | None]] | None:
@@ -693,11 +685,6 @@ def _docx_cell_pages_with_marks(tc: ET.Element) -> list[tuple[str, list[_RunMark
     return normalized_pages
 
 
-def _docx_cell_pages(tc: ET.Element) -> list[str]:
-    """Đọc các đoạn trong một `<w:tc>`, gom cùng trang thành 1 dòng và giữ ngắt trang nếu có."""
-    return [txt for txt, _ in _docx_cell_pages_with_marks(tc)]
-
-
 def _docx_table_pages_with_marks(tbl: ET.Element) -> list[list[tuple[str, list[_RunMark | None]]]]:
     """Chuyển `<w:tbl>` thành danh sách dòng theo trang kèm định dạng theo ký tự."""
     table_pages: list[list[tuple[str, list[_RunMark | None]]]] = [[]]
@@ -717,11 +704,6 @@ def _docx_table_pages_with_marks(tbl: ET.Element) -> list[list[tuple[str, list[_
             if line is not None and line[0]:
                 table_pages[-1].append(line)
     return table_pages
-
-
-def _docx_table_pages(tbl: ET.Element) -> list[list[str]]:
-    """Chuyển `<w:tbl>` thành danh sách dòng theo trang (giữ bảng Markdown hoặc đáp án cột)."""
-    return [[txt for txt, _ in page_lines] for page_lines in _docx_table_pages_with_marks(tbl)]
 
 
 def _extract_docx_option_marks(text: str, marks: list[_RunMark | None]) -> list[dict[str, Any]]:
@@ -984,6 +966,10 @@ def _image_html(
             f'<small class="cell-caption">{inline_html(caption_text)}</small>'
             if caption_text
             else ""
+        )
+        img_style = f' style="{w_css}max-width:100%;height:auto"' if w_css else ""
+        return (
+            f'<img{img_style} src="{html.escape(encoded, quote=True)}" alt="{alt}">{caption_html}'
         )
         img_style = f' style="{w_css}max-width:100%;height:auto"' if w_css else ""
         return (
@@ -1659,7 +1645,12 @@ def exam_html(
     current_track_key: str | None = None
     for i, q in enumerate(exam["questions"]):
         section_id = ""
-        if q.get("figure") and not figures:
+        q_figs: list[dict[str, Any]] = []
+        if isinstance(q.get("figure"), dict):
+            q_figs.append(q["figure"])
+        if isinstance(q.get("figures"), list):
+            q_figs.extend(fig for fig in q["figures"] if isinstance(fig, dict))
+        if len(q_figs) > len(figures):
             raise AIError("unsupported_export", "Chưa có bản dựng hình để xuất; không bỏ hình.")
         q_type = _norm_qtype(q.get("type"))
         has_page_break = i > 0 and bool(q.get("pageBreak"))
@@ -1857,12 +1848,12 @@ def exam_html(
                 align=image.get("align") or "center",
                 width_px=image.get("width"),
             )
-        if q.get("figure"):
+        for fig in q_figs:
             body += (
                 '<figure style="text-align:center">'
                 + figures.pop(0)["svg"]
                 + "<figcaption>"
-                + inline_html(q["figure"].get("caption"))
+                + inline_html(fig.get("caption"))
                 + "</figcaption></figure>"
             )
         if q.get("options"):
@@ -2262,6 +2253,7 @@ def exam_html(
         "ol,ul{margin:2.5pt 0;padding-left:24px}li{margin:1pt 0}"
         "section>small{display:block;margin-top:1pt;font-size:9.5pt;"
         "line-height:1.25;color:#555;break-before:avoid}"
+        ".exam-header{text-align:center;margin:0 0 8pt;break-inside:avoid}"
         '.exam-tf-list>ol[type="a"]{counter-reset:tf_c;padding-left:28px}'
         '.exam-tf-list>ol[type="a"]>li{counter-increment:tf_c}'
         '.exam-tf-list>ol[type="a"]>li::marker{'
@@ -2285,8 +2277,8 @@ def exam_html(
         ".exam-admin p,.exam-school{overflow-wrap:anywhere}"
         f".exam-school{{font-weight:700}}{admin_rule_css}.exam-code{{font-weight:700}}"
         f".exam-recipient{{font-size:{role_size:g}pt;line-height:1.2;"
-        "margin:8pt 0;break-inside:avoid;"
-        "break-after:avoid}.exam-teacher{text-align:center;font-weight:700}"
+        "margin:8pt 0;break-inside:avoid}"
+        ".exam-teacher{text-align:center;font-weight:700}"
         ".exam-instructions{margin:8pt 0;line-height:1.35}"
         "p.exam-code-boxed{display:inline-block;border:1.5px solid #111;padding:2pt 10pt;"
         "margin:4pt auto 0}"
@@ -3021,38 +3013,99 @@ def shuffle_variant_question(question, offset):
     labels = {old: order.index(old) for old in range(size)}
     if type(answer) is int and answer in labels:
         result["answer"] = labels[answer]
-    check = question.get("independentCheck")
-    if isinstance(check, dict):
-        check = dict(check)
-        independent = check.get("answer")
-        if type(independent) is int and independent in labels:
-            check["answer"] = labels[independent]
-        elif isinstance(independent, str) and independent.strip().upper() in list(
-            _OPTION_LABELS[:size]
+    remap_variant_comparison(result, order, _OPTION_LABELS)
+    return result
+
+
+def _is_check_integer(value):
+    return type(value) is int or (type(value) is float and value.is_integer())
+
+
+def _remap_check_answer(value, mapping, letters):
+    if _is_check_integer(value):
+        return mapping.get(value, value)
+    if isinstance(value, (list, tuple)):
+        moved = [_remap_check_answer(item, mapping, letters) for item in value]
+        if all(_is_check_integer(item) for item in moved):
+            return sorted(moved)
+        if all(isinstance(item, str) and re.fullmatch(r"[A-Fa-f]", item) for item in moved):
+            return sorted(moved, key=str.upper)
+        return moved
+    if not isinstance(value, str):
+        return value
+    text = value.strip()
+    if re.fullmatch(r"[0-9]+", text):
+        return str(mapping[int(text)]) if int(text) in mapping else value
+    match = re.fullmatch(r"([A-Fa-f])([.)]?)", text)
+    if match and (old := ord(match[1].upper()) - 65) in mapping:
+        letter = letters[mapping[old]]
+        return (letter.lower() if match[1].islower() else letter.upper()) + match[2]
+    if re.search(r"[,;/+&]|\bvà\b", text, re.I):
+        tokens = re.split(r"[\s,;/+&]+|\bvà\b", text, flags=re.I)
+        tokens = [token for token in tokens if token]
+        if len(tokens) > 1 and all(
+            re.fullmatch(r"[A-Fa-f]", token) and ord(token.upper()) - 65 in mapping
+            for token in tokens
         ):
-            check["answer"] = labels[_OPTION_LABELS.index(independent.strip().upper())]
+            return ", ".join(sorted(letters[mapping[ord(token.upper()) - 65]] for token in tokens))
+    return value
+
+
+def remap_variant_comparison(result, order, letters):
+    size = len(order)
+    labels = {old: new for new, old in enumerate(order)}
+    raw_check = result.get("independentCheck")
+    if isinstance(raw_check, dict):
+        check = deepcopy(raw_check)
+        if _norm_qtype(result.get("type")) == "truefalse":
+            for key in ("answer", "correctAnswer"):
+                values = check.get(key)
+                if isinstance(values, (list, tuple)) and values:
+                    check[key] = [values[old] if old < len(values) else None for old in order]
+        else:
+            for key in ("answer", "answerIndex", "correctAnswer"):
+                if key in check:
+                    check[key] = _remap_check_answer(check[key], labels, letters)
         verdicts = check.get("optionVerdicts")
-        if isinstance(verdicts, (list, tuple)) and len(verdicts) <= size:
-            moved = [None] * size
-            for old, verdict in enumerate(verdicts):
+        if isinstance(verdicts, (list, tuple)) and verdicts:
+            moved = [None] * max(size, len(verdicts))
+            for index, verdict in enumerate(verdicts):
+                old = index
                 if isinstance(verdict, dict):
-                    verdict = dict(verdict)
                     for key in ("option", "label"):
-                        label = str(verdict.get(key, "")).strip().upper()
-                        if label in list(_OPTION_LABELS[:size]):
-                            old = _OPTION_LABELS.index(label)
-                            verdict[key] = _OPTION_LABELS[labels[old]]
-                moved[labels[old]] = verdict
+                        match = re.fullmatch(
+                            r"([A-Fa-f])([.)]?)", str(verdict.get(key, "")).strip()
+                        )
+                        if match and ord(match[1].upper()) - 65 in labels:
+                            old = ord(match[1].upper()) - 65
+                            break
+                    if old in labels:
+                        for key in ("option", "label"):
+                            match = re.fullmatch(
+                                r"([A-Fa-f])([.)]?)", str(verdict.get(key, "")).strip()
+                            )
+                            if match:
+                                letter = letters[labels[old]]
+                                verdict[key] = (
+                                    letter.lower() if match[1].islower() else letter.upper()
+                                ) + match[2]
+                moved[labels.get(old, index)] = verdict
             check["optionVerdicts"] = moved
+        elif isinstance(verdicts, dict):
+            moved, extras = {}, {}
+            for key, verdict in verdicts.items():
+                mapped = _remap_check_answer(str(key), labels, letters)
+                if mapped != key or re.fullmatch(r"[A-Fa-f][.)]?|[0-9]+", str(key).strip()):
+                    moved[mapped] = verdict
+                else:
+                    extras[key] = verdict
+            check["optionVerdicts"] = {**moved, **extras}
         result["independentCheck"] = check
     if any(old != new for old, new in labels.items()):
-        pairs = ", ".join(
-            f"{_OPTION_LABELS[old]}→{_OPTION_LABELS[new]}" for old, new in labels.items()
-        )
+        pairs = ", ".join(f"{letters[old]}→{letters[new]}" for old, new in labels.items())
         result["variantOptionNote"] = f"Tra chữ cái trong lời giải gốc theo mã đang in: {pairs}."
     else:
         result.pop("variantOptionNote", None)
-    return result
 
 
 _VARIANT_TITLE_SUFFIX_RE = re.compile(
@@ -4071,14 +4124,13 @@ def export_file(payload, directory, origin, *, _rendered_assets=None):
                     ]
                     args = (
                         [
-                            chrome,
-                            "--headless",
+                            *headless_browser_args(chrome),
                             "--no-sandbox",
                             "--disable-dev-shm-usage",
                             *tail_args,
                         ]
                         if use_no_sandbox
-                        else [chrome, "--headless", *tail_args]
+                        else [*headless_browser_args(chrome), *tail_args]
                     )
                     try:
                         with chrome_render_slot():
@@ -4148,6 +4200,7 @@ def export_file(payload, directory, origin, *, _rendered_assets=None):
                 is_draft=is_draft,
                 draft_warnings=draft_warnings,
                 header_config=export_hc or None,
+                **({"rendered_assets": _rendered_assets} if _rendered_assets is not None else {}),
             )
         )
     else:

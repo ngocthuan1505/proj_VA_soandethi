@@ -1,3 +1,5 @@
+import {openWorkspaceNotebook} from './open-workspace-notebook.mjs';
+import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp} from 'node:fs/promises';
@@ -7,7 +9,7 @@ import {blank} from '../core.js';
 import {chromePath, dependency} from '../runtime.mjs';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 
-test('Bàn soạn sau merge: ghi chú nổi, menu bàn soạn, chọn nguồn không reset header và chat không cắt nút', {timeout: 90000}, async t => {
+test('Bàn soạn sau merge: ghi chú đối xứng, menu riêng hàng, chọn nguồn không reset header và chat không cắt nút', {timeout: 90000}, async t => {
   const chrome = chromePath();
   if (!chrome) return t.skip('Cần Chrome để kiểm tra bố cục');
   const data = await mkdtemp(path.join(os.tmpdir(), 'examaker-polish-'));
@@ -23,6 +25,7 @@ test('Bàn soạn sau merge: ghi chú nổi, menu bàn soạn, chọn nguồn kh
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(server.base + '/#workspace');
+    await openWorkspaceNotebook(page);
     await page.locator('[data-note-source="ui-note"]').waitFor();
     assert.equal(await page.title(), 'ExaMaker');
     await page.evaluate(() => { window.headerBeforeToggle = document.querySelector('header.top'); });
@@ -48,12 +51,12 @@ test('Bàn soạn sau merge: ghi chú nổi, menu bàn soạn, chọn nguồn kh
       await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
       const metrics = await page.evaluate(() => {
         const rect = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
-        return {header: rect('header.top'), left: rect('.sidebar'), note: rect('.notebook-note'), menuVisible: Boolean(document.querySelector('.menubar [data-menu="file"]')?.getBoundingClientRect().width), overflow: document.documentElement.scrollWidth > innerWidth};
+        return {header: rect('header.top'), left: rect('.sidebar'), note: rect('.notebook-note'), menuInHeader: Boolean(document.querySelector('header.top > .header-document-menu')), overflow: document.documentElement.scrollWidth > innerWidth};
       });
-      assert.equal(metrics.menuVisible, true);
+      assert.equal(metrics.menuInHeader, true);
       assert.equal(metrics.overflow, false);
-      assert.ok(metrics.note.x >= metrics.left.right);
-      assert.ok(metrics.note.width >= 280 && metrics.note.height >= 320);
+      assert.ok(Math.abs(metrics.left.width - metrics.note.width) < 1, JSON.stringify(metrics));
+      assert.ok(Math.abs(metrics.left.height - metrics.note.height) < 1);
       assert.ok(metrics.note.y >= metrics.header.bottom + 7);
       assert.ok(metrics.note.bottom <= 893);
     }
@@ -84,19 +87,21 @@ test('Bàn soạn sau merge: ghi chú nổi, menu bàn soạn, chọn nguồn kh
     assert.equal(await page.locator('#dialog').evaluate(node => node.scrollWidth > node.clientWidth), false);
     await page.setViewportSize({width:1440,height:900});
     await page.waitForTimeout(250);
+    await page.screenshot({path: 'C:/Users/admin/AppData/Local/Temp/examaker-source-picker.png'});
     await page.locator('[data-source-picker="paste"]').click();
     await page.locator('#source-picker-paste').waitFor({state:'visible'});
     await page.keyboard.press('Escape');
-    await page.locator('.header-actions [data-action="toggle-ai"]').click();
+    await toggleWorkspaceAssistant(page);
     await page.locator('#chat-time-preset').waitFor({state: 'visible'});
     const composer = await page.locator('.compose-bottom').evaluate(node => {
       const send = node.querySelector('#chat-send').getBoundingClientRect();
       const time = node.querySelector('#chat-time-preset').getBoundingClientRect();
-      return {send, time, height: node.getBoundingClientRect().height};
+      const buttons = [...node.querySelectorAll('button')].map(b => b.getBoundingClientRect()).filter(r => r.width > 0);
+      return {send, time, box: node.getBoundingClientRect(), buttons};
     });
     assert.ok(composer.time.width >= 112);
     assert.ok(Math.abs(composer.send.y - composer.time.y) < 2);
-    assert.ok(composer.height <= 48);
+    assert.ok(composer.buttons.every(r => r.left >= composer.box.left && r.right <= composer.box.right + 1 && r.bottom <= composer.box.bottom + 1),'Các nút có thể xuống hàng nhưng phải nằm gọn trong ô soạn');
     assert.equal(await page.locator('.ruler-toggle').count(), 0);
     await page.setViewportSize({width: 390, height: 844});
     await page.locator('#chat-input').focus();

@@ -1,3 +1,4 @@
+import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import assert from 'node:assert/strict';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 import {mkdtemp} from 'node:fs/promises';
@@ -37,7 +38,6 @@ try {
  const gap=await page.evaluate(()=>document.querySelector('.saved').getBoundingClientRect().left-document.querySelector('.header-title').getBoundingClientRect().right);
  assert.ok(gap>=0&&gap<=16,`Title/save gap: ${gap}`);
  assert.equal(await page.locator('#workflow-status-select option').count(),4);
- const ai=page.locator('header [data-action="toggle-ai"]');
  const close=page.locator('.assistant-head [aria-label="Đóng trợ lý"]');
  const geometry=()=>page.evaluate(()=>{
   const rect=s=>{const node=document.querySelector(s),r=node.getBoundingClientRect();return {x:r.x,right:r.right,width:r.width,height:r.height};};
@@ -57,7 +57,7 @@ try {
   assert.ok(g.paper.height>400,`${width}: paper hidden`);
   assert.ok(await page.locator('.document-page, .paper').first().isVisible(),`${width}: white page missing`);
   assert.ok(g.document<=width+1,`${width}: horizontal overflow ${g.document}`);
-  await page.locator(width<=760?'.ux-view-tabs [data-action="toggle-ai"]:visible':'header [data-action="toggle-ai"]:visible').first().click();
+  await toggleWorkspaceAssistant(page);
   await page.locator('.assistant').waitFor({state:'visible'});
   g=await geometry();
   if(width>760)assert.ok(g.paper.height>400,`${width}: opening AI hid the page`);
@@ -69,7 +69,7 @@ try {
   if(width===900){
    await page.locator('.ux-view-tabs [data-action="view-teacher"]').click();
    assert.equal(await page.locator('.assistant').isVisible(),false);
-   await page.locator('header [data-action="toggle-ai"]:visible').first().click();
+   await toggleWorkspaceAssistant(page);
    await page.locator('.ux-view-tabs [data-action="view-student"]').evaluate(node=>node.click());
    assert.equal(await page.locator('.assistant').isVisible(),true);
    await close.click();
@@ -81,7 +81,7 @@ try {
  const collapse=sidebar.getByRole('button',{name:'Thu gọn mục lục'});
  const reopen=page.getByRole('button',{name:'Mở hoặc thu gọn Tài liệu'});
  for(const chatOpen of [false,true]){
-  if(chatOpen) await ai.click();
+  if(chatOpen) await toggleWorkspaceAssistant(page);
   await sidebar.waitFor({state:'visible'});
   const before=await geometry();
   await collapse.click();

@@ -1,3 +1,5 @@
+import {openWorkspaceNotebook} from './open-workspace-notebook.mjs';
+import {openWorkspaceLibrary, openLibraryExam} from './open-workspace-library.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -69,12 +71,14 @@ test('Wave 9 Unit (citation-context & citation-popover): NFC, buildNfcCollapsedI
   // Không khớp nửa cụm dấu NFD ("Ho" trong "Ho\u0300a")
   assert.equal(findCitationQuoteRange('Ho\u0300a bình', 'Ho'), null);
 
-  // Prefix fallback (> 48 ký tự) không được xẻ công thức $...$
+  // Không tô tiền tố của đoạn đã đổi nội dung; chỉ khớp toàn bộ câu nguyên văn.
   const mathPassage = 'Định lí Pythagore trong tam giác vuông khẳng định hệ thức $a^2 + b^2 = c^2$ đúng với mọi tam giác vuông.';
   const longDiffTailQuote = 'Định lí Pythagore trong tam giác vuông khẳng định hệ thức $a^2 + b^2 = c^2$ ở cuối đoạn này đã bị sửa khác hoàn toàn.';
-  const mathRange = findCitationQuoteRange(mathPassage, longDiffTailQuote);
-  assert.ok(mathRange, 'Phải khớp được tiền tố an toàn');
+  assert.equal(findCitationQuoteRange(mathPassage, longDiffTailQuote), null);
+  const mathRange = findCitationQuoteRange(mathPassage, mathPassage);
+  assert.ok(mathRange, 'Câu nguyên văn phải khớp đầy đủ');
   const markedSlice = mathPassage.slice(mathRange.start, mathRange.end);
+  assert.equal(markedSlice, mathPassage);
   const dollarCount = (markedSlice.match(/\$/g) || []).length;
   assert.equal(dollarCount % 2, 0, `Không được cắt lệch cặp $...$: "${markedSlice}"`);
 
@@ -621,8 +625,8 @@ test('Wave 9 Chrome + FastAPI E2E: Trích dẫn cắt trang NFD, Analytics richD
     await page.locator('.citation-popover [data-action="close"], body').first().click({position: {x: 5, y: 5}}).catch(() => {});
 
     // 2. Mở Analytics trên Đề A (câu chỉ có richDoc) -> hiển thị .analytics-modal[data-exam-id="w9-exam-a"]
-    await page.locator('.design-rail .teaching-nav summary').click();
-    await page.locator('.design-rail .teaching-nav-menu [data-action="exam-analytics"]').click();
+    await page.locator('.menubar [data-menu="tools"]').click();
+    await page.locator('.document-menu [data-action="exam-analytics"]').click();
     await page.locator('#dialog[open] .analytics-modal').waitFor({state: 'visible'});
     assert.equal(await page.locator('#dialog .analytics-modal').getAttribute('data-exam-id'), 'w9-exam-a');
     await page.locator('#dialog [data-action="close"]').first().click();
@@ -633,8 +637,7 @@ test('Wave 9 Chrome + FastAPI E2E: Trích dẫn cắt trang NFD, Analytics richD
     await page.locator('[data-action="save-to-bank"][data-id="w9-q2"]').click();
     await page.waitForFunction(() => /Ngân hàng câu hỏi/i.test(document.getElementById('toast')?.textContent || ''));
 
-    await page.locator('.menubar [data-menu="tools"]').click();
-    await page.locator('.document-menu [data-action="question-bank"]').click();
+    await page.locator('nav.design-rail [data-action="question-bank"]').click();
     await page.locator('#dialog[open] #qbank-search').waitFor({state: 'visible'});
     await page.locator('#qbank-search').fill('cuc tieu');
     await page.locator('#qbank-list .qbank-card').first().waitFor({state: 'visible'});
@@ -648,12 +651,10 @@ test('Wave 9 Chrome + FastAPI E2E: Trích dẫn cắt trang NFD, Analytics richD
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
 
     // Chuyển sang Đề B và chèn từ Ngân hàng -> phải cấp passageId mới và giữ nguyên Đề A
-    await page.locator('.exam-nav > summary').click();
-    await page.locator('.exam-nav[open] [data-action="library"]').click();
-    await page.locator(`#dialog [data-action="open-exam"][data-id="${examB.id}"]`).click();
+    await openWorkspaceLibrary(page);
+    await openLibraryExam(page, examB.id);
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
-    await page.locator('.menubar [data-menu="tools"]').click();
-    await page.locator('.document-menu [data-action="question-bank"]').click();
+    await page.locator('nav.design-rail [data-action="question-bank"]').click();
     await page.locator('#dialog[open] #qbank-search').waitFor({state: 'visible'});
     await page.locator('#qbank-search').fill('cuc tieu');
     await page.locator('#dialog[open] #qbank-list .qbank-insert-btn').first().waitFor({state: 'visible'});
@@ -674,7 +675,7 @@ test('Wave 9 Chrome + FastAPI E2E: Trích dẫn cắt trang NFD, Analytics richD
     assert.ok(Array.isArray(savedExamB.passages) && savedExamB.passages.some((p) => p.id === clonedInserted.passageId && p.audio?.fileId === 'w9-aud-1'));
 
     // 4. Lesson picker layer 2: mở assistant-sources (#dialog) -> mở chọn nguồn (#dialog-layer2) -> gắn Mẫu ma trận -> tự làm mới #dialog
-    await page.locator('[data-notebook-tab]').click();
+    await openWorkspaceNotebook(page);
     const openSourcesBtn = page.locator('.notebook-summary [data-action="assistant-sources"]').first();
     await openSourcesBtn.waitFor({state: 'visible', timeout: 10000});
     await openSourcesBtn.click();

@@ -652,98 +652,20 @@ test('Gói 1 Phòng thi: Audio lease retry khi đứt mạng giữa đường, �
   }
 });
 
-test('t5 Mở chiến dịch sắp đến hạn hiển thị đúng chi tiết và giữ nguyên kho đề', async (t) => {
-  const campaign = {
-    id: 'anh-8',
-    title: 'Bộ đề Tiếng Anh 8',
-    subject: 'Tiếng Anh',
-    grade: '8',
-    completedCount: 2,
-    targetCount: 4,
-    nextOrdinal: 3,
-    dueAt: Date.now() + 3_600_000,
-  };
-  const digest = {
-    activeCampaigns: [{...campaign, id: 'toan-10', title: 'Bộ đề Toán 10', subject: 'Toán', grade: '10'}, campaign],
-    urgentDeadlines: [{id: campaign.id, source: 'campaign', title: campaign.title, dueAt: campaign.dueAt}],
-  };
-  const html = renderProactiveCardsHTML(digest);
-  const [, action, id] = html.match(/data-action="([^"]+)" data-id="([^"]+)"[^>]*>Mở chiến dịch<\/button>/);
-  const fetchMock = t.mock.method(globalThis, 'fetch', async () => ({ok: true, json: async () => digest}));
-  const ctx = {
-    modal: t.mock.fn(),
-    createBlankExamForHome: t.mock.fn(() => ({id: 'unexpected-draft'})),
-    onAutoCreateExam: t.mock.fn(),
-  };
-
-  assert.equal(await handleHomeAction(action, {dataset: {id, title: campaign.title}}, ctx), true);
-  assert.equal(ctx.createBlankExamForHome.mock.callCount(), 0);
-  assert.equal(ctx.onAutoCreateExam.mock.callCount(), 0);
-  assert.deepEqual(fetchMock.mock.calls.map(({arguments: [url, init]}) => [url, init?.method ?? 'GET']), [
-    ['/api/proactive/digest', 'GET'],
-  ]);
-  assert.equal(ctx.modal.mock.callCount(), 1);
-  const body = ctx.modal.mock.calls[0].arguments[1];
-  assert.match(body, /Bộ đề Tiếng Anh 8/);
-  assert.match(body, /Tiếng Anh · Lớp 8/);
-  assert.match(body, /2\/4 đề/);
-  assert.match(body, /Hạn:/);
-  assert.match(body, /Soạn tiếp đề 3/);
-  assert.doesNotMatch(body, /Bộ đề Toán 10/);
-});
-
-test('t5 Trang chủ & Trợ lý Chủ động: hoàn thành/lưu trữ chiến dịch gọi PATCH /api/campaigns/{id} và không dùng !important trong home.js', async () => {
-  const homeSrc = fs.readFileSync(
-    path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../home.js'),
-    'utf8',
-  );
-  assert.ok(!homeSrc.includes('!important'), 'home.js không được chứa !important');
-
-  const campHtml = renderProactiveCardsHTML({
-    activeCampaigns: [
-      {
-        id: 'camp-1',
-        title: 'Bộ 5 đề Toán 10',
-        subject: 'Toán',
-        grade: '10',
-        completedCount: 5,
-        targetCount: 5,
-        nextOrdinal: 6,
-      },
-    ],
-    nextDayReviewNudges: [],
-    urgentDeadlines: [],
-    pendingRoomGrading: {count: 0, rooms: []},
-  });
-  assert.ok(campHtml.includes('data-action="proactive-complete-campaign"'));
-  assert.ok(campHtml.includes('data-action="proactive-archive-campaign"'));
-  assert.ok(campHtml.includes('Toán · Lớp 10'));
-
-  const origFetch = globalThis.fetch;
-  const calls = [];
-  const toasts = [];
-  const ctx = {
-    workspaceHeaders: () => ({}),
-    toast: (msg) => toasts.push(msg),
-    getState: () => ({exams: []}),
-  };
+test('Chiến dịch đã gỡ: không hiển thị hay gọi API nền từ thao tác cũ', async () => {
+  const originalFetch=globalThis.fetch;
+  const calls=[];
+  globalThis.fetch=async url=>{calls.push(String(url));throw Error('Không được gọi API chiến dịch');};
+  const ctx={modal:()=>{throw Error('Không mở modal chiến dịch');},createBlankExamForHome:()=>{throw Error('Không tạo đề nền');}};
   try {
-    globalThis.fetch = async (url, init) => {
-      calls.push({url: String(url), method: init?.method, body: init?.body});
-      return {ok: true, status: 200, json: async () => ({badgeCount: 0, activeCampaigns: [], nextDayReviewNudges: [], urgentDeadlines: [], pendingRoomGrading: {count: 0, rooms: []}})};
-    };
-    await handleHomeAction('proactive-complete-campaign', {dataset: {id: 'camp-1'}}, ctx);
-    assert.equal(calls[0].url, '/api/campaigns/camp-1');
-    assert.equal(calls[0].method, 'PATCH');
-    assert.deepEqual(JSON.parse(calls[0].body), {status: 'completed'});
-    assert.ok(toasts.at(-1).includes('hoàn thành'));
-
-    await handleHomeAction('proactive-archive-campaign', {dataset: {id: 'camp-1'}}, ctx);
-    assert.deepEqual(JSON.parse(calls[2].body), {status: 'archived'});
-    assert.ok(toasts.at(-1).includes('lưu trữ'));
-  } finally {
-    globalThis.fetch = origFetch;
-  }
+    for(const action of ['home-open-campaign','home-continue-campaign','proactive-complete-campaign','proactive-archive-campaign']) {
+      assert.equal(await handleHomeAction(action,{dataset:{id:'old-campaign'}},ctx),false);
+    }
+    const html=renderProactiveCardsHTML({activeCampaigns:[{id:'old-campaign',title:'Chiến dịch cũ'}]});
+    assert.ok(!html.includes('Chiến dịch cũ'));
+    assert.deepEqual(calls,[]);
+    assert.ok(!fs.readFileSync(new URL('../home.js',import.meta.url),'utf8').includes('!important'));
+  } finally {globalThis.fetch=originalFetch;}
 });
 
 function createFakeRoomsDom({ includeLayer2 = true } = {}) {

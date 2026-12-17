@@ -5,6 +5,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import threading
 from collections import OrderedDict
@@ -35,6 +36,14 @@ def normalize_latex_for_katex(latex: str) -> str:
     if _KATEX_EQUATION_TAG_RE.search(text):
         text = _KATEX_EQUATION_TAG_RE.sub("", text).strip()
     return text
+
+
+def headless_browser_args(chrome: str) -> list[str]:
+    """Giữ stdout và tiến trình xuất khi Edge Windows có lớp tương thích khởi chạy lại."""
+    args = [chrome, "--headless"]
+    if sys.platform == "win32" and Path(chrome).name.lower() == "msedge.exe":
+        args.append("--edge-skip-compat-layer-relaunch")
+    return args
 
 
 def chrome_render_slot() -> threading.BoundedSemaphore:
@@ -134,7 +143,22 @@ def render_assets(math, figures, chrome):
         raise AIError("export_limit", "Dữ liệu công thức/hình quá lớn; tách đề trước khi xuất.")
     module_path = ROOT / "assets/export-render.mjs"
     use_cache = subprocess.run is _DEFAULT_SUBPROCESS_RUN and Path(chrome).is_file()
-    render_mtime = module_path.stat().st_mtime_ns if use_cache and module_path.is_file() else 0
+    render_mtime = (
+        max(
+            (
+                p.stat().st_mtime_ns
+                for p in (
+                    module_path,
+                    ROOT / "geometry.js",
+                    ROOT / "function-graph.js",
+                )
+                if p.is_file()
+            ),
+            default=0,
+        )
+        if use_cache
+        else 0
+    )
     cached_math: dict[str, str] = {}
     missing_math = norm_math
     fig_keys: list[str] = []
@@ -208,9 +232,14 @@ def render_assets(math, figures, chrome):
                 source.as_uri(),
             ]
             args = (
-                [chrome, "--headless", "--no-sandbox", "--disable-dev-shm-usage", *tail_args]
+                [
+                    *headless_browser_args(chrome),
+                    "--no-sandbox",
+                    "--disable-dev-shm-usage",
+                    *tail_args,
+                ]
                 if use_no_sandbox
-                else [chrome, "--headless", *tail_args]
+                else [*headless_browser_args(chrome), *tail_args]
             )
             with _CHROME_RENDER_SEMAPHORE:
                 return subprocess.run(
@@ -307,7 +336,11 @@ def render_assets(math, figures, chrome):
             or result.get("error")
             or set(result) != {"math", "figures"}
         ):
-            reason = str((result or {}).get("error", "không có kết quả"))[:350]
+            reason = (
+                str(result.get("error", "không có kết quả"))[:350]
+                if isinstance(result, dict)
+                else "Phản hồi dựng công thức/hình phải là một đối tượng."
+            )
             is_input_error = isinstance(result, dict) and bool(result.get("error"))
             err = _attach_diagnostic(
                 AIError(

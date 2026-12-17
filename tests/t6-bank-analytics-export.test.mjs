@@ -5,6 +5,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import {revealExportControl} from './export-controls.mjs';
 import JSZip from 'jszip';
 import {chromium} from 'playwright-core';
 
@@ -680,8 +681,8 @@ test('t6 · Chrome E2E với FastAPI thật: chọn nhiều câu ngân hàng, nh
     await page.waitForFunction(() => document.querySelector('.saved')?.dataset.saveState === 'saved', {timeout: 15000});
 
     // 1. Phân tích đề -> nhảy chính xác từng câu (câu trùng qt6-7 và câu thiếu đáp án qt6-9)
-    await page.locator('.design-rail .teaching-nav summary').click();
-    await page.locator('.design-rail .teaching-nav-menu [data-action="exam-analytics"]').click();
+    await page.locator('.menubar [data-menu="tools"]').click();
+    await page.locator('.document-menu [data-action="exam-analytics"]').click();
     await page.locator('#dialog[open] .analytics-modal').waitFor({state: 'visible'});
 
     const dupJump7 = page.locator(`#dialog .analytics-dup-list [data-action="jump-issue-question"][data-q-id="qt6-7"]`).first();
@@ -701,8 +702,8 @@ test('t6 · Chrome E2E với FastAPI thật: chọn nhiều câu ngân hàng, nh
 
     // Chuyển sang Chế độ Học sinh để kiểm tra cảnh báo thiếu đáp án tự mở lại view-teacher và focus ô đáp án câu 9
     await page.locator('.editing-bar [data-action="view-student"], [data-action="view-student"]').first().click();
-    await page.locator('.design-rail .teaching-nav summary').click();
-    await page.locator('.design-rail .teaching-nav-menu [data-action="exam-analytics"]').click();
+    await page.locator('.menubar [data-menu="tools"]').click();
+    await page.locator('.document-menu [data-action="exam-analytics"]').click();
     await page.locator('#dialog[open] .analytics-modal').waitFor({state: 'visible'});
     await page.locator(`#dialog .analytics-issue-list [data-action="jump-issue-question"][data-q-id="qt6-9"]`).first().click();
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
@@ -727,8 +728,7 @@ test('t6 · Chrome E2E với FastAPI thật: chọn nhiều câu ngân hàng, nh
       }
     });
 
-    await page.locator('.menubar [data-menu="tools"]').click();
-    await page.locator('.document-menu [data-action="question-bank"]').click();
+    await page.locator('.design-rail [data-action="question-bank"]').click();
     await page.locator(`#qbank-list .qbank-select[data-bank-select="${bankIds[0]}"]`).waitFor({state: 'visible'});
     await page.locator(`#qbank-list .qbank-select[data-bank-select="${bankIds[0]}"]`).check();
     await page.locator(`#qbank-list .qbank-select[data-bank-select="${bankIds[2]}"]`).check();
@@ -754,10 +754,9 @@ test('t6 · Chrome E2E với FastAPI thật: chọn nhiều câu ngân hàng, nh
     await page.waitForFunction(() => document.querySelectorAll('.question[data-q]').length === 10, {timeout: 10000});
 
     // Mở lại từ Trang chủ -> xóa lô chỉ đúng bankIds[1] và giữ nguyên không thoát Trang chủ
-    await page.locator('.design-rail [data-action="design-home"]').first().click();
+    await page.locator('.mach-logo[data-action="design-home"]').first().click();
     await page.locator('.home-shell').waitFor({state: 'visible', timeout: 5000});
-    await page.locator('.design-rail .exam-nav > summary').click();
-    await page.locator('.exam-nav[open] [data-action="question-bank"]').click();
+    await page.locator('.design-rail [data-action="question-bank"], .home-shell [data-action="question-bank"]').first().click();
     await page.locator(`#qbank-list .qbank-select[data-bank-select="${bankIds[1]}"]`).waitFor({state: 'visible'});
     await page.locator(`#qbank-list .qbank-select[data-bank-select="${bankIds[1]}"]`).check();
     await page.locator('#qbank-batch-delete').click();
@@ -770,13 +769,14 @@ test('t6 · Chrome E2E với FastAPI thật: chọn nhiều câu ngân hàng, nh
 
     await page.locator('#dialog [data-action="close"]').first().click();
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
-    await page.locator('.design-rail [data-action="design-workspace"]').first().click();
+    await page.locator(`[data-action="home-open-exam"][data-id="${exam.id}"]`).click();
     await page.locator('.paper').waitFor({state: 'visible', timeout: 5000});
 
     // 3. Kiểm tra đầu ra theo vai trò nhận đề: Học sinh HTML (0 đáp án/lời giải), Giáo viên HTML, OMR, ZIP mã đề
-    await page.locator('.header-actions [data-action="export"]').click();
+    await page.locator('.menubar [data-action="menu"][data-menu="file"]').click();
+    await page.locator('.document-menu [data-action="export"]').click();
+    await revealExportControl(page, '#export-variants summary');
     await page.locator('#dialog[open] #export-variants').waitFor({state: 'visible'});
-    await page.locator('#export-variants summary').click();
     await page.locator('#export-variants [data-action="variant-select-all"]').click();
     assert.equal(await page.locator('#export-variants input[data-kind]:checked').count(), 10);
     await page.locator('#export-variants [data-action="variant-clear-all"]').click();
@@ -784,12 +784,8 @@ test('t6 · Chrome E2E với FastAPI thật: chọn nhiều câu ngân hàng, nh
 
     // 3a. Xuất Bản học sinh HTML (xác nhận bản nháp nếu được hỏi)
     const triggerExportWithDraftConfirm = async (selector) => {
-      const action = page.locator(selector);
-      const disclosure = action.locator('xpath=ancestor::details[contains(@class, "export-extra-formats")]');
-      if (await disclosure.count() && await disclosure.getAttribute('open') === null) {
-        await disclosure.locator('summary').click();
-      }
-      await action.click();
+      await revealExportControl(page, selector);
+      await page.locator(selector).click();
       await page.waitForFunction(
         () =>
           Boolean(

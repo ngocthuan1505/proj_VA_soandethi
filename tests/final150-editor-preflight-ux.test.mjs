@@ -458,7 +458,7 @@ test('FINAL04 Browser E2E: TipTap v1->v2, Duyệt nhanh Ctrl+Z, Áp dụng đáp
     const q1MoreActions = await page.locator(`[data-q="${q1Id}"] .q-more-actions-menu button`).evaluateAll(
       (els) => els.map((el) => el.dataset.action),
     );
-    assert.deepEqual(q1MoreActions, ['q-equivalent', 'q-change-level', 'q-generate-solution']);
+    assert.deepEqual(q1MoreActions, ['q-equivalent', 'q-change-level', 'q-generate-solution', 'q-guided-solution']);
 
     // Test không lộ chuỗi thô trên Q1 & có authorFamily bên cột trái
     const q1DualText = await page.locator(`[data-q="${q1Id}"] [data-dual-solution-grid]`).textContent();
@@ -544,9 +544,9 @@ test('FINAL04 Browser E2E: TipTap v1->v2, Duyệt nhanh Ctrl+Z, Áp dụng đáp
     await page.waitForFunction(() => !document.querySelector('#dialog')?.open);
 
     // Kiểm Analytics modal có Độ phủ nguồn & Cân đối ma trận + nút nhảy Câu 3
-    await page.click('.design-rail .teaching-nav > summary');
-    await page.waitForSelector('.teaching-nav[open] [data-action="exam-analytics"]', {state: 'visible'});
-    await page.click('.teaching-nav[open] [data-action="exam-analytics"]');
+    await page.click('.menubar [data-menu="tools"]');
+    await page.waitForSelector('.document-menu [data-action="exam-analytics"]', {state: 'visible'});
+    await page.click('.document-menu [data-action="exam-analytics"]');
     await page.waitForSelector('#dialog[open] [data-analytics-source-coverage]');
     await page.waitForSelector('#dialog[open] [data-analytics-matrix-balance]');
     const analyticsJump = page.locator('#dialog [data-analytics-source-coverage] [data-action="jump-issue-question"]').first();
@@ -554,11 +554,12 @@ test('FINAL04 Browser E2E: TipTap v1->v2, Duyệt nhanh Ctrl+Z, Áp dụng đáp
     await analyticsJump.click();
     await page.waitForFunction(() => !document.querySelector('#dialog')?.open);
 
-    // Khung kiểm tra xuất hiển thị số trang ước tính và đưa tới câu cần sửa.
-    await page.click('header.top [data-action="export"]');
+    // Khung kiểm tra đã bỏ khỏi UI xuất; dữ liệu kiểm tra vẫn có cho luồng xuất.
+    await page.locator('.menubar [data-action="menu"][data-menu="file"]').click();
+    await page.locator('.document-menu [data-action="export"]').click();
     await page.waitForFunction(() => document.querySelector('#export-preflight-panel')?.dataset.preflightLoaded === 'true');
-    assert.equal(await page.locator('#export-preflight-panel').isVisible(), true);
-    assert.match(await page.locator('#export-preflight-panel').innerText(), /Ước tính sơ bộ/);
+    assert.equal(await page.locator('#export-preflight-panel').isVisible(), false);
+    assert.equal(await page.locator('#export-preflight-panel [data-action="preflight-jump-question"]').count(), 0);
     await page.locator('#dialog [data-action="close"]').click();
     await page.waitForFunction(() => !document.querySelector('#dialog')?.open);
 

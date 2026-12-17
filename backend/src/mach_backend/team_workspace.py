@@ -3,7 +3,6 @@
 import asyncio
 import os
 import re
-import sqlite3
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +12,8 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from mach_backend.ai_contract import AIError
-from mach_backend.exam_rooms import install_exam_rooms, is_public_room_path, retired_room_response
+from mach_backend.auth_rbac import AuthRBACStore, is_production_env
+from mach_backend.auth_routes import CSRF_COOKIE, install_auth_rbac_routes
 from mach_backend.local_credentials import LocalConnectionStore
 from mach_backend.local_workspace import (
     EXPLICIT_MEDIA_TYPES,
@@ -23,6 +23,7 @@ from mach_backend.local_workspace import (
     workspace_request_size_limit,
 )
 from mach_backend.poc_connections import apply_config
+from mach_backend.retired_features import retired_room_response
 from mach_backend.team_accounts import SESSION_SECONDS, TeamAccounts, digest, identity
 from mach_backend.web_sources import DEFAULT_SEARCH
 from mach_backend.workspace_shares import install_shares
@@ -52,7 +53,14 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
     app = FastAPI(title="Soạn đề thi · Chế độ nhóm tại máy")
     accounts = TeamAccounts(directory, **({"clock": clock} if clock else {}))
     accounts.provision_developer(os.environ.get("MACH_TEAM_ADMIN_PASSWORD") or None)
+    rbac_store = AuthRBACStore(
+        directory,
+        **({"clock": clock} if clock else {}),
+        legacy_team_role=True,
+        seed_env_admin=True,
+    )
     app.state.accounts = accounts
+    app.state.auth_store = rbac_store
     if os.environ.get("MACH_TEAM_BOOTSTRAP_ADMIN") == "1":
         with accounts.connect() as db:
             empty = db.execute("SELECT 1 FROM users LIMIT 1").fetchone() is None
@@ -84,6 +92,7 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
             )
     app.state.workspaces = workspaces = {}
     active_requests: dict[str, int] = {}
+    workspace_roles: dict[str, tuple[str, str]] = {}
     active_ai_slots = 0
     max_workspaces = max(2, int(os.environ.get("MACH_TEAM_MAX_WORKSPACES", "32")))
     start_lock = asyncio.Lock()
@@ -102,15 +111,25 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
             "workspace": "team:" + current["id"],
             "localPoC": True,
             "teamMode": True,
+            "authEnabled": True,
+            "openRegistration": False,
             "sharedSnapshots": True,
             "localOnly": True,
             "online": True,
-            "admin": current["role"] == "admin",
+            "admin": current["role"] == "admin" or current.get("rbacRole") == "ADMIN",
+            "rbacRole": current.get("rbacRole", "ADMIN" if current["role"] == "admin" else "USER"),
             "credits": {"balance": 1000},
         }
 
     def workspace(current, *, preserve=None):
         user_id = current["id"]
+        role_sig = (
+            str(current.get("role") or ""),
+            str(current.get("rbacRole") or ""),
+        )
+        if user_id in workspaces and workspace_roles.get(user_id) != role_sig:
+            del workspaces[user_id]
+            workspace_roles.pop(user_id, None)
         if user_id not in workspaces:
             if len(workspaces) >= max_workspaces:
                 admin = accounts.administrator()
@@ -128,11 +147,13 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
                 if victim is None:
                     raise HTTPException(503, "Máy chủ đang bận. Hãy thử lại sau ít phút.")
                 del workspaces[victim]
+                workspace_roles.pop(victim, None)
             workspaces[user_id] = create_app(
                 directory / "users" / user_id,
                 agent_call=agent_call,
                 account_info=account_info(current),
             )
+            workspace_roles[user_id] = role_sig
         return workspaces[user_id]
 
     def user(request):
@@ -148,19 +169,6 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
             raise HTTPException(403, "Chỉ quản trị viên được đổi cấu hình hoặc mời thành viên.")
         return current
 
-    def _team_lan_rooms_enabled() -> bool:
-        if os.environ.get("MACH_ALLOW_LAN_ROOMS") == "1":
-            return True
-        try:
-            with accounts.connect() as db:
-                row = db.execute(
-                    "SELECT 1 FROM exam_rooms "
-                    "WHERE allow_lan = 1 AND status IN ('open', 'closed') LIMIT 1"
-                ).fetchone()
-                return row is not None
-        except sqlite3.OperationalError:
-            return False
-
     @app.middleware("http")
     async def boundary(request, call_next):
         removed = retired_room_response(request.url.path)
@@ -173,8 +181,7 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
             if item.strip() and item.strip() != "*"
         }
         if host.lower() not in {"127.0.0.1", "localhost", "testserver", *allowed}:
-            if not (is_public_room_path(request.url.path) and _team_lan_rooms_enabled()):
-                return JSONResponse({"error": "Chế độ nhóm này chỉ dùng tại máy."}, 403)
+            return JSONResponse({"error": "Chế độ nhóm này chỉ dùng tại máy."}, 403)
         base_origin = str(request.base_url).rstrip("/")
         allowed_origins = {base_origin.lower()}
         if os.environ.get("MACH_TEAM_HTTPS") == "1" and base_origin.lower().startswith("http://"):
@@ -234,7 +241,13 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
                 ).fetchone()
                 is not None
             )
-        return {"needsAdminSetup": not has_users, "adminInviteAvailable": invitation}
+        return {
+            "needsAdminSetup": not has_users,
+            "adminInviteAvailable": invitation,
+            "openRegistration": False,
+            "teamMode": True,
+            "productionMode": is_production_env(),
+        }
 
     @app.get("/api/team/health")
     def health():
@@ -250,18 +263,45 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
         current = user(request)
         if not current:
             raise HTTPException(401, "Đăng nhập trước khi mở kho đề.")
-        return account_info(current)
+        info = account_info(current)
+        cookie_csrf = request.cookies.get(CSRF_COOKIE) or ""
+        csrf_token = rbac_store.ensure_session_csrf(request.cookies.get(COOKIE), cookie_csrf)
+        info["csrfToken"] = csrf_token
+        if csrf_token and csrf_token != cookie_csrf:
+            response = JSONResponse(info)
+            response.set_cookie(
+                CSRF_COOKIE,
+                csrf_token,
+                httponly=False,
+                samesite="strict",
+                secure=os.environ.get("MACH_TEAM_HTTPS", "0") == "1",
+                max_age=SESSION_SECONDS,
+                path="/",
+            )
+            return response
+        return info
 
     def signed_in(result):
-        current, token = result
-        response = JSONResponse({"user": current})
+        current, token, csrf_token = result
+        secure = os.environ.get("MACH_TEAM_HTTPS", "0") == "1"
+        response = JSONResponse({"user": current, "csrfToken": csrf_token})
         response.set_cookie(
             COOKIE,
             token,
             httponly=True,
             samesite="strict",
-            secure=os.environ.get("MACH_TEAM_HTTPS", "0") == "1",
+            secure=secure,
             max_age=SESSION_SECONDS,
+            path="/",
+        )
+        response.set_cookie(
+            CSRF_COOKIE,
+            csrf_token,
+            httponly=False,
+            samesite="strict",
+            secure=secure,
+            max_age=SESSION_SECONDS,
+            path="/",
         )
         return response
 
@@ -273,6 +313,7 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
                 body.password,
                 request.client.host if request.client else "unknown",
                 with_session=True,
+                with_csrf=True,
             )
         )
 
@@ -280,16 +321,32 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
     def register(body: Register):
         return signed_in(
             accounts.create(
-                body.email, body.password, body.name, body.inviteCode, with_session=True
+                body.email,
+                body.password,
+                body.name,
+                body.inviteCode,
+                with_session=True,
+                with_csrf=True,
             )
         )
 
     @app.post("/api/account/logout")
     def logout(request: Request):
         accounts.logout(request.cookies.get(COOKIE))
+        secure = os.environ.get("MACH_TEAM_HTTPS", "0") == "1"
         response = JSONResponse({"ok": True})
-        response.delete_cookie(COOKIE, httponly=True, samesite="strict")
+        response.delete_cookie(COOKIE, httponly=True, samesite="strict", secure=secure, path="/")
+        response.delete_cookie(
+            CSRF_COOKIE, httponly=False, samesite="strict", secure=secure, path="/"
+        )
         return response
+
+    install_auth_rbac_routes(
+        app,
+        rbac_store,
+        session_cookie_name=COOKIE,
+        install_login_routes=False,
+    )
 
     @app.post("/api/account/invitations")
     def invitation(body: Invitation, request: Request):
@@ -308,7 +365,7 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
         current = user(request)
         if current is None:
             raise HTTPException(401, "Đăng nhập trước khi chia sẻ.")
-        return workspace(current).state.store.exam(exam_id)
+        return None, workspace(current).state.store.read_single_exam(exam_id)
 
     def _team_read_file_bytes(req_owner: str, fid: str):
         clean_fid = str(fid or "").strip()
@@ -332,14 +389,6 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
         read_file=lambda request, fid: _team_read_file_bytes(share_owner(request), fid),
         clock=accounts.clock,
         team_enabled=True,
-    )
-    install_exam_rooms(
-        app,
-        accounts.connect,
-        share_owner,
-        share_exam,
-        read_file_bytes=_team_read_file_bytes,
-        clock=accounts.clock,
     )
 
     class Dispatch:

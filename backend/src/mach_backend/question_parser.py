@@ -28,9 +28,9 @@ _IMAGE_DATA_RE = re.compile(r"^data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=
 _ANSWER_SECTION_RE = re.compile(
     r"(?:^|\n)\s*(?:HƯỚNG DẪN CHẤM(?: VÀ (?:BIỂU|THANG) ĐIỂM)?|ĐÁP ÁN VÀ THANG ĐIỂM)\s*(?:\n|$)"
 )
-_BLOCK_SPLIT_RE = re.compile(r"(?=^\s*(?:Câu|Bài)\s+\d+\s*[:.(])", re.MULTILINE)
-_BLOCK_START_RE = re.compile(r"^\s*(Câu|Bài)\s+(\d+)\s*[:.(]")
-_HEADER_STRIP_RE = re.compile(r"^\s*(?:Câu|Bài)\s+\d+\s*[.:)]?\s*")
+_BLOCK_SPLIT_RE = re.compile(r"(?=^\s*(?:Câu|Cau|Bài|Bai)\s+\d+\s*[:.(])", re.MULTILINE)
+_BLOCK_START_RE = re.compile(r"^\s*(Câu|Cau|Bài|Bai)\s+(\d+)\s*[:.(]")
+_HEADER_STRIP_RE = re.compile(r"^\s*(?:Câu|Cau|Bài|Bai)\s+\d+\s*[.:)]?\s*")
 _ANY_MARKER_RE = re.compile(r"\[\[HINH:[\w-]+\]\]")
 _END_MARKER_RE = re.compile(r"[—-]\s*Hết\s*[—-][\s\S]*$", re.IGNORECASE)
 _POINTS_RE = re.compile(r"^\((-?\d+(?:[.,]\d+)?)\s*(?:điểm|đ)\)[.:]?\s*")
@@ -473,7 +473,8 @@ def _parse_single_text(
     for block, block_origin in blocks:
         header = _BLOCK_START_RE.match(block)
         assert header is not None
-        kind_word = header.group(1)
+        raw_kind = header.group(1)
+        kind_word = "Bài" if raw_kind in {"Bài", "Bai"} else "Câu"
         q_number = int(header.group(2))
         source_label = f"{kind_word} {q_number}"
         essay = kind_word == "Bài"
@@ -565,6 +566,19 @@ def _parse_single_text(
             is_truefalse = "".join(match[1] for match in statements) == "abcd"
             if is_truefalse:
                 option_matches = statements
+        # Đề đại học thường dùng nhãn "Câu" cho bài tự luận. Chỉ nhận khi
+        # không có dấu phương án và có yêu cầu giải cụ thể, tránh che MCQ bị mất đáp án.
+        if not essay and not option_matches and not is_truefalse:
+            open_task = re.search(
+                r"^(?:Lập|Tính|Tìm|Giải|Chứng minh|Khảo sát|Cho\b|Hãy\b)", body, re.IGNORECASE
+            )
+            essay = bool(
+                open_task
+                and (
+                    (points is not None and points >= 1)
+                    or re.match(r"^Hãy\s+(?:thực hiện|chứng minh|giải thích)", body, re.IGNORECASE)
+                )
+            )
         item: dict[str, Any]
         if not (is_mcq or is_truefalse):
             stem = body

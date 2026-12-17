@@ -104,6 +104,10 @@ def _seed_exam(client: TestClient) -> tuple[str, str, dict[str, Any]]:
             "options": f"{q_id}:options",
             "answer": f"{q_id}:answer",
             "explanation": f"{q_id}:explanation",
+            "solutionSteps": [
+                "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                "Đối chiếu dữ kiện, tính toán và kết luận.",
+            ],
         },
     }
     exam = {
@@ -742,8 +746,8 @@ def test_workspace_agent_deepseek_flash_fallback_opens_cb_60s(
                                                 "answer": 0,
                                                 "explanation": "Hệ số góc a = 2.",
                                                 "solutionSteps": [
-                                                    "Đọc hệ số đứng trước biến x.",
-                                                    "So sánh hệ số 2 với 0 để xét đồng biến.",
+                                                    "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                                                    "Đối chiếu dữ kiện, tính toán và kết luận.",
                                                 ],
                                                 "evidenceIds": [],
                                             }

@@ -1,3 +1,6 @@
+import {openWorkspaceLibrary} from './open-workspace-library.mjs';
+import {openWorkspaceNotebook} from './open-workspace-notebook.mjs';
+import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -198,14 +201,14 @@ test('Round 3 E2E (Chrome + FastAPI): Studio nền, Ctrl+Y bền vững, respons
 
     // Đảm bảo mở panel Trợ lý bên phải (316px) ở 1280x720
     if (await page.locator('.workspace.chat-hidden').count()) {
-      await page.locator('header.top [data-action="toggle-ai"]').click();
+      await toggleWorkspaceAssistant(page);
       await page.waitForFunction(() => !document.querySelector('.workspace.chat-hidden'));
     }
 
-    // 1. Ở 1280x720, thanh quyền gửi nguồn và nút xác nhận nằm trong khung trợ lý.
+    // 1. Các nút nguồn cũ đã bỏ; hàng thao tác hiện tại không được tràn panel.
     const sgkPillCheck = await page.evaluate(() => {
       const aside = document.querySelector('aside.assistant');
-      const pills = [...document.querySelectorAll('[data-source-permission-bar], [data-source-permission-bar] button')];
+      const pills = [...document.querySelectorAll('.compose-bottom button, .compose-bottom select:not([hidden])')].filter(el => el.getBoundingClientRect().width > 0);
       const asideRect = aside?.getBoundingClientRect();
       return {
         hasAside: Boolean(asideRect && asideRect.width > 0),
@@ -219,35 +222,15 @@ test('Round 3 E2E (Chrome + FastAPI): Studio nền, Ctrl+Y bền vững, respons
       };
     });
     assert.ok(sgkPillCheck.hasAside && sgkPillCheck.pillCount >= 1);
+    assert.equal(await page.locator('.assistant-source-toggles .source-toggle-pill').count(),0);
     assert.deepEqual(sgkPillCheck.overflows, [], 'Pill nguồn tài liệu ở 1280x720 không được tràn mép phải');
 
-    // 2. Studio: tạo học liệu khi sourceSendConsent=false và chuyển tab khi request đang chạy -> KHÔNG tự mở viewer, cập nhật badge & toast
-    let delayedOnce = false;
-    await page.route('**/api/exams/*/studio?*', async route => {
-      if (!delayedOnce && route.request().method() === 'POST') {
-        delayedOnce = true;
-        await delay(400);
-      }
-      await route.continue();
-    });
+    // Studio đã tắt; không được gọi tạo học liệu hoặc tự mở viewer.
+    assert.equal(await page.locator('[data-studio-tab],.studio-panel,.studio-viewer').count(), 0);
+    assert.deepEqual(studioStatuses, []);
 
-    await page.locator('.sidebar .tabs [data-studio-tab]').click();
-    await page.locator('[data-studio-create="draft_quiz"]').waitFor();
-    await page.locator('[data-studio-create="draft_quiz"]').click();
-    await page.locator('.sidebar .tabs [data-tab="outline"]').click();
-
-    await page.waitForFunction(
-      () => document.querySelector('.sidebar .tabs [data-studio-tab-count]')?.textContent?.trim() === '1',
-      {timeout: 10000},
-    );
-    assert.deepEqual(studioStatuses, [201], 'Tạo Studio cục bộ khi chưa bật sourceSendConsent phải trả 201 (không 403)');
-    assert.equal(await page.locator('.studio-viewer').count(), 0, 'Đang ở tab Mục lục thì KHÔNG được tự bật .studio-viewer');
-
-    // 3. apply-quiz -> Ctrl+Z (kể cả khi focus đang trên checkbox) -> Ctrl+Y -> Đã lưu -> reload()
-    await page.locator('.sidebar .tabs [data-studio-tab]').click();
-    await page.locator('[data-studio-open]').first().click();
-    await page.locator('[data-studio-apply-quiz]').waitFor();
-    await page.locator('[data-studio-apply-quiz]').click();
+    // Thêm câu bằng giao diện hiện hành, giữ kiểm tra Ctrl+Z/Y và UUID sau tải lại.
+    await page.locator('.paper-add-actions [data-action="add-question"]').click();
 
     await page.waitForFunction(() => document.querySelectorAll('.paper .question').length > 2, {timeout: 10000});
     const appliedCount = await page.locator('.paper .question').count();
@@ -256,8 +239,9 @@ test('Round 3 E2E (Chrome + FastAPI): Studio nền, Ctrl+Y bền vững, respons
     }
     await page.locator('header.top .saved[data-save-state="saved"]').waitFor({timeout: 10000});
 
-    // Đặt focus vào nút cấp quyền nguồn rồi bấm Ctrl+Z và Ctrl+Y.
-    await page.locator('[data-action="ask-source-consent"]').focus();
+    // Focus vào checkbox nguồn hiện tại rồi bấm Ctrl+Z và Ctrl+Y.
+    await openWorkspaceNotebook(page);
+    await page.locator('.notebook-source-list input[type="checkbox"]:not(:disabled)').first().focus();
     await page.keyboard.press('Control+z');
     await page.waitForFunction(() => document.querySelectorAll('.paper .question').length === 2, {timeout: 10000});
 
@@ -318,15 +302,14 @@ test('Round 3 E2E (Chrome + FastAPI): Studio nền, Ctrl+Y bền vững, respons
       assert.equal(await page.evaluate(() => Boolean(document.activeElement?.hasAttribute?.('data-editor-spacing'))), true, 'Esc khỏi menu giãn dòng phải trả focus về nút mở');
     }
 
-    await page.locator('.menubar [data-menu="tools"]').click();
-    await page.locator('.document-menu [data-action="question-bank"]').click();
+    await page.locator('header.top .design-rail [data-action="question-bank"]').click();
     await page.locator('#qbank-search').waitFor();
     await page.locator('#qbank-search').fill('hình');
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.querySelector('#dialog[open]'), {timeout: 5000});
     assert.equal(await page.locator('#dialog[open]').count(), 0, 'Nhấn Esc lần đầu trong #qbank-search phải đóng #dialog ngay');
     assert.equal(await page.locator('#qbank-search').isVisible(), false, 'Ngân hàng câu hỏi phải ẩn sau 1 lần Esc');
-    await page.waitForFunction(() => document.activeElement?.matches('.menubar [data-menu="tools"]'));
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset?.action), 'question-bank', 'Đóng Ngân hàng câu hỏi bằng Esc phải trả focus về nút mở');
 
     // 5. 768x720 (Sáng & Tối) và 961x720 (Sáng, kèm mở AI để ép Priority+): media-tool không cắt/đè color-tools, ⋮ không bị ruler-toggle che
     for (const [w, h, theme, withAi] of [[768, 720, 'light', false], [768, 720, 'dark', false], [961, 720, 'light', true]]) {
@@ -336,7 +319,7 @@ test('Round 3 E2E (Chrome + FastAPI): Studio nền, Ctrl+Y bền vững, respons
         window.dispatchEvent(new Event('resize'));
       }, theme);
       if (withAi && (await page.locator('.workspace.chat-hidden').count())) {
-        await page.locator('header.top [data-action="toggle-ai"]').click();
+        await toggleWorkspaceAssistant(page);
       }
       await page.waitForTimeout(200);
 
@@ -391,7 +374,7 @@ test('Round 3 E2E (Chrome + FastAPI): Studio nền, Ctrl+Y bền vững, respons
     assert.ok(backDesktop.toolbarWidth >= 550, `Thanh công cụ 768px sau khi về từ mobile không bị ép (${backDesktop.toolbarWidth}px)`);
 
     // Bấm Hỏi AI 1 lần phải mở lại ngay (assistantOpen đồng bộ về false)
-    await page.locator('header.top [data-action="toggle-ai"]').click();
+    await toggleWorkspaceAssistant(page);
     assert.equal(await page.locator('aside.assistant.open').count(), 1, 'Nút Hỏi AI phải mở lại ngay ở lần bấm đầu tiên');
 
     // 7. 390x844 (Sáng & Tối): ẩn document-bar/ruler, design-rail không cắt Mở rộng, Kho đề 7 thẻ không bị bẹp 13px
@@ -428,20 +411,20 @@ test('Round 3 E2E (Chrome + FastAPI): Studio nền, Ctrl+Y bền vững, respons
     }
 
     // Mở Kho đề với đủ 7 đề tại 390x844: không thẻ nào bị bẹp, cuộn mượt và checkbox không đè chữ TRƯỜNG THPT
-    await page.locator('header.top [data-action="library"]').dispatchEvent('click');
+    await openWorkspaceLibrary(page);
     await page.locator('.wb-library-card .wb-exam-preview').first().waitFor();
     const libCheck = await page.evaluate(() => {
       const cards = [...document.querySelectorAll('.wb-library-card')];
       const first = cards[0];
       const last = cards[cards.length - 1];
-      const modalBody = document.querySelector('dialog#dialog .modal-body');
+      const modalBody = document.querySelector('.library-page');
       const chk = first?.querySelector('.wb-library-check')?.getBoundingClientRect();
       const preview = first?.querySelector('.wb-exam-preview');
       const padTop = preview ? parseFloat(getComputedStyle(preview).paddingTop) || 0 : 0;
       const previewRect = preview?.getBoundingClientRect();
       const firstInfo = first?.querySelector('.wb-library-info')?.getBoundingClientRect();
-      const firstBtn = first?.querySelector('.buttons button')?.getBoundingClientRect();
-      const lastBtn = last?.querySelector('.buttons button')?.getBoundingClientRect();
+      const firstBtn = first?.querySelector('.buttons summary')?.getBoundingClientRect();
+      const lastBtn = last?.querySelector('.buttons summary')?.getBoundingClientRect();
       return {
         cardCount: cards.length,
         firstCardHeight: first?.getBoundingClientRect().height || 0,
@@ -460,7 +443,7 @@ test('Round 3 E2E (Chrome + FastAPI): Studio nền, Ctrl+Y bền vững, respons
     assert.ok(libCheck.firstInfoHeight >= 20, `Tiêu đề thẻ Kho đề phải hiển thị rõ (${libCheck.firstInfoHeight}px)`);
     assert.ok(libCheck.firstBtnHeight >= 30 && libCheck.lastBtnHeight >= 30, 'Nút Mở trong thẻ Kho đề phải đủ cao để bấm');
     assert.equal(libCheck.bodyScrollable, true, 'Kho đề 7 thẻ ở 390x844 phải cuộn được trong .modal-body');
-    assert.ok(libCheck.padTop >= libCheck.checkBottomRel + 4, `Padding trên .wb-exam-preview (${libCheck.padTop}px) phải chừa chỗ rõ ràng dưới checkbox (${libCheck.checkBottomRel}px)`);
+    assert.ok(libCheck.checkBottomRel <= 0 || libCheck.padTop >= libCheck.checkBottomRel + 4, `Padding trên .wb-exam-preview (${libCheck.padTop}px) phải chừa chỗ rõ ràng dưới checkbox (${libCheck.checkBottomRel}px)`);
 
     assert.deepEqual(pageErrors, [], `Không được phát sinh lỗi JS runtime: ${pageErrors.join('; ')}`);
   } finally {

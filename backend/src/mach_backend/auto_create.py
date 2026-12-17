@@ -12,7 +12,7 @@ import time
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
 import anyio
@@ -68,6 +68,7 @@ from mach_backend.ai_safety import (
 from mach_backend.ai_sources import is_teacher_owned_source
 from mach_backend.check_arithmetic import check_substitution
 from mach_backend.deepseek_model import DeepSeekModel, deepseek_routes
+from mach_backend.errors import sanitize_teacher_error_message
 from mach_backend.exam_planning import (
     PlanRequest,
     deterministic_exam_blueprint,
@@ -85,7 +86,7 @@ from mach_backend.matrix_import import matrix_slots
 from mach_backend.mixed_questions import decode_answer
 from mach_backend.poc_connections import provider_family_enabled
 from mach_backend.poc_matrix import LocalModel, RunLog
-from mach_backend.poc_policy import ExtendedCallBudget
+from mach_backend.poc_policy import ExtendedCallBudget, ExtendedRunPolicy
 from mach_backend.source_policy import collect_status_map, require_citable_source
 
 AUTO_CREATE_MAX_CONCURRENCY = 4
@@ -144,6 +145,7 @@ class AutoCreateRequest(BaseModel):
     saveWorkspaceConsent: bool = False
     campaignId: str | None = Field(default=None, max_length=120)
     persistToStore: bool = True
+    timePreset: Literal["fast", "standard", "deep", "extended"] | None = None
     strictTeacherOnly: bool | None = None
     curriculumMode: str | None = None
 
@@ -216,6 +218,43 @@ def _parse_grade_int(value: Any, fallback: int = 9) -> int:
         if matched:
             return int(matched.group(1))
     return fallback
+
+
+def source_request_context(prompt: str, sources: list[dict]) -> tuple[str | None, bool]:
+    """Môn từ tiêu đề/học phần của nguồn; không lấy môn của đề đang mở làm căn cứ."""
+    subjects: set[str] = set()
+    university = False
+    for source in sources:
+        name = str(source.get("name") or "")
+        header = str(source.get("text") or "")[:600]
+        course = re.search(
+            r"(?:tên học phần|học phần|môn học)\s*[:：]\s*([^\n]{1,100})", header, re.I
+        )
+        title = name + (" " + course.group(1) if course else "")
+        if re.search(r"vi tích phân|calculus|giải tích|đại số tuyến tính", title, re.I):
+            subjects.add("Toán")
+        else:
+            subjects.update(
+                label for pattern, label in _SUBJECT_PATTERNS if re.search(pattern, title, re.I)
+            )
+        university |= bool(
+            re.search(r"đại học|học phần|vi tích phân|calculus", title + " " + header, re.I)
+        )
+    if len(subjects) > 1:
+        raise AIError(
+            "source_subject_mismatch",
+            "Nguồn đã chọn thuộc nhiều môn. Hãy chọn nguồn cùng môn để tạo đề.",
+        )
+    subject = next(iter(subjects), None)
+    explicit = next(
+        (label for pattern, label in _SUBJECT_PATTERNS if re.search(pattern, prompt, re.I)), None
+    )
+    if subject and explicit and explicit != subject:
+        raise AIError(
+            "source_subject_mismatch",
+            "Môn trong yêu cầu khác tài liệu đã chọn. Hãy kiểm tra lại nguồn và môn.",
+        )
+    return subject, university
 
 
 def infer_exam_request_params(
@@ -1151,6 +1190,7 @@ def _build_auto_router(
     *,
     budget: ExtendedCallBudget,
     cost_tracker: Any = None,
+    time_preset: str | None = None,
 ) -> tuple[FixedTaskRouter | None, bool]:
     """Dựng FixedTaskRouter 2 tầng AGY (orchestrator/fast) + Gemini + DeepSeek + Ollama."""
     if provider is None:
@@ -1191,7 +1231,9 @@ def _build_auto_router(
     if not has_live:
         return None, False
 
-    time_preset = getattr(getattr(provider, "extended_policy", None), "timePreset", "standard")
+    time_preset = time_preset or getattr(
+        getattr(provider, "extended_policy", None), "timePreset", "standard"
+    )
     providers: dict[str, Any] = {}
     provider_models: dict[str, str] = {}
 
@@ -1755,8 +1797,10 @@ async def _run_auto_independent_checks(
             used_same_family_fallback = False
             try:
                 if active_agent_call is not None:
-                    out = active_agent_call(M06_BLIND_SOLVE, blind_body)
-                    raw_res = await out if inspect.isawaitable(out) else out
+                    remaining = getattr(budget, "remaining", None)
+                    async with asyncio.timeout(remaining() if callable(remaining) else None):
+                        out = active_agent_call(M06_BLIND_SOLVE, blind_body)
+                        raw_res = await out if inspect.isawaitable(out) else out
                 elif router is not None and has_live:
                     try:
                         raw_res = await router(
@@ -2142,13 +2186,6 @@ def register_auto_create_routes(
                 duration_minutes=body.durationMinutes,
                 exam=stored_exam,
             )
-            validate_gdpt2018_text(
-                body.prompt,
-                subject=inferred["subject"],
-                grade=inferred["grade"],
-                curriculum_mode=curriculum_mode,
-                context_label="Yêu cầu tạo đề",
-            )
         except AIError as err:
             return JSONResponse({"code": err.code, "error": str(err)}, status_code=422)
 
@@ -2166,6 +2203,39 @@ def register_auto_create_routes(
             sources = _collect_sources_for_request(
                 body, stored_exam, strict_teacher_only=strict_teacher
             )
+        try:
+            source_subject, university_source = source_request_context(body.prompt, sources)
+            if source_subject:
+                inferred["subject"] = source_subject
+            if university_source:
+                curriculum_mode = "custom_source"
+            wants_source = bool(
+                re.search(
+                    r"(?:theo|từ|dựa).{0,100}(?:file|tệp|pdf|tài liệu|nguồn)",
+                    body.prompt,
+                    re.I,
+                )
+            )
+            if (
+                body.sourceIds
+                or body.sources
+                or (stored_exam or {}).get("assistantSources")
+                or wants_source
+            ) and not sources:
+                raise AIError(
+                    "missing_source",
+                    "Tài liệu đã chọn chưa có nội dung đọc được. "
+                    "Chờ đọc/OCR xong trước khi tạo đề.",
+                )
+            validate_gdpt2018_text(
+                body.prompt,
+                subject=inferred["subject"],
+                grade=inferred["grade"],
+                curriculum_mode=curriculum_mode,
+                context_label="Yêu cầu tạo đề",
+            )
+        except AIError as error:
+            return JSONResponse({"code": error.code, "error": str(error)}, status_code=422)
         if strict_teacher and not sources:
             return JSONResponse(
                 {
@@ -2179,6 +2249,8 @@ def register_auto_create_routes(
                 status_code=400,
             )
         ext_policy_outer = getattr(active_provider, "extended_policy", None)
+        if body.timePreset is not None:
+            ext_policy_outer = ExtendedRunPolicy.from_preset(body.timePreset)
         time_preset_outer = (
             str(getattr(ext_policy_outer, "timePreset", "standard") or "standard")
             .strip()
@@ -2215,9 +2287,21 @@ def register_auto_create_routes(
                 if cleaned and cleaned not in models_used:
                     models_used.append(cleaned)
 
+            if active_lock.locked():
+                yield _sse_frame(
+                    "error",
+                    {
+                        "code": "job_limit",
+                        "error": (
+                            "Đang có tác vụ AI khác. Chờ lượt đó kết thúc rồi tạo lại; "
+                            "yêu cầu này chưa chạy."
+                        ),
+                    },
+                )
+                return
             async with active_lock:
                 run_log = RunLog(Path(log_root) / "auto-create-logs" / str(uuid4()))
-                ext_policy = getattr(active_provider, "extended_policy", None)
+                ext_policy = ext_policy_outer
                 raw_max_calls = getattr(ext_policy, "maxModelCalls", None)
                 raw_timeout_sec = getattr(ext_policy, "timeoutSeconds", None)
                 max_calls = (
@@ -2247,6 +2331,7 @@ def register_auto_create_routes(
                             active_provider,
                             budget=budget,
                             cost_tracker=cost_tracker,
+                            time_preset=time_preset_outer,
                         )
                         offline_only = not has_live and active_agent_call is None
 
@@ -2348,9 +2433,9 @@ def register_auto_create_routes(
                         plan = None
                         # Hợp đồng đề xuất cơ cấu qua AI chỉ nhận tối đa 30 câu.
                         if (
-                            plan_req.count or 0
-                        ) <= AUTO_AI_PLANNING_MAX_QUESTIONS and not budget.near_deadline(
-                            reserve_seconds=deadline_reserve
+                            time_preset_outer != "fast"
+                            and (plan_req.count or 0) <= AUTO_AI_PLANNING_MAX_QUESTIONS
+                            and not budget.near_deadline(reserve_seconds=deadline_reserve)
                         ):
                             try:
                                 # Luồng có cơ cấu dự phòng tại máy. Dành phần lớn thời gian
@@ -2386,15 +2471,35 @@ def register_auto_create_routes(
                         plan_seconds = round(time.perf_counter() - plan_started, 3)
 
                         matrix_rows: list[dict[str, Any]] = list(plan["matrix"])
+                        source_course = (
+                            str(sources[0].get("name") or "Tài liệu học phần")[:100]
+                            if sources
+                            else ""
+                        )
+                        if university_source and plan_fallback:
+                            matrix_rows = [
+                                {**row, "topic": f"{source_course} · Mục {idx + 1}"}
+                                for idx, row in enumerate(matrix_rows)
+                            ]
                         slots = matrix_slots(matrix_rows)
                         meta = plan.get("metadata") or {}
                         default_title = (
                             f"Đề kiểm tra {inferred['term']} · "
                             f"{inferred['subject']} {inferred['grade']}"
                         )
-                        exam_title = str(meta.get("title") or default_title)
-                        exam_subject = str(meta.get("subject") or inferred["subject"])
-                        exam_grade = str(meta.get("grade") or inferred["grade"])
+                        exam_title = (
+                            f"Đề theo học phần · {source_course}"
+                            if university_source
+                            else str(meta.get("title") or default_title)
+                        )
+                        exam_subject = str(
+                            source_subject or meta.get("subject") or inferred["subject"]
+                        )
+                        exam_grade = (
+                            "Đại học"
+                            if university_source
+                            else str(meta.get("grade") or inferred["grade"])
+                        )
                         exam_minutes = int(meta.get("minutes") or inferred["minutes"])
 
                         yield _sse_frame(
@@ -2462,7 +2567,7 @@ def register_auto_create_routes(
                         )
 
                         semaphore = asyncio.Semaphore(AUTO_CREATE_MAX_CONCURRENCY)
-                        queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
+                        queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue(64)
                         collected_by_index: dict[int, dict[str, Any]] = {}
                         completed_count = 0
                         generation_by_slot: dict[int, dict[str, str]] = {}
@@ -2791,26 +2896,49 @@ def register_auto_create_routes(
                                 for i in pending_indices
                             ]
                             all_batches = asyncio.gather(*batch_tasks)
-                            all_batches.add_done_callback(lambda _: queue.put_nowait(None))
+
+                            async def signal_batch_end(done_batches):
+                                await asyncio.gather(done_batches, return_exceptions=True)
+                                await queue.put(None)
+
+                            signal_task = asyncio.create_task(signal_batch_end(all_batches))
                             try:
                                 while True:
                                     try:
-                                        item = await asyncio.wait_for(queue.get(), timeout=15.0)
+                                        item = await asyncio.wait_for(
+                                            queue.get(),
+                                            timeout=min(
+                                                15.0,
+                                                max(
+                                                    0.01,
+                                                    budget.seconds
+                                                    - (time.monotonic() - budget.started),
+                                                ),
+                                            ),
+                                        )
                                     except TimeoutError:
+                                        if budget.near_deadline(reserve_seconds=0):
+                                            budget_stopped = True
+                                            stop_reason = "timeout"
+                                            break
                                         yield ": ping\n\n"
                                         continue
                                     if item is None:
                                         break
                                     ev_name, ev_data = item
                                     yield _sse_frame(ev_name, ev_data)
-                                await all_batches
+                                if not budget_stopped:
+                                    await all_batches
                             finally:
                                 with anyio.CancelScope(shield=True):
-                                    for task in batch_tasks:
+                                    for task in [*batch_tasks, signal_task]:
                                         if not task.done():
                                             task.cancel()
                                     await asyncio.gather(
-                                        all_batches, *batch_tasks, return_exceptions=True
+                                        all_batches,
+                                        *batch_tasks,
+                                        signal_task,
+                                        return_exceptions=True,
                                     )
                             if round_index:
                                 for timing in batch_timings:
@@ -2866,6 +2994,7 @@ def register_auto_create_routes(
                                 batch_timings, key=lambda item: item["batchIndex"]
                             )
                             partial_timings = {
+                                "budgetSeconds": budget.seconds,
                                 "planSeconds": plan_seconds,
                                 "swarmSeconds": swarm_seconds,
                                 "firstQuestionSeconds": first_question_seconds,
@@ -3338,6 +3467,7 @@ def register_auto_create_routes(
                             batch_timings, key=lambda item: item["batchIndex"]
                         )
                         timings_report = {
+                            "budgetSeconds": budget.seconds,
                             "planSeconds": plan_seconds,
                             "swarmSeconds": swarm_seconds,
                             "firstQuestionSeconds": first_question_seconds,
@@ -3407,11 +3537,15 @@ def register_auto_create_routes(
                         {"code": err.code, "error": str(redact_secrets(str(err)))},
                     )
                 except Exception as exc:
+                    safe_msg = sanitize_teacher_error_message(
+                        "auto_create_failed",
+                        str(redact_secrets(str(exc))),
+                    )
                     yield _sse_frame(
                         "error",
                         {
                             "code": "auto_create_failed",
-                            "error": str(redact_secrets(f"Lỗi tự động soạn đề: {exc}"))[:300],
+                            "error": safe_msg[:300],
                         },
                     )
                 finally:

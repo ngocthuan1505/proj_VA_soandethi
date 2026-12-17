@@ -1,4 +1,6 @@
+import {openWorkspaceNotebook} from './open-workspace-notebook.mjs';
 import test from 'node:test';
+import {openExportWithPreflight} from './export-controls.mjs';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';
@@ -523,6 +525,7 @@ test('t7 · Chrome E2E + FastAPI restore: giữ E/F, bỏ chọn null, chuyển 
     const openQuestionMeta = async (qid) => {
       const card = page.locator(`#q-${qid}`);
       await card.scrollIntoViewIfNeeded();
+      await openWorkspaceNotebook(page);
       await page.locator('.sidebar [data-tab="outline"]').click();
       await page.locator(`.outline-item[data-id="${qid}"]`).click();
       await page.locator('.menu-button[data-menu="edit"]').click();
@@ -667,9 +670,9 @@ test('t7 · Chrome E2E + FastAPI restore: giữ E/F, bỏ chọn null, chuyển 
     assert.equal(await page.locator('#page-jump').evaluate((input) => Boolean(input.closest('.main-footer'))), true);
     await page.locator('#page-jump').click();
     assert.equal(await page.locator('#page-jump').evaluate((input) => input === document.activeElement), true);
-    await page.locator('header [data-action="export"]').click();
-    await page.locator('#export-preflight-panel[data-preflight-loaded="true"]').waitFor();
-    assert.match(await page.locator('#export-preflight-panel').textContent(), /Dự kiến Letter ngang/);
+    const preflightReport = await openExportWithPreflight(page);
+    assert.equal(await page.locator('#export-preflight-panel').isVisible(),false);
+    assert.match(preflightReport.pageBreakAlignment.paperLabel, /Letter ngang/);
     await page.keyboard.press('Escape');
     await page.locator('#dialog').waitFor({state: 'hidden'});
 
@@ -692,6 +695,7 @@ test('t7 · Chrome E2E + FastAPI restore: giữ E/F, bỏ chọn null, chuyển 
     await page.locator('[data-action="design-new-subject"][data-subject="Hoá học"]').click();
     await page.locator('[data-action="create-blank"]').click();
     await waitSaved();
+    await openWorkspaceNotebook(page);
     await page.locator('[data-action="tab"][data-tab="templates"]').click();
     const frameBtn = page.locator('[data-action="template-frame"]').first();
     await frameBtn.waitFor({state: 'visible'});
@@ -710,6 +714,7 @@ test('t7 · Chrome E2E + FastAPI restore: giữ E/F, bỏ chọn null, chuyển 
     await page.locator('[data-action="design-new-subject"][data-subject="Tiếng Anh"]').click();
     await page.locator('[data-action="create-blank"]').click();
     await waitSaved();
+    await openWorkspaceNotebook(page);
     await page.locator('[data-action="tab"][data-tab="templates"]').click();
     const englishFrame = page.locator('[data-action="template-frame"][data-subject="Tiếng Anh"]').first();
     await englishFrame.waitFor({state: 'visible'});

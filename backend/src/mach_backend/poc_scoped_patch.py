@@ -26,6 +26,7 @@ from mach_backend.ai_contract import (
     ContractModel,
     selection_parts,
     validate_ai_text,
+    validate_math_markers,
 )
 from mach_backend.ai_questions import (
     ShortAnswer,
@@ -53,6 +54,7 @@ from mach_backend.matrix_sources import _allowed_matrix_doc_pages
 from mach_backend.poc_matrix import LocalModel, RunLog
 from mach_backend.poc_policy import CallBudget
 from mach_backend.rich_patch import update_rich
+from mach_backend.solution_scope import solution_scope
 from mach_backend.source_policy import collect_status_map, require_citable_source
 
 FIELDS = ("stem", "options", "answer", "answerText", "truthValues", "explanation", "rubric")
@@ -501,6 +503,16 @@ ConfirmSolutionBody = Annotated[
 ]
 
 
+def prune_scoped_receipts(db):
+    """Chỉ dọn biên nhận đã hoàn tất sau 30 ngày; không xóa đề xuất đang chờ."""
+    cutoff = int(time.time() * 1000) - 30 * 24 * 60 * 60 * 1000
+    db.execute(
+        "DELETE FROM kv WHERE key LIKE 'scoped-patch:%' AND updated < ? "
+        "AND json_type(value, '$.receipt') = 'object'",
+        (cutoff,),
+    )
+
+
 def commit_questions(store, exam_id, proposal_id, reviewed: ReviewedSolution | None = None):
     key = "scoped-patch:" + str(proposal_id)
     with store.connect() as db:
@@ -511,13 +523,22 @@ def commit_questions(store, exam_id, proposal_id, reviewed: ReviewedSolution | N
         if entry.get("receipt"):
             return entry["receipt"]
         state, exam = store.exam(exam_id, db)
-        if sha256_json(exam) != entry["snapshot"]:
+        if entry.get("kind") == "solution" and entry.get("solutionScope"):
+            question_id = next(iter(entry["updates"]))
+            if solution_scope(exam, question_id, db=db) != entry["solutionScope"]:
+                raise AIError("stale_snapshot", "Câu hỏi hoặc nguồn liên quan đã đổi.")
+        elif sha256_json(exam) != entry["snapshot"]:
             raise AIError("stale_snapshot", "Đề đã đổi. Chưa áp dụng đề xuất sửa.")
         if reviewed is not None:
             if entry.get("kind") != "solution":
                 raise AIError("invalid_scope", "Chỉ được chỉnh các bước của đề xuất lời giải.")
             candidate = next(iter(entry["updates"].values()))
-            candidate.update(reviewed.model_dump())
+            edited = reviewed.model_dump()
+            for text in [edited["explanation"], *edited["solutionSteps"]]:
+                validate_math_markers(text)
+            candidate.update(edited)
+            candidate.pop("explanationDoc", None)
+            candidate.pop("solutionStepsDoc", None)
         label = (
             entry.get("message")
             if entry.get("kind") == "solution"
@@ -554,6 +575,7 @@ def commit_questions(store, exam_id, proposal_id, reviewed: ReviewedSolution | N
         store.put("state", state, db=db)
         receipt = {"examId": str(exam_id), "revision": revision}
         store.put(key, {"examId": str(exam_id), "receipt": receipt}, db=db)
+        prune_scoped_receipts(db)
         return receipt
 
 
@@ -1206,27 +1228,6 @@ def install_scoped_patch(
                         )
                         for i, r in enumerate(answers.reviews)
                     ):
-                        if len(questions) == len(answers.reviews) == 1:
-                            review = answers.reviews[0]
-                            proposed = questions[0].get("answer")
-                            if (
-                                isinstance(review, AnswerReview)
-                                and review.ordinal == 0
-                                and not review.uncertain
-                                and review.answer is not None
-                                and type(proposed) is int
-                                and 0 <= proposed <= 3
-                                and proposed != review.answer
-                                and review.optionVerdicts.count("correct") == 1
-                                and "unknown" not in review.optionVerdicts
-                                and review.optionVerdicts[review.answer] == "correct"
-                            ):
-                                raise AIError(
-                                    "answer_disagreement",
-                                    f"Lượt giải độc lập chưa khớp: bản nháp chọn "
-                                    f"{'ABCD'[proposed]}, lượt giải lại chọn "
-                                    f"{'ABCD'[review.answer]}. Chưa sửa đề.",
-                                )
                         raise AIError(
                             "answer_disagreement",
                             "Lượt giải độc lập chưa khớp hoặc phương án chưa có duy nhất "
@@ -1307,11 +1308,7 @@ def install_scoped_patch(
                     },
                     db=db,
                 )
-                db.execute(
-                    "DELETE FROM kv WHERE key IN (SELECT key FROM kv "
-                    "WHERE key LIKE 'scoped-patch:%' "
-                    "ORDER BY rowid DESC LIMIT -1 OFFSET 50)"
-                )
+                prune_scoped_receipts(db)
         return {
             **draft.model_dump(mode="json"),
             "confirmationId": str(proposal_id) if proposal_id else None,

@@ -65,3 +65,27 @@ export function evaluateMathExpression(latex,x){let s=String(latex).replace(/\\(
 export function verifyQuestionMath(q){const base=verifyPolynomialQuestion(q),claims=[];for(const part of mathParts(q.explanation)){if(!part.latex)continue;const re=/(?:^|[,;]|\\quad|\\text\{[^}]*\}|\\Rightarrow|\\Leftrightarrow)\s*x(?:_\{?\d+\}?)?\s*=\s*(.+)$/;const m=part.latex.match(re);if(!m)continue;try{claims.push(evaluateMathExpression(m[1],0));}catch{}}
 let checked=0;const stemConstraints=mathParts(q.stem).filter(p=>p.latex&&p.latex.includes('x')&&p.latex.includes('='));const constraints=stemConstraints.length?stemConstraints:mathParts(q.explanation);for(const part of constraints){if(!part.latex||!part.latex.includes('x')||!part.latex.includes('='))continue;const sides=part.latex.split('=');if(sides.length!==2||/^\s*x(?:_\{?\d+\}?)?\s*$/.test(sides[0]))continue;for(const x of claims){let a,b;try{a=evaluateMathExpression(sides[0],x);b=evaluateMathExpression(sides[1],x);}catch{continue;}checked++;if(Math.abs(a-b)>1e-6*Math.max(1,Math.abs(a),Math.abs(b)))throw Error('Thay nghiệm '+x+' vào phương trình chưa khớp hai vế. Cần tính lại lời giải.');}if(checked&&!stemConstraints.length)break;}
 return {...base,substitutionChecks:checked,...(checked?{supported:true,method:base.supported?base.method+' + thay nghiệm': 'Thay nghiệm vào phương trình bằng bộ tính tại máy'}:{})};}
+
+// Tài liệu nguồn: chỉ render công thức có dấu phân cách, không đoán lại nội dung OCR.
+export function sourceTextHTML(text) {
+ const normalized=String(text||'').normalize('NFC').replace(/\r\n?/g,'\n');
+ return mathParts(normalized).map(part=>{
+  if(part.latex)return katex.renderToString(part.latex,{throwOnError:false,trust:false,displayMode:part.display,strict:'ignore'});
+  return plainSegmentHTML(part.text.replace(/\n{3,}/g,'\n\n')).replace(/\^\{([^{}<>\n]{1,40})\}/g,'<sup>$1</sup>').replace(/_\{([^{}<>\n]{1,40})\}/g,'<sub>$1</sub>');
+ }).join('');
+}
+export function sourcePageHTML(page) {
+ const blocks=Array.isArray(page?.blocks)?page.blocks:[];
+ const text=String(page?.text||'').normalize('NFC').trim();
+ // Bản đã sửa có thể không còn khớp tọa độ/các khối của OCR cũ.
+ if(!blocks.length || blocks.map(b=>String(b.text||'')).join('\n\n').normalize('NFC').trim()!==text)return sourceTextHTML(text);
+ const corrections=Array.isArray(page?.sourceCorrections)?page.sourceCorrections:[];
+ const notice=corrections.length?'<aside class="source-caption" role="note"><strong>Đã sửa lỗi trong bản gốc:</strong>'+corrections.map(c=>'<p>'+sourceTextHTML([c.location,c.original+' → '+c.corrected,c.reason].filter(Boolean).join(' — '))+'</p>').join('')+'</aside>':'';
+ return blocks.map(block=>{
+  const value=String(block.text||'');
+  if(block.type==='SectionHeader')return '<h3>'+sourceTextHTML(value)+'</h3>';
+  if(block.type==='Equation')return '<div class="source-equation">'+sourceTextHTML(mathParts(value).some(p=>p.latex)?value:'$$'+value+'$$')+'</div>';
+  if(block.type==='Table' && value.includes('\t'))return '<div class="source-table-scroll"><table><tbody>'+value.split('\n').filter(row=>row.trim()).map(row=>'<tr>'+row.split('\t').map(cell=>'<td>'+sourceTextHTML(cell)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+  return '<p'+(block.type==='Caption'?' class="source-caption"':'')+'>'+sourceTextHTML(value)+'</p>';
+ }).join('')+notice;
+}

@@ -53,72 +53,20 @@ def _build_test_app(
     return TestClient(app), connect
 
 
-def test_campaign_crud_link_exam_and_trash_exclusion(tmp_path: Path):
-    state_box: dict[str, Any] = {
-        "state": {
-            "exams": [
-                {"id": "ex-1", "title": "Đề 1", "questions": [{"id": "q1"}]},
-                {"id": "ex-2", "title": "Đề 2", "questions": [{"id": "q2"}]},
-                {"id": "ex-3", "title": "Đề 3", "questions": [{"id": "q3"}]},
-            ],
-            "trash": [],
-        }
-    }
-    client, _ = _build_test_app(tmp_path, state_box)
-
-    # Tạo chiến dịch 10 đề
-    res = client.post(
-        "/api/campaigns",
-        json={
-            "title": "Bộ 10 đề ôn tập Toán 9",
-            "subject": "Toán",
-            "grade": "9",
-            "targetCount": 10,
-            "examIds": ["ex-1"],
-            "note": "Ôn thi vào 10",
-        },
-    )
-    assert res.status_code == 201
-    camp = res.json()["campaign"]
-    cid = camp["id"]
-    assert camp["completedCount"] == 1
-    assert camp["remainingCount"] == 9
-    assert camp["nextOrdinal"] == 2
-
-    # Liên kết thêm đề 2 và đề 3
-    r2 = client.post(f"/api/campaigns/{cid}/link-exam", json={"examId": "ex-2"})
-    assert r2.status_code == 200
-    assert r2.json()["campaign"]["completedCount"] == 2
-    assert r2.json()["campaign"]["nextOrdinal"] == 3
-
-    r3 = client.post(f"/api/campaigns/{cid}/link-exam", json={"examId": "ex-3"})
-    assert r3.status_code == 200
-    assert r3.json()["campaign"]["completedCount"] == 3
-    assert r3.json()["campaign"]["remainingCount"] == 7
-    assert r3.json()["campaign"]["nextOrdinal"] == 4
-
-    # Chuyển ex-2 vào trash -> completedCount tự giảm còn 2
-    state_box["state"]["trash"] = [{"id": "ex-2", "title": "Đề 2"}]
-    listed = client.get("/api/campaigns")
-    assert listed.status_code == 200
-    c_after = listed.json()["campaigns"][0]
-    assert c_after["completedCount"] == 2
-    assert c_after["remainingCount"] == 8
-    assert c_after["nextOrdinal"] == 3
-
-    # Cập nhật PATCH
-    patched = client.patch(
-        f"/api/campaigns/{cid}", json={"targetCount": 5, "note": "Rút gọn còn 5 đề"}
-    )
-    assert patched.status_code == 200
-    assert patched.json()["campaign"]["targetCount"] == 5
-    assert patched.json()["campaign"]["remainingCount"] == 3
-
-    # Xóa DELETE
-    deleted = client.delete(f"/api/campaigns/{cid}")
-    assert deleted.status_code == 200
-    assert deleted.json()["deleted"] is True
-    assert client.get("/api/campaigns").json()["campaigns"] == []
+def test_campaign_routes_removed_without_mutating_exams(tmp_path: Path):
+    state_box = {"state": {"exams": [{"id": "ex-1", "title": "Đề giữ nguyên"}], "trash": []}}
+    client, connect = _build_test_app(tmp_path, state_box)
+    for method, path in (
+        ("GET", "/api/campaigns"),
+        ("POST", "/api/campaigns"),
+        ("PATCH", "/api/campaigns/old"),
+        ("DELETE", "/api/campaigns/old"),
+        ("POST", "/api/campaigns/old/link-exam"),
+    ):
+        assert client.request(method, path, json={"examId": "ex-1"}).status_code == 404
+    assert state_box["state"]["exams"] == [{"id": "ex-1", "title": "Đề giữ nguyên"}]
+    with connect() as db:
+        assert db.execute("SELECT count(*) FROM exam_campaigns").fetchone()[0] == 0
 
 
 def test_owner_isolation_for_campaigns_and_reminders(tmp_path: Path):
@@ -130,7 +78,8 @@ def test_owner_isolation_for_campaigns_and_reminders(tmp_path: Path):
         headers={"x-test-owner": "owner-a"},
         json={"title": "Chiến dịch A", "targetCount": 4},
     )
-    cid = c_res.json()["campaign"]["id"]
+    assert c_res.status_code == 404
+    cid = "old-campaign"
 
     r_res = client.post(
         "/api/reminders",
@@ -140,9 +89,7 @@ def test_owner_isolation_for_campaigns_and_reminders(tmp_path: Path):
     rid = r_res.json()["reminder"]["id"]
 
     # Owner B không thấy dữ liệu của Owner A
-    assert (
-        client.get("/api/campaigns", headers={"x-test-owner": "owner-b"}).json()["campaigns"] == []
-    )
+    assert client.get("/api/campaigns", headers={"x-test-owner": "owner-b"}).status_code == 404
     assert (
         client.get("/api/reminders", headers={"x-test-owner": "owner-b"}).json()["reminders"] == []
     )
@@ -210,7 +157,7 @@ def test_reminders_done_and_snooze(tmp_path: Path):
     assert active_only.json()["reminders"] == []
 
 
-def test_proactive_digest_all_four_signals(tmp_path: Path):
+def test_proactive_digest_keeps_review_and_reminders_without_retired_signals(tmp_path: Path):
     now_ms = 1_760_100_000_000  # mốc cố định deterministic
     hour_ms = 3_600_000
     state_box: dict[str, Any] = {
@@ -281,16 +228,15 @@ def test_proactive_digest_all_four_signals(tmp_path: Path):
     # Kiểm tra trước khi có bảng exam_rooms -> pendingRoomGrading an toàn = 0
     digest1 = client.get(f"/api/proactive/digest?reviewThresholdHours=18&nowMs={now_ms}").json()
     assert digest1["pendingRoomGrading"] == {"count": 0, "rooms": []}
-    assert len(digest1["activeCampaigns"]) == 1
-    assert digest1["activeCampaigns"][0]["message"] == "Đã xong 3/10 đề — Bấm soạn tiếp đề 4"
+    assert digest1["activeCampaigns"] == []
     assert len(digest1["nextDayReviewNudges"]) == 1
     assert digest1["nextDayReviewNudges"][0]["examId"] == "ex-1"
     assert digest1["nextDayReviewNudges"][0]["draftQuestionCount"] == 1
     assert (
-        len(digest1["urgentDeadlines"]) == 2
-    )  # 1 campaign due in 12h + 1 overdue reminder (snoozed excluded)
+        len(digest1["urgentDeadlines"]) == 1
+    )  # Chỉ nhắc lịch quá hạn; không còn chiến dịch, nhắc đã hoãn được loại
     assert digest1["urgentDeadlines"][0]["overdue"] is True
-    assert digest1["badgeCount"] == 4
+    assert digest1["badgeCount"] == 2
     assert "thầy cô" in digest1["greeting"]
 
     # Bổ sung bảng exam_rooms & room_attempts có 2 bài tự luận chờ chấm
@@ -313,9 +259,10 @@ def test_proactive_digest_all_four_signals(tmp_path: Path):
         )
 
     digest2 = client.get(f"/api/proactive/digest?reviewThresholdHours=18&nowMs={now_ms}").json()
-    assert digest2["pendingRoomGrading"]["count"] == 2
-    assert digest2["pendingRoomGrading"]["rooms"][0]["roomCode"] == "ABC234"
-    assert digest2["badgeCount"] == 5
+    assert digest2["pendingRoomGrading"] == {"count": 0, "rooms": []}
+    assert digest2["badgeCount"] == 2
+    with connect() as db:
+        assert db.execute("SELECT count(*) FROM room_attempts").fetchone()[0] == 3
 
 
 def test_workspace_backup_and_restore_campaigns_and_reminders(tmp_path: Path):

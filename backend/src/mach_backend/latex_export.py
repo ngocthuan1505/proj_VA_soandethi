@@ -360,40 +360,6 @@ def _sanitize_exam_for_student(exam: dict[str, Any]) -> dict[str, Any]:
     return copied
 
 
-def _resolve_header_settings(
-    exam: dict[str, Any], header_config: dict[str, Any] | None
-) -> tuple[bool, str, str]:
-    raw_layout = exam.get("layout")
-    layout: dict[str, Any] = raw_layout if isinstance(raw_layout, dict) else {}
-    raw_layout_hc = layout.get("headerConfig")
-    layout_hc: dict[str, Any] = raw_layout_hc if isinstance(raw_layout_hc, dict) else {}
-    cfg: dict[str, Any] = {
-        **layout_hc,
-        **(header_config if isinstance(header_config, dict) else {}),
-    }
-
-    if "officialHeader" in cfg and cfg["officialHeader"] is not None:
-        official = bool(cfg["officialHeader"])
-    elif "officialHeader" in layout and layout["officialHeader"] is not None:
-        official = bool(layout["officialHeader"])
-    elif isinstance(header_config, dict) and (
-        str(header_config.get("department") or "").strip()
-        or str(header_config.get("school") or "").strip()
-    ):
-        official = True
-    else:
-        official = False
-
-    if not official:
-        return False, "", ""
-
-    dept_raw = cfg.get("department") if "department" in cfg else exam.get("department")
-    school_raw = cfg.get("school") if "school" in cfg else exam.get("school")
-    department = str(dept_raw or "").strip()
-    school = str(school_raw or "").strip()
-    return True, department, school
-
-
 def _format_marks(text: str, marks: list[dict[str, Any]]) -> str:
     rendered = text
     for mark in marks:
@@ -1420,6 +1386,10 @@ def export_exam_latex(
 def _load_exam_from_store(store: Any, exam_id: str) -> dict[str, Any] | None:
     if store is None or not exam_id:
         return None
+    if hasattr(store, "read_single_exam") and callable(store.read_single_exam):
+        res = store.read_single_exam(exam_id)
+        if isinstance(res, dict):
+            return res
     if hasattr(store, "exam") and callable(store.exam):
         res = store.exam(exam_id)
         if isinstance(res, tuple) and len(res) == 2 and isinstance(res[1], dict):

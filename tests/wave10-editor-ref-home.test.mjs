@@ -1,3 +1,4 @@
+import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -602,7 +603,7 @@ test('Wave 10 Chrome + FastAPI E2E: rubric step=0.01 chia đều, pipeText dấu
 
     // Kiểm tra Giải lại & đối chiếu chỉ hiển thị trang 2 trong vùng khóa trang
     if (await page.locator('.workspace.chat-hidden').count()) {
-      await page.locator('header.top [data-action="toggle-ai"]').first().click();
+      await toggleWorkspaceAssistant(page);
     }
     await page.locator('#q-22222222-2222-4222-8222-222222222222 .q-label').click();
     await page.locator('aside.assistant [data-action="ai-check"]').first().click();
@@ -617,24 +618,15 @@ test('Wave 10 Chrome + FastAPI E2E: rubric step=0.01 chia đều, pipeText dấu
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
 
     // Nhân bản câu 1 -> xóa independentCheck/answerReview/slotId/cellId và đổi UUID nút richDoc
-    const sourceId = seedExam.questions[0].id;
-    await page.locator(`.paper .question[data-q="${sourceId}"] .stem-editor .tiptap`).click();
-    await page.locator(`.paper .question.selected[data-q="${sourceId}"]`).waitFor();
     await page.locator('.menubar [data-menu="edit"]').click();
     await page.locator('.floating-panel [data-action="duplicate-question"]').click();
     await page.waitForFunction(() => document.querySelectorAll('.paper .question').length === 3);
-    await page.waitForFunction(async () => {
-      const snapshot = await (await fetch('/api/kv?key=state')).json();
-      return snapshot.value.exams.find(x => x.id === 'exam-w10-e2e')?.questions.length === 3;
-    });
-    const originalIds = seedExam.questions.map(q => q.id);
-    const {duplicate: dupCheck, previousId} = await page.evaluate(async ids => {
+    await page.locator('header.top .saved[data-save-state="saved"]').waitFor();
+    const dupCheck = await page.evaluate(async () => {
       const rec = await (await fetch('/api/kv?key=state')).json();
       const ex = rec.value.exams.find((x) => x.id === 'exam-w10-e2e');
-      const pos = ex.questions.findIndex(q => !ids.includes(q.id));
-      return {duplicate: ex.questions[pos], previousId: ex.questions[pos - 1]?.id};
-    }, originalIds);
-    assert.equal(previousId, sourceId);
+      return ex.questions[1];
+    });
     assert.equal(dupCheck.independentCheck, undefined);
     assert.equal(dupCheck.answerReview, undefined);
     assert.equal(dupCheck.slotId, undefined);

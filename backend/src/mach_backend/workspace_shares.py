@@ -16,7 +16,7 @@ from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from mach_backend.ai_contract import AIError
@@ -162,17 +162,23 @@ def search_text(value: str) -> str:
     return " ".join("".join(c for c in normalized if not unicodedata.combining(c)).split())
 
 
-def _snapshot_search_blob(snapshot_json: str) -> str:
-    try:
-        exam = json.loads(snapshot_json)
-    except ValueError:
-        return ""
+def _exam_search_blob(exam: dict[str, Any]) -> str:
     parts = [str(exam.get("title") or ""), str((exam.get("quote") or {}).get("text") or "")]
     for question in exam.get("questions") or []:
         if isinstance(question, dict):
             parts.append(str(question.get("stem") or ""))
             parts.extend(str(opt or "") for opt in (question.get("options") or []))
     return search_text(" ".join(parts))
+
+
+def _snapshot_search_blob(snapshot_json: str) -> str:
+    try:
+        exam = json.loads(snapshot_json)
+    except ValueError:
+        return ""
+    if not isinstance(exam, dict):
+        return ""
+    return _exam_search_blob(exam)
 
 
 class ShareRequest(BaseModel):
@@ -302,6 +308,14 @@ def install_shares(
                 db.execute(
                     f"ALTER TABLE community_listings ADD COLUMN {col} TEXT NOT NULL DEFAULT ''"
                 )
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS shared_view_counts( token TEXT PRIMARY KEY, "
+            "views INTEGER NOT NULL DEFAULT 0)"
+        )
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS shared_student_html("
+            "token TEXT PRIMARY KEY, html TEXT NOT NULL)"
+        )
         db.execute("""CREATE TABLE IF NOT EXISTS community_clone_audit(
             clone_id TEXT PRIMARY KEY, source_token TEXT NOT NULL,
             source_exam_id TEXT NOT NULL, author_id TEXT NOT NULL,
@@ -342,14 +356,14 @@ def install_shares(
             raise HTTPException(400, "Kho chung cần chế độ có tài khoản.")
         if body.team and body.community:
             raise HTTPException(400, "Chọn kho chung hoặc kho cộng đồng.")
-        if body.community and body.consentPublic is False:
+        if body.community and (
+            body.consentPublic is False or (body.answers and body.consentPublic is not True)
+        ):
             raise AIError(
                 "consent_required",
                 "Cần xác nhận đồng ý công bố công khai trước khi đăng lên kho cộng đồng.",
                 http_status=400,
             )
-        if body.community and body.answers:
-            raise AIError("invalid_share", "Kho cộng đồng chỉ nhận bản học sinh.")
         _, exam = read_exam(request, str(body.examId))
         if exam.get("revision") != body.baseRevision:
             raise AIError("stale_snapshot", "Đề đã thay đổi. Mở lại Chia sẻ để chọn bản mới.")
@@ -455,17 +469,22 @@ def install_shares(
                 "SELECT token,owner,snapshot,created,allow_copy,answers FROM shared_snapshots "
                 "WHERE team_only=1 AND revoked=0 ORDER BY created DESC,token"
             ).fetchall()
+        needle = search_text(q)
+        subject_needle = search_text(subject) if subject else ""
+        grade_clean = grade.strip()
+        offset = (page - 1) * PAGE_SIZE
+        limit_needed = offset + PAGE_SIZE + 1
         exams = []
         for token, author, raw, created, allow_copy, answers in rows:
-            exam = json.loads(raw)
             if mine and author != current:
                 continue
-            if subject and search_text(subject) != search_text(str(exam.get("subject") or "")):
+            exam = json.loads(raw)
+            if subject_needle and subject_needle != search_text(str(exam.get("subject") or "")):
                 continue
             exam_grade = str(exam.get("grade") or "").strip()
-            if grade and exam_grade != grade.strip():
+            if grade_clean and exam_grade != grade_clean:
                 continue
-            if search_text(q) not in _snapshot_search_blob(raw):
+            if needle and needle not in _exam_search_blob(exam):
                 continue
             exams.append(
                 {
@@ -480,7 +499,8 @@ def install_shares(
                     "mine": author == current,
                 }
             )
-        offset = (page - 1) * PAGE_SIZE
+            if len(exams) >= limit_needed:
+                break
         return {
             "exams": exams[offset : offset + PAGE_SIZE],
             "page": page,
@@ -519,6 +539,31 @@ def install_shares(
             ]
         }
 
+    def file_catalog():
+        root = Path(__file__).resolve().parents[3] / ".data" / "community-files"
+        manifest = root / "catalog.json"
+        return root, json.loads(manifest.read_text(encoding="utf-8")) if manifest.exists() else []
+
+    @app.get("/api/community-files")
+    def community_files(request: Request):
+        owner(request)
+        _, items = file_catalog()
+        return {"exams": items}
+
+    @app.get("/api/community-files/{file_id}")
+    def community_file(file_id: str, request: Request):
+        owner(request)
+        root, items = file_catalog()
+        item = next((item for item in items if item["token"] == file_id), None)
+        if not item:
+            raise HTTPException(404, "Không tìm thấy tài liệu.")
+        path = root / item["filename"]
+        if path.resolve().parent != root.resolve() or not path.is_file():
+            raise HTTPException(404, "Không tìm thấy tài liệu.")
+        return FileResponse(
+            path, media_type=item["mime"], headers={"Cache-Control": "private, max-age=3600"}
+        )
+
     @app.get("/api/community-exams")
     def community_exams(
         request: Request,
@@ -529,63 +574,68 @@ def install_shares(
         chapter: str = Query("", max_length=200),
         scope: Literal["title", "content"] = Query("title"),
         page: int = Query(1, ge=1, le=10000),
+        mine: bool = False,
+        sort: Literal["newest", "oldest", "questions"] = Query("newest"),
     ):
-        owner(request)
+        viewer = owner(request)
         needle = search_text(q)
         offset = (page - 1) * PAGE_SIZE
+        content_search = scope == "content" and bool(needle)
+        ordering = {
+            "newest": "s.created DESC,c.token",
+            "oldest": "s.created ASC,c.token",
+            "questions": "c.question_count DESC,s.created DESC,c.token",
+        }[sort]
         with connect() as db:
-            if scope == "content" and needle:
-                # Bản công khai đã strip answers=0 ở snapshot(), tìm thân đề vẫn giữ 0 rò đáp án.
-                candidates = db.execute(
-                    "SELECT c.token,c.title,c.subject,c.grade,c.question_count,"
-                    "s.created,s.allow_copy,c.series,c.chapter,c.search_title,s.snapshot "
-                    "FROM community_listings c JOIN shared_snapshots s ON c.token=s.token "
-                    "WHERE s.revoked=0 AND s.answers=0 "
-                    "AND (? = '' OR c.search_subject = ?) AND (? = '' OR c.grade = ?) "
-                    "AND (? = '' OR instr(c.search_series, ?) > 0) "
-                    "AND (? = '' OR instr(c.search_chapter, ?) > 0) "
-                    "ORDER BY s.created DESC,c.token",
-                    (
-                        subject.strip(),
-                        search_text(subject),
-                        grade.strip(),
-                        grade.strip(),
-                        series.strip(),
-                        search_text(series),
-                        chapter.strip(),
-                        search_text(chapter),
-                    ),
-                ).fetchall()
-                matched = [
-                    r[:9]
-                    for r in candidates
-                    if needle in r[9] or needle in _snapshot_search_blob(r[10])
-                ]
-                rows = matched[offset : offset + PAGE_SIZE + 1]
+            # Không tải snapshot khi chỉ xem danh sách; tìm nội dung đọc từng dòng,
+            # dừng ngay khi đủ trang và một dòng kiểm tra hasMore.
+            extra = ",s.snapshot" if content_search else ""
+            author_sql = (
+                "COALESCE((SELECT name FROM users WHERE id=s.owner), 'Tài khoản đã xóa')"
+                if team_enabled
+                else "'Người dùng tại máy'"
+            )
+            sql = (
+                "SELECT c.token,c.title,c.subject,c.grade,c.question_count,"
+                "s.created,s.allow_copy,c.series,c.chapter,s.owner,c.search_title,"
+                + author_sql
+                + ",s.answers"
+                + extra
+                + " FROM community_listings c JOIN shared_snapshots s ON c.token=s.token "
+                "WHERE s.revoked=0 AND s.team_only=0 "
+                "AND (? = 0 OR s.owner = ?) "
+                "AND (? = '' OR c.search_subject = ?) AND (? = '' OR c.grade = ?) "
+                "AND (? = '' OR instr(c.search_series, ?) > 0) "
+                "AND (? = '' OR instr(c.search_chapter, ?) > 0) "
+                "AND instr(c.search_title, ?) > 0 ORDER BY " + ordering
+            )
+            params = (
+                mine,
+                viewer,
+                subject.strip(),
+                search_text(subject),
+                grade.strip(),
+                grade.strip(),
+                series.strip(),
+                search_text(series),
+                chapter.strip(),
+                search_text(chapter),
+                "" if content_search else needle,
+            )
+            if content_search:
+                rows = []
+                matched = 0
+                for row in db.execute(sql, params):
+                    if needle not in row[10] and needle not in _snapshot_search_blob(row[13]):
+                        continue
+                    if matched >= offset:
+                        rows.append(row)
+                    matched += 1
+                    if len(rows) > PAGE_SIZE:
+                        break
             else:
                 rows = db.execute(
-                    "SELECT c.token,c.title,c.subject,c.grade,c.question_count,"
-                    "s.created,s.allow_copy,c.series,c.chapter "
-                    "FROM community_listings c JOIN shared_snapshots s ON c.token=s.token "
-                    "WHERE s.revoked=0 AND s.answers=0 "
-                    "AND instr(c.search_title, ?) > 0 "
-                    "AND (? = '' OR c.search_subject = ?) AND (? = '' OR c.grade = ?) "
-                    "AND (? = '' OR instr(c.search_series, ?) > 0) "
-                    "AND (? = '' OR instr(c.search_chapter, ?) > 0) "
-                    "ORDER BY s.created DESC,c.token LIMIT ? OFFSET ?",
-                    (
-                        needle,
-                        subject.strip(),
-                        search_text(subject),
-                        grade.strip(),
-                        grade.strip(),
-                        series.strip(),
-                        search_text(series),
-                        chapter.strip(),
-                        search_text(chapter),
-                        PAGE_SIZE + 1,
-                        offset,
-                    ),
+                    sql + " LIMIT ? OFFSET ?", (*params, PAGE_SIZE + 1, offset)
                 ).fetchall()
         return JSONResponse(
             {
@@ -600,6 +650,9 @@ def install_shares(
                         "questions": r[4],
                         "created": r[5],
                         "allowCopy": bool(r[6]),
+                        "mine": r[9] == viewer,
+                        "author": r[11],
+                        "answers": bool(r[12]),
                     }
                     for r in rows[:PAGE_SIZE]
                 ],
@@ -820,6 +873,44 @@ def install_shares(
             ).fetchall()
         return {r[0]: r[1] for r in rows}
 
+    @app.get("/api/share/stats/{token}")
+    def shared_stats(token: str, request: Request):
+        read(token, request)
+        with connect() as db:
+            views = db.execute(
+                "SELECT views FROM shared_view_counts WHERE token=?", (token,)
+            ).fetchone()
+            uses = db.execute(
+                "SELECT COUNT(*) FROM community_clone_audit WHERE source_token=?", (token,)
+            ).fetchone()
+        return JSONResponse(
+            {"views": views[0] if views else 0, "uses": uses[0]},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get("/api/share/preview/{token}")
+    def shared_preview(token: str, request: Request):
+        row = read(token, request)
+        exam = snapshot(json.loads(row[0]), False)
+        preview = {
+            key: exam.get(key)
+            for key in (
+                "id",
+                "revision",
+                "title",
+                "school",
+                "subject",
+                "grade",
+                "minutes",
+                "instructions",
+            )
+        }
+        preview["questions"] = [
+            {key: question[key] for key in ("id", "stem", "options") if key in question}
+            for question in exam.get("questions", [])[:4]
+        ]
+        return JSONResponse({"exam": preview}, headers={"Cache-Control": "no-store"})
+
     @app.get("/api/share/read/{token}")
     def shared_data(token: str, request: Request):
         row = read(token, request)
@@ -866,7 +957,7 @@ def install_shares(
         )
 
     @app.get("/s/{token}")
-    def view(token: str, request: Request):
+    def view(token: str, request: Request, mode: str = "teacher"):
         try:
             row = read(token, request)
         except HTTPException as exc:
@@ -879,6 +970,12 @@ def install_shares(
                 status_code=exc.status_code,
                 headers=headers,
             )
+        with connect() as db:
+            db.execute(
+                "INSERT INTO shared_view_counts(token,views) VALUES(?,1) "
+                "ON CONFLICT(token) DO UPDATE SET views=views+1",
+                (token,),
+            )
         copy = (
             '<a href="/?copy=' + html.escape(token, quote=True) + '">Tạo bản sao riêng</a>'
             if row[3]
@@ -888,10 +985,36 @@ def install_shares(
             '<nav class="shared-bar" aria-label="Bản chia sẻ"><div><b>Bản chia sẻ · chỉ xem</b>'
             "<span>Bản "
             + str(row[4])
-            + (" · Có đáp án" if row[2] else " · Bản học sinh")
+            + (" · Có đáp án" if row[2] and mode != "student" else " · Bản học sinh")
             + "</span></div><div>"
             + copy
             + '<button type="button" onclick="window.print()">In bản này</button></div></nav>'
         )
-        content = _inject_shared_head_and_bar(row[1], bar)
+        content = row[1]
+        if mode == "student" and row[2]:
+            with connect() as db:
+                cached = db.execute(
+                    "SELECT html FROM shared_student_html WHERE token=?", (token,)
+                ).fetchone()
+            if cached:
+                content = cached[0]
+            else:
+                with tempfile.TemporaryDirectory(prefix="exam-student-") as temp:
+                    output = export_file(
+                        {
+                            "type": "exam",
+                            "format": "html",
+                            "teacher": False,
+                            "exam": snapshot(json.loads(row[0]), False),
+                        },
+                        Path(temp),
+                        "",
+                    )
+                    content = (Path(temp) / output["filename"]).read_text(encoding="utf-8")
+                with connect() as db:
+                    db.execute(
+                        "INSERT OR IGNORE INTO shared_student_html(token,html) VALUES(?,?)",
+                        (token, content),
+                    )
+        content = _inject_shared_head_and_bar(content, bar)
         return HTMLResponse(content, headers=dict(_SHARED_HTML_HEADERS))

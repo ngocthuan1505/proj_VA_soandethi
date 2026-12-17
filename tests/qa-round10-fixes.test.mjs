@@ -78,6 +78,7 @@ test('Round 10 Chrome + FastAPI: ma trận không NaN/lặp cảnh báo, Priorit
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
     await page.goto(`${base}/#workspace`, {waitUntil: 'domcontentloaded'});
+    await page.locator('.document-outline-toggle').click();
     await page.locator('.sidebar [data-tab="outline"]').click();
     await page.locator('.sidebar .outline-item .outline-title').first().waitFor({state: 'visible'});
 
@@ -96,7 +97,7 @@ test('Round 10 Chrome + FastAPI: ma trận không NaN/lặp cảnh báo, Priorit
     assert.equal(String(outlineAudit.lineClamp), '2');
 
     // 4b. diffText trong quotes không tô <mark> quanh khoảng trắng ngang
-    await page.locator('.menubar [data-menu="tools"]').click();
+    await page.locator('.menubar [data-menu="insert"]').click();
     await page.locator('.floating-panel [data-action="quotes"]').click();
     await page.locator('.version-text').first().waitFor({state: 'visible'});
     const diffAudit = await page.evaluate(() => {

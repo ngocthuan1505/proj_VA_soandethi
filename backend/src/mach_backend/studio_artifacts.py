@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import math
 import re
 import sqlite3
 import time
 import unicodedata
+from collections import deque
 from collections.abc import Awaitable, Callable, Collection, Mapping
 from contextlib import AbstractContextManager
 from copy import deepcopy
@@ -370,8 +372,14 @@ def _extract_source_facts(
 
         if not pages_collected:
             continue
-        sources_meta.append({"sourceId": sid, "name": name, "version": version})
+        origin = server_doc or item
+        catalog = origin.get("catalog") is True or origin.get("sourceOrigin") == "lesson_catalog"
+        metadata = {"sourceId": sid, "name": name, "version": version}
+        if catalog:
+            metadata["catalog"] = True
+        sources_meta.append(metadata)
         for pno, heading, text in pages_collected:
+            page_text = unicodedata.normalize("NFC", " ".join(text.split()))
             clean_heading = unicodedata.normalize("NFC", heading) if heading else name
             for sent in _SENTENCE_SPLIT_RE.split(text):
                 clean_sent = unicodedata.normalize("NFC", " ".join(sent.split()).strip())
@@ -381,10 +389,10 @@ def _extract_source_facts(
                             "sourceId": sid,
                             "sourceName": name,
                             "sourceVersion": version,
-                            "page": pno,
+                            "page": None if catalog else pno,
                             "heading": clean_heading,
                             "text": clean_sent,
-                            "pageText": " ".join(text.split()),
+                            "pageText": page_text,
                         }
                     )
 
@@ -448,16 +456,17 @@ def _ground_generated_items(
     for item in payload[key]:
         if not isinstance(item, dict):
             continue
-        quote = " ".join(str(item.get("quote") or "").split())
+        quote = unicodedata.normalize("NFC", " ".join(str(item.get("quote") or "").split()))
         source_id = str(item.get("sourceId") or "").strip()
         page = item.get("page")
         matches = [
             fact
             for fact in facts
-            if (not source_id or fact["sourceId"] == source_id)
-            and (page is None or fact["page"] == page)
+            if fact["sourceId"] == source_id
+            and (type(page) is int or page is None)
+            and fact["page"] == page
             and quote
-            and quote in fact.get("pageText", fact["text"])
+            and quote in unicodedata.normalize("NFC", " ".join(str(fact["text"]).split()))
         ]
         if not matches:
             raise AIError(
@@ -470,7 +479,7 @@ def _ground_generated_items(
             sourceId=fact["sourceId"],
             sourceVersion=fact["sourceVersion"],
             page=fact["page"],
-            quote=quote,
+            quote=quote if page is not None else "",
         )
     return payload
 
@@ -486,18 +495,38 @@ def _verify_artifact_quote(item: Mapping[str, Any], exam: Mapping[str, Any]) -> 
         ),
         None,
     )
-    if doc is None:
+    if not source_id or source_id == "exam-questions":
         return
+    if doc is None or str(doc.get("version") or 1) != str(item.get("sourceVersion")):
+        raise AIError(
+            "stale_snapshot",
+            "Tài liệu nguồn đã thay đổi hoặc bị gỡ. Hãy tạo lại học liệu.",
+            http_status=409,
+        )
     quote = " ".join(str(item.get("quote") or "").split())
     page = item.get("page")
     pages = doc.get("pages")
-    if not isinstance(pages, list):
-        pages = [{"number": 1, "text": doc.get("text") or ""}]
+    if page is None and not quote:
+        return
+    if not pages:
+        pages = [
+            {
+                "number": doc.get("page") or doc.get("pageNumber") or 1,
+                "text": doc.get("text")
+                or doc.get("content")
+                or doc.get("excerpt")
+                or doc.get("sourceText")
+                or "",
+            }
+        ]
     verified = any(
         isinstance(p, dict)
         and (p.get("number") or idx) == page
-        and quote
-        and quote in " ".join(str(p.get("text") or "").split())
+        and (
+            not quote
+            or unicodedata.normalize("NFC", quote)
+            in unicodedata.normalize("NFC", " ".join(str(p.get("text") or "").split()))
+        )
         for idx, p in enumerate(pages, 1)
     )
     if not verified:
@@ -567,6 +596,7 @@ def _build_flashcards_local(
                 "id": f"fc-{idx}",
                 "front": front,
                 "back": back,
+                "quote": text if fact["page"] is not None else "",
                 "sourceId": fact["sourceId"],
                 "sourceVersion": fact["sourceVersion"],
                 "page": fact["page"],
@@ -616,6 +646,7 @@ def _build_draft_quiz_local(
         # Xoay vị trí đáp án đúng ổn định để không luôn nằm ở A
         rotated = options[-answer_idx:] + options[:-answer_idx] if answer_idx else options
         actual_ans = rotated.index(correct)
+        location = f"trang {fact['page']}" if fact["page"] is not None else "mục lục/YCCĐ"
         questions.append(
             {
                 "id": str(uuid4()),
@@ -624,15 +655,16 @@ def _build_draft_quiz_local(
                 "points": round(10.0 / max(1, min(len(facts), count)), 2),
                 "topic": fact["heading"][:120],
                 "stem": (
-                    f"Theo tài liệu '{fact['sourceName']}' (trang {fact['page']}), "
+                    f"Theo tài liệu '{fact['sourceName']}' ({location}), "
                     f"nhận định nào sau đây là chính xác về '{fact['heading']}'?"
                 ),
                 "options": rotated,
                 "answer": actual_ans,
+                "quote": correct if fact["page"] is not None else "",
                 "answerKnown": True,
                 "explanation": (
                     f"Dẫn chứng trực tiếp từ {fact['sourceName']} "
-                    f"(v{fact['sourceVersion']}, trang {fact['page']}): {correct}"
+                    f"(v{fact['sourceVersion']}, {location}): {correct}"
                 ),
                 "sourceId": fact["sourceId"],
                 "sourceVersion": fact["sourceVersion"],
@@ -732,6 +764,68 @@ def _extract_studio_json(raw_content: Any) -> Any:
     )
 
 
+STUDIO_MAX_FACTS = 80
+STUDIO_FACT_CHAR_BUDGET = 24000
+
+
+def _select_studio_facts(facts, title):
+    """Phân bổ theo nguồn/trang và chủ đề trong ngân sách; không cắt câu/công thức."""
+    terms = set(re.findall(r"\w{3,}", unicodedata.normalize("NFC", title).casefold()))
+
+    def score(fact):
+        text = unicodedata.normalize("NFC", str(fact.get("text", ""))).casefold()
+        return len(terms.intersection(re.findall(r"\w{3,}", text)))
+
+    sources = {}
+    for fact in facts:
+        source = sources.setdefault(str(fact.get("sourceId") or ""), {})
+        source.setdefault(fact.get("page"), []).append(fact)
+    queues = []
+    for pages in sources.values():
+        groups = list(pages.values())
+        # Trang đầu/cuối/giữa đều có cơ hội được chọn; không chỉ lấy đầu sách.
+        spread, ranges = [], deque([(0, len(groups) - 1)])
+        seen = set()
+        if groups:
+            spread.append(0)
+            seen.add(0)
+        if len(groups) > 1:
+            spread.append(len(groups) - 1)
+            seen.add(len(groups) - 1)
+        while ranges:
+            left, right = ranges.popleft()
+            mid = (left + right) // 2
+            if mid not in seen:
+                spread.append(mid)
+                seen.add(mid)
+            if left < mid:
+                ranges.append((left, mid - 1))
+            if mid < right:
+                ranges.append((mid + 1, right))
+        ordered = [sorted(groups[i], key=score, reverse=True) for i in spread]
+        ordered.sort(key=lambda group: max(map(score, group)), reverse=True)
+        queues.append(deque(deque(group) for group in ordered))
+    selected, used = [], 0
+    while any(queues) and len(selected) < STUDIO_MAX_FACTS:
+        for queue in queues:
+            if not queue or len(selected) >= STUDIO_MAX_FACTS:
+                continue
+            group = queue.popleft()
+            fact = group.popleft()
+            if group:
+                queue.append(group)
+            wire = {key: value for key, value in fact.items() if key != "pageText"}
+            cost = len(json.dumps(wire, ensure_ascii=False)) + 2
+            if used + cost <= STUDIO_FACT_CHAR_BUDGET:
+                selected.append(fact)
+                used += cost
+    if not selected:
+        raise AIError(
+            "source_limit", "Đoạn nguồn quá dài. Hãy chọn phạm vi hẹp hơn.", http_status=422
+        )
+    return selected
+
+
 async def _generate_via_ai(
     agent_call: Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]],
     *,
@@ -741,6 +835,11 @@ async def _generate_via_ai(
     facts: list[dict[str, Any]],
     count: int,
 ) -> dict[str, Any]:
+    selected = _select_studio_facts(facts, title)
+    for source in sources_meta:
+        sid = source.get("sourceId")
+        source["availableFactCount"] = sum(f.get("sourceId") == sid for f in facts)
+        source["includedFactCount"] = sum(f.get("sourceId") == sid for f in selected)
     body = {
         "messages": [
             {
@@ -752,7 +851,10 @@ async def _generate_via_ai(
                     "'draft_quiz': {questions: [{type, stem, options, answer, explanation}]}). "
                     "Với trắc nghiệm, answer là chỉ số nguyên tính từ 0 trong danh sách options. "
                     "Mỗi câu hỏi/thẻ phải có sourceId, page và quote là một đoạn nguyên văn "
-                    "trong facts cùng nguồn và trang. Không dùng bìa sách, "
+                    "trong facts cùng nguồn và trang. Với YCCĐ có page=null, giữ page=null, "
+                    "chỉ dùng làm ngữ cảnh chương/bài, không nêu trang sách. "
+                    "Nếu sourceCoverage.limited=true, không nói đã bao phủ toàn bộ tài liệu. "
+                    "Không dùng bìa sách, "
                     "mục lục hoặc lời nói đầu "
                     "làm kiến thức; không bịa dữ kiện ngoài nguồn."
                 ),
@@ -765,7 +867,14 @@ async def _generate_via_ai(
                         "title": title,
                         "count": count,
                         "sources": sources_meta,
-                        "facts": facts[:20],
+                        "facts": [
+                            {k: v for k, v in fact.items() if k != "pageText"} for fact in selected
+                        ],
+                        "sourceCoverage": {
+                            "totalFacts": len(facts),
+                            "includedFacts": len(selected),
+                            "limited": len(selected) < len(facts),
+                        },
                     },
                     ensure_ascii=False,
                 ),
@@ -782,7 +891,7 @@ async def _generate_via_ai(
         ) from None
     raw_content = resp.get("content") if isinstance(resp, dict) else None
     parsed = _extract_studio_json(raw_content)
-    return _validate_generated_payload(kind, parsed)
+    return _ground_generated_items(kind, _validate_generated_payload(kind, parsed), selected)
 
 
 def _row_to_artifact(row: Any) -> dict[str, Any]:
@@ -1177,8 +1286,6 @@ def validate_and_restore_studio_artifacts(
 def _build_source_and_citation(
     item: Mapping[str, Any],
     sources_meta: list[dict[str, Any]],
-    *,
-    fallback_quote: str,
 ) -> tuple[dict[str, Any], dict[str, Any], str]:
     """Dựng metadata nguồn (`source` và `sourceCitation`) gắn đúng trang/mục từ Studio."""
     by_id = {
@@ -1191,8 +1298,8 @@ def _build_source_and_citation(
         matched = by_id[raw_sid]
         source_id = raw_sid
     else:
-        matched = sources_meta[0] if sources_meta and isinstance(sources_meta[0], Mapping) else {}
-        source_id = str(matched.get("sourceId") or "").strip()
+        matched = {}
+        source_id = ""
     source_name = str(item.get("sourceName") or matched.get("name") or "Tài liệu Studio").strip()
     raw_ver = (
         item.get("sourceVersion")
@@ -1204,17 +1311,20 @@ def _build_source_and_citation(
     except (TypeError, ValueError):
         source_version = 1
     raw_page = item.get("page")
-    page_no = raw_page if type(raw_page) is int and raw_page >= 1 else 1
-    section = str(item.get("topic") or item.get("heading") or item.get("section") or "").strip()
-    location = (
-        f"{source_name} · {section} (trang {page_no})"
-        if section
-        else f"{source_name} (trang {page_no})"
+    page_no = (
+        raw_page
+        if source_id and not matched.get("catalog") and type(raw_page) is int and raw_page >= 1
+        else None
     )
-    quote = str(item.get("quote") or fallback_quote or "").strip()[:280]
+    section = str(item.get("topic") or item.get("heading") or item.get("section") or "").strip()
+    location = f"{source_name} · {section}" if section else source_name
+    if page_no is not None:
+        location += f" (trang {page_no})"
+    quote = str(item.get("quote") or "").strip() if page_no is not None else ""
     source_obj: dict[str, Any] = {
         "version": source_version,
-        "page": page_no,
+        **({"catalog": True} if matched.get("catalog") else {}),
+        **({"page": page_no} if page_no is not None else {}),
         "location": location,
         "quote": quote,
     }
@@ -1230,7 +1340,8 @@ def _build_source_and_citation(
         "sourceId": source_id,
         "sourceName": source_name,
         "sourceVersion": source_version,
-        "page": page_no,
+        **({"catalog": True} if matched.get("catalog") else {}),
+        **({"page": page_no} if page_no is not None else {}),
         "section": section,
         "location": location,
         "quote": quote,
@@ -1298,7 +1409,6 @@ def _build_question_from_studio_item(
         source_obj, citation_obj, default_topic = _build_source_and_citation(
             raw_item,
             sources_meta,
-            fallback_quote=explanation or options[raw_answer] or stem,
         )
         topic = str(raw_item.get("topic") or default_topic or "Studio").strip()[:120]
         return {
@@ -1340,7 +1450,6 @@ def _build_question_from_studio_item(
         source_obj, citation_obj, default_topic = _build_source_and_citation(
             raw_item,
             sources_meta,
-            fallback_quote=back,
         )
         topic = str(raw_item.get("topic") or default_topic or "Ôn tập Studio").strip()[:120]
         return {
@@ -1397,7 +1506,7 @@ def register_studio_artifact_routes(
     ) -> JSONResponse:
         _ = request
         _require_teacher_channel(teacher=teacher, audience=audience)
-        store.exam(exam_id)
+        store.read_single_exam(exam_id)
         with store.connect() as db:
             artifacts = list_studio_artifacts(db, owner_id=owner_id, exam_id=str(exam_id))
         return JSONResponse(
@@ -1417,16 +1526,22 @@ def register_studio_artifact_routes(
                 "Cần xác nhận quyền gửi tài liệu nguồn trước khi tạo học liệu Studio.",
                 http_status=403,
             )
-        _, exam = store.exam(exam_id)
-        with store.connect() as db:
-            ensure_studio_schema(db)
-            sources_meta, facts = _extract_source_facts(
-                exam,
-                body.selectedSources,
-                body.sourceIds,
-                db=db,
-                strict_teacher=body.strictTeacherOnly or bool(exam.get("strictTeacherOnly")),
-            )
+
+        def _load_exam_and_facts():
+            loaded_exam = store.read_single_exam(exam_id)
+            with store.connect() as db:
+                ensure_studio_schema(db)
+                meta, extracted_facts = _extract_source_facts(
+                    loaded_exam,
+                    body.selectedSources,
+                    body.sourceIds,
+                    db=db,
+                    strict_teacher=body.strictTeacherOnly
+                    or bool(loaded_exam.get("strictTeacherOnly")),
+                )
+            return loaded_exam, meta, extracted_facts
+
+        _, sources_meta, facts = await asyncio.to_thread(_load_exam_and_facts)
 
         title = (body.title or "").strip() or _DEFAULT_TITLES[body.kind]
         if body.useAi:
@@ -1454,35 +1569,40 @@ def register_studio_artifact_routes(
         validated_payload = _validate_generated_payload(body.kind, payload)
         artifact_id = str(uuid4())
         now = time.time()
-        with store.connect() as db:
-            ensure_studio_schema(db)
-            db.execute(
-                """
-                INSERT INTO studio_artifacts (
-                    id, owner_id, exam_id, kind, title,
-                    payload_json, sources_json, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    artifact_id,
-                    owner_id,
-                    str(exam_id),
-                    body.kind,
-                    title,
-                    json.dumps(validated_payload, ensure_ascii=False),
-                    json.dumps(sources_meta, ensure_ascii=False),
-                    now,
-                    now,
-                ),
-            )
-            saved_row = db.execute(
-                """
-                SELECT id, exam_id, kind, title, payload_json, sources_json, created_at, updated_at
-                FROM studio_artifacts
-                WHERE id = ? AND owner_id = ?
-                """,
-                (artifact_id, owner_id),
-            ).fetchone()
+
+        def _save_artifact():
+            with store.connect() as db:
+                ensure_studio_schema(db)
+                db.execute(
+                    """
+                    INSERT INTO studio_artifacts (
+                        id, owner_id, exam_id, kind, title,
+                        payload_json, sources_json, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        artifact_id,
+                        owner_id,
+                        str(exam_id),
+                        body.kind,
+                        title,
+                        json.dumps(validated_payload, ensure_ascii=False),
+                        json.dumps(sources_meta, ensure_ascii=False),
+                        now,
+                        now,
+                    ),
+                )
+                return db.execute(
+                    """
+                    SELECT id, exam_id, kind, title, payload_json, sources_json,
+                           created_at, updated_at
+                    FROM studio_artifacts
+                    WHERE id = ? AND owner_id = ?
+                    """,
+                    (artifact_id, owner_id),
+                ).fetchone()
+
+        saved_row = await asyncio.to_thread(_save_artifact)
         artifact = _row_to_artifact(saved_row)
         return JSONResponse(
             artifact,
@@ -1498,7 +1618,7 @@ def register_studio_artifact_routes(
         audience: str = Query(default="teacher"),
     ) -> JSONResponse:
         _require_teacher_channel(teacher=teacher, audience=audience)
-        store.exam(exam_id)
+        store.read_single_exam(exam_id)
         with store.connect() as db:
             ensure_studio_schema(db)
             cursor = db.execute(
@@ -1598,6 +1718,16 @@ def register_studio_artifact_routes(
                 if isinstance(raw_sources_meta, list)
                 else []
             )
+            state, exam = store.exam(exam_id, db)
+            catalog_ids = {
+                str(doc.get("id") or doc.get("sourceId"))
+                for doc in exam.get("docs", [])
+                if isinstance(doc, dict)
+                and (doc.get("catalog") or doc.get("sourceOrigin") == "lesson_catalog")
+            }
+            for source in sources_meta:
+                if source.get("sourceId") in catalog_ids:
+                    source["catalog"] = True
             new_questions = [
                 _build_question_from_studio_item(
                     kind,
@@ -1610,7 +1740,6 @@ def register_studio_artifact_routes(
                 for idx in chosen_indices
             ]
 
-            state, exam = store.exam(exam_id, db)
             current_rev = int(exam.get("revision") or 1)
             if body.expectedRevision is not None and current_rev != body.expectedRevision:
                 raise AIError(
@@ -1619,6 +1748,8 @@ def register_studio_artifact_routes(
                     http_status=409,
                 )
 
+            for question in new_questions:
+                _verify_artifact_quote(question["sourceCitation"], exam)
             previous = deepcopy(exam)
             for transient_field in ("history", "undo", "redo"):
                 previous.pop(transient_field, None)
