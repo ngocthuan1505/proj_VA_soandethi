@@ -72,7 +72,7 @@ class SharedTextbooks:
             return summary | {"sharedLibrary": True, "libraryReady": not summary["ocrPageNumbers"]}
 
     def hydrate(self, target, book_id, force=False):
-        summary = self.ensure(book_id)
+        summary = self.ensure(book_id, force=force)
         target.row_factory = sqlite3.Row
         ensure_textbook_index_schema(target)
         target.execute(
@@ -84,6 +84,8 @@ class SharedTextbooks:
             book = source.execute(
                 "SELECT * FROM textbook_books WHERE book_id=?", (book_id,)
             ).fetchone()
+            if not book:
+                raise HTTPException(404, f"Không tìm thấy dữ liệu sách '{book_id}' trong thư viện.")
             receipt = target.execute(
                 "SELECT version FROM textbook_library_receipts WHERE book_id=?", (book_id,)
             ).fetchone()

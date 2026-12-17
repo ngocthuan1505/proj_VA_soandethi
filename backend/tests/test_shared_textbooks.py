@@ -393,3 +393,28 @@ def test_verified_layout_requires_matching_text_and_reviewed_column(tmp_path):
         )
     with user.connect() as db:
         assert "blocks" not in library.read_pages(db, "book", 1)["pages"][0]
+
+
+def test_hydrate_forwards_force_and_raises_404_when_book_missing(tmp_path, monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+
+    _, library = make_library(tmp_path)
+    seen = []
+    orig_ensure = library.ensure
+
+    def spy_ensure(book_id, force=False):
+        seen.append((book_id, force))
+        return orig_ensure(book_id, force=force)
+
+    monkeypatch.setattr(library, "ensure", spy_ensure)
+    user = WorkspaceStore(tmp_path / "reader-force")
+    with user.connect() as db:
+        library.hydrate(db, "book", force=True)
+    assert seen == [("book", True)]
+
+    monkeypatch.setattr(library, "ensure", lambda book_id, force=False: {})
+    with user.connect() as db:
+        with pytest.raises(HTTPException) as exc:
+            library.hydrate(db, "missing")
+        assert exc.value.status_code == 404
