@@ -849,6 +849,20 @@ def test_mutable_ui_files_do_not_mix_old_cached_modules(tmp_path, path):
         assert response.headers["cache-control"] == "no-store"
 
 
+def test_ui_module_paths_and_pre_upgrade_tabs(tmp_path):
+    with TestClient(create_app(tmp_path)) as client:
+        page = client.get("/").text
+        assert "/assets/ui/app.js?v=" in page
+        assert "/assets/ui/core.js?v=" in page
+        for filename in ("app.js", "core.js", "studio.css"):
+            current = client.get(f"/assets/ui/{filename}")
+            previous = client.get(f"/{filename}")
+            assert current.status_code == previous.status_code == 200
+            assert previous.content == current.content
+            assert previous.headers["cache-control"] == "no-store"
+        assert client.get("/backend/src/mach_backend/local_workspace.py").status_code == 404
+
+
 @pytest.mark.parametrize("path", ["/api/lesson-catalog", "/assets/usability.js"])
 def test_public_text_revalidates_each_encoding(tmp_path, path):
     with TestClient(create_app(tmp_path)) as client:

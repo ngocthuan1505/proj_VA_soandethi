@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {chromium} from 'playwright-core';
-import {blank,uid} from '../core.js';
-import {ensureBlocks} from '../blocks.js';
+import {blank,uid} from '../assets/ui/core.js';
+import {ensureBlocks} from '../assets/ui/blocks.js';
 
 const live=process.argv.includes('--live'),base=live?'http://127.0.0.1:4184':(process.env.POC_BASE||'http://127.0.0.1:4183'),out=path.resolve(process.env.POC_OUTPUT||'outputs/local-demo/ui-model-audit-15-11/'+(live?'patch-live':'patch-fixture'));
 await fs.mkdir(out,{recursive:true});
@@ -68,7 +68,7 @@ try{
   await page.locator('.question').first().locator('.tiptap').first().evaluate((node,word)=>{
    const walker=document.createTreeWalker(node,NodeFilter.SHOW_TEXT);let text;while(text=walker.nextNode()){const start=text.textContent.indexOf(word);if(start>=0){node.focus();const range=document.createRange();range.setStart(text,start);range.setEnd(text,start+word.length);const selection=getSelection();selection.removeAllRanges();selection.addRange(range);return;}}throw Error('Không thấy chữ cần bôi đen');
   },word);
-  await page.evaluate(async()=>{(await import('/editor.js')).captureDOMSelection();});
+  await page.evaluate(async()=>{(await import('/assets/ui/editor.js')).captureDOMSelection();});
   await send('Sửa đoạn đang bôi đen cho rõ hơn, giữ các chữ khác.');await page.locator('.proposal-card [data-action=apply-block-patch]').click();await page.waitForTimeout(300);current=await saved();
   assert.equal(current.questions[0].stem,before.questions[0].stem.replace(word,word+' (đã sửa)'));assert.deepEqual(current.questions[1],exam.questions[1]);
   await page.locator('.outline-item').first().click();await send();await page.locator('.header-title').fill('Tên sửa tay sau đề xuất');await page.locator('.header-title').press('Tab');await page.locator('.proposal-card [data-action=apply-block-patch]').click();assert((await page.locator('#toast').innerText()).includes('Nội dung đã đổi'));assert.equal((await saved()).title,'Tên sửa tay sau đề xuất');

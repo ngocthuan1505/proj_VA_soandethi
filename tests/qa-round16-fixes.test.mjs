@@ -4,9 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {dependency, chromePath} from '../runtime.mjs';
-import {blank} from '../core.js';
-import {documentPlain} from '../rich-document.js';
-import {renderQuestionBankItemsHTML} from '../vip-tools.js';
+import {blank} from '../assets/ui/core.js';
+import {documentPlain} from '../assets/ui/rich-document.js';
+import {renderQuestionBankItemsHTML} from '../assets/ui/vip-tools.js';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 
 test('Round 16 Unit: renderQuestionBankItemsHTML hiển thị bảng richDoc và nhãn a)b)c)d) cho Đúng–Sai', () => {

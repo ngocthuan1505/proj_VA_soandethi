@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {chromium} from 'playwright-core';
-import {blank,uid} from '../core.js';
-import {ensureBlocks} from '../blocks.js';
-import {subjectId} from '../authoring-catalog.js';
+import {blank,uid} from '../assets/ui/core.js';
+import {ensureBlocks} from '../assets/ui/blocks.js';
+import {subjectId} from '../assets/ui/authoring-catalog.js';
 
 const base='http://127.0.0.1:4183',out=path.resolve(process.argv[2]||'outputs/local-demo/ui-polish-15-11/verified');await fs.mkdir(out,{recursive:true});
 const api=async(url,body)=>{const r=await fetch(base+url,body?{method:'PUT',headers:{Origin:base,'Content-Type':'application/json'},body:JSON.stringify(body)}:{});assert(r.ok,await r.clone().text());return r.json();};

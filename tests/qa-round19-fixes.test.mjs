@@ -5,8 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {dependency, chromePath} from '../runtime.mjs';
-import {blank} from '../core.js';
-import {collectFindMatches} from '../studio.js';
+import {blank} from '../assets/ui/core.js';
+import {collectFindMatches} from '../assets/ui/studio.js';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -58,7 +58,7 @@ test('Round 19 Unit: collectFindMatches tách snippet theo ranh giới khoảng 
 });
 
 test('Round 19 Source: menu Chèn chứa insert-audio/exam-audio và #find-query gọn cho 390px', () => {
-  const studioSrc = fs.readFileSync(path.join(ROOT, 'studio.js'), 'utf8');
+  const studioSrc = fs.readFileSync(path.join(ROOT, 'assets/ui/studio.js'), 'utf8');
   assert.match(studioSrc, /menuItem\('studio-media',\s*'Đa phương tiện'/);
   assert.match(studioSrc, /menuItem\('insert-audio',\s*'Gắn Audio nghe cho câu'\)/);
   assert.match(studioSrc, /menuItem\('exam-audio',\s*'Gắn Audio nghe cho đề'\)/);

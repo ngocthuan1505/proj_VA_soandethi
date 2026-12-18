@@ -1,5 +1,5 @@
 import {esc} from './core.js';
-import {SCHOOL_MATRIX_PRESETS, SCHOOL_RESOURCES, isSafeSchoolResourceUrl} from './assets/school-resources.js';
+import {SCHOOL_MATRIX_PRESETS, SCHOOL_RESOURCES, isSafeSchoolResourceUrl} from '../school-resources.js';
 
 function normalized(text) {
   return String(text ?? '')

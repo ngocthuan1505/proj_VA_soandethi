@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {chromium} from 'playwright-core';
-import {ensureBlocks} from '../blocks.js';
-import {documentPlain} from '../rich-document.js';
-import {sample, uid} from '../core.js';
+import {ensureBlocks} from '../assets/ui/blocks.js';
+import {documentPlain} from '../assets/ui/rich-document.js';
+import {sample, uid} from '../assets/ui/core.js';
 
 const base = process.env.POC_URL || 'http://127.0.0.1:4183';
 const output = path.resolve(process.argv[2] || 'outputs/qa-de-xuat-sua');

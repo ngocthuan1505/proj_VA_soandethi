@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {citationContextHTML, normalizeCitationText, resolveCitationContext} from '../citation-context.js';
-import {checkEvidenceHTML} from '../question-check.js';
+import {citationContextHTML, normalizeCitationText, resolveCitationContext} from '../assets/ui/citation-context.js';
+import {checkEvidenceHTML} from '../assets/ui/question-check.js';
 
 const DOC_ID = '11111111-2222-4333-8444-555555555555';
 const OTHER_DOC_ID = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';

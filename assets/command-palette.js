@@ -3,7 +3,7 @@
  */
 
 import { toggleTheme, getTheme } from './responsive-shell.js';
-import { esc, clone, uid, check, extractApiErrorMessage, filterPrefsForExam } from '../core.js';
+import { esc, clone, uid, check, extractApiErrorMessage, filterPrefsForExam } from '../assets/ui/core.js';
 
 const PALETTE_ID = 'mach-command-palette';
 const INPUT_ID = 'mach-command-palette-input';

@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {mkdtemp} from 'node:fs/promises';import os from 'node:os';import path from 'node:path';
-import {blank,uid} from '../core.js';import {dependency,chromePath} from '../runtime.mjs';import {startWorkspaceServer} from './qa-workspace-server.mjs';
+import {blank,uid} from '../assets/ui/core.js';import {dependency,chromePath} from '../runtime.mjs';import {startWorkspaceServer} from './qa-workspace-server.mjs';
 test('Thẻ nguồn gọn, pulse và tia viền chỉ chạy khi đang đọc, dừng với pending/done và reduced motion',{timeout:60000},async()=>{
  const server=await startWorkspaceServer(await mkdtemp(path.join(os.tmpdir(),'source-animation-')));let browser;
  try{
@@ -16,7 +16,7 @@ test('Thẻ nguồn gọn, pulse và tia viền chỉ chạy khi đang đọc, d
   await page.evaluate(()=>document.documentElement.dataset.theme='dark');await row.screenshot({path:path.join(os.tmpdir(),'examaker-source-reading-dark.png')});
   await page.emulateMedia({reducedMotion:'reduce'});assert.equal((await styles()).ray,'none');assert.equal((await styles()).pulse,'none');await page.emulateMedia({reducedMotion:'no-preference'});
   for(const status of ['library-pending','done']){
-   await page.evaluate(async({id,status})=>{const {paintAutomaticRead}=await import('/local-ocr.js');paintAutomaticRead({id,name:'Tài liệu',pages:[],autoRead:{status}});},{id,status});
+   await page.evaluate(async({id,status})=>{const {paintAutomaticRead}=await import('/assets/ui/local-ocr.js');paintAutomaticRead({id,name:'Tài liệu',pages:[],autoRead:{status}});},{id,status});
    assert.equal(await row.getAttribute('aria-busy'),'false');assert.equal(await row.evaluate(e=>e.classList.contains('is-reading-source')),false);assert.equal((await styles()).ray,'none');
   }
  }finally{await browser?.close();await server.stop();}

@@ -14,7 +14,7 @@ RUN uv sync --project backend --frozen --no-dev --no-install-project
 
 COPY backend/src ./backend/src
 COPY backend/poc-data ./backend/poc-data
-COPY *.js *.css index.html THIRD_PARTY.md ./
+COPY *.js index.html THIRD_PARTY.md ./
 COPY assets ./assets
 
 USER soande

@@ -51,7 +51,7 @@ export function mountSourceCopyControls(container,{url='',image='',page=1,notify
   try{
    if(image){const img=new Image();img.src=image;await img.decode();if(disposed)return;const scale=Math.min(1,2400/Math.max(img.naturalWidth,img.naturalHeight));canvas.width=Math.ceil(img.naturalWidth*scale);canvas.height=Math.ceil(img.naturalHeight*scale);canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);}
    else {
-    if(!pdf){const lib=await import('./assets/pdfjs/pdf.mjs');if(disposed)return;lib.GlobalWorkerOptions.workerSrc=new URL('./assets/pdfjs/pdf.worker.mjs',import.meta.url).href;loading=lib.getDocument({url:url.split('#')[0],isEvalSupported:false});pdf=await loading.promise;total=pdf.numPages;}
+    if(!pdf){const lib=await import('../pdfjs/pdf.mjs');if(disposed)return;lib.GlobalWorkerOptions.workerSrc=new URL('../pdfjs/pdf.worker.mjs',import.meta.url).href;loading=lib.getDocument({url:url.split('#')[0],isEvalSupported:false});pdf=await loading.promise;total=pdf.numPages;}
     number=Math.min(number,total);const p=await pdf.getPage(number);if(disposed)return;const natural=p.getViewport({scale:1});const viewport=p.getViewport({scale:Math.min(2,2400/Math.max(natural.width,natural.height))});canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
     try{renderTask=p.render({canvasContext:canvas.getContext('2d'),viewport});await renderTask.promise;}finally{p.cleanup();renderTask=null;}
    }

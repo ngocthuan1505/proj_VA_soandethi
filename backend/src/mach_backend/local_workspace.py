@@ -328,6 +328,17 @@ def _public_response(
     return Response(body, media_type=media_type, headers=headers)
 
 
+def ui_file_parts(parts: list[str]) -> list[str]:
+    """Giữ URL cũ của mô-đun giao diện khi tải lại tab đã mở trước nâng cấp."""
+    if (
+        len(parts) == 1
+        and parts[0] not in {"bootstrap.js", "exam-rooms.js"}
+        and parts[0].endswith((".js", ".css"))
+    ):
+        return ["assets", "ui", parts[0]]
+    return parts
+
+
 def ui_entry(root=ROOT):
     """Gắn phiên bản toàn bộ module để không trộn dependency cũ sau cập nhật."""
     content = (root / "index.html").read_text(encoding="utf-8")
@@ -4115,6 +4126,8 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         parts = [part for part in rel_raw.split("/") if part and part != "."]
         if not parts or any(part == ".." or part.endswith((".", " ")) for part in parts):
             raise HTTPException(404)
+        requested_parts = parts
+        parts = ui_file_parts(requested_parts)
         try:
             root_base = ROOT.resolve()
             cur = ROOT
@@ -4150,7 +4163,11 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                 ui_entry(), media_type="text/html", headers={"Cache-Control": "no-store"}
             )
         media_type = EXPLICIT_MEDIA_TYPES.get(candidate.suffix)
-        if relative.parts[0] == "assets" and candidate.suffix in PUBLIC_ASSET_SUFFIXES:
+        if (
+            parts == requested_parts
+            and relative.parts[0] == "assets"
+            and candidate.suffix in PUBLIC_ASSET_SUFFIXES
+        ):
             file = FileResponse(candidate, stat_result=candidate.stat(), media_type=media_type)
             variants = _asset_variants(candidate.read_bytes())
             return _public_response(

@@ -1,4 +1,4 @@
-import {processingDetailsHTML,processingLogHTML} from './assets/processing-details.js';
+import {processingDetailsHTML,processingLogHTML} from '../processing-details.js';
 import {esc} from './core.js';
 
 const tasks=new Map();

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {detailedSolutionSteps,hasSavedAnswer,needsAnswerOrSolution} from '../solution-steps.js';
+import {detailedSolutionSteps,hasSavedAnswer,needsAnswerOrSolution} from '../assets/ui/solution-steps.js';
 
 test('Nút bổ sung dựa vào cả đáp án và lời giải chi tiết',()=>{
  const steps=['Xác định dữ kiện.','Tính toán rồi kết luận.'];

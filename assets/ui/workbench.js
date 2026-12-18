@@ -1,9 +1,9 @@
 import {generatedSourceFields} from './generated-source.js';
 import {bindInlineTitles} from './inline-title.js';
 import {menuIcon as libraryMenuIcon} from './menu-icons.js';
-import {mountProcessingDetails,processingDetailsHTML,processingLogHTML} from './assets/processing-details.js';
+import {mountProcessingDetails,processingDetailsHTML,processingLogHTML} from '../processing-details.js';
 import {openAuthModal,formatRoleLabel,readCsrfCookie} from './auth-ui.js';
-import {mountChatFeedback} from './assets/chat-feedback.js';
+import {mountChatFeedback} from '../chat-feedback.js';
 import {syncComposeSourceSummary} from './reference.js';
 import {openSharing,createSharing,openCommunity,cloneCommunityExam,prepareClonedSharedExam} from './sharing.js';
 import {solutionTaskHTML,solutionTaskRunning} from './solution-progress.js';
@@ -12,7 +12,7 @@ import {openMatrixChat,mountMatrixChat,isMatrixRequest,matrixChatRunning,runAuto
 import {sanitizeChatDisplayText, renderThoughtsHTML} from './matrix-synthesis.js';
 let libraryViewMode = 'grid';
 const validationError = message => Object.assign(Error(message), { isValidation: true });
-import {refreshUsability} from './assets/usability.js';
+import {refreshUsability} from '../usability.js';
 import {closeFloating,contextualSuggestionsHTML,CHAT_TIME_PRESETS,formatProviderName,formatLatencyLabel,chatMetaBadgeText,captureAssistantSourceDraft,renderMarkdownKatexHTML} from './reference.js';
 import {stripVietnameseDiacritics} from './vip-tools.js';
 import {aiRequestError} from './ai-providers.js';

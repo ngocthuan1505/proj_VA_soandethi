@@ -19,7 +19,7 @@ import {
   renderStudioViewerHTML,
   saveStudioQuestionsToBank,
   studioEndpoint,
-} from '../studio-panel.js';
+} from '../assets/ui/studio-panel.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -418,6 +418,6 @@ test('UI08 Final 150%: đưa câu từ draft_quiz và flashcards vào cuối đ�
   assert.equal(exam.questions.length, 3);
   assert.equal(exam.questions[2].id, 'srv-q-1');
 
-  const studioSrc = fs.readFileSync(path.join(ROOT, 'studio-panel.js'), 'utf8');
+  const studioSrc = fs.readFileSync(path.join(ROOT, 'assets/ui/studio-panel.js'), 'utf8');
   assert.doesNotMatch(studioSrc, /\(mã \$\{res\.status\}\)/);
 });

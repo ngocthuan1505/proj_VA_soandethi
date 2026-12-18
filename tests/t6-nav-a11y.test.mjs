@@ -2,13 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {expandLessonSearchVariants, lessonMatchesSearch, normalizeLessonSearch} from '../lesson-picker.js';
+import {expandLessonSearchVariants, lessonMatchesSearch, normalizeLessonSearch} from '../assets/ui/lesson-picker.js';
 
 const ROOT = process.cwd();
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 test('t6 · Trang chủ có lối tắt Rút trích PDF/OCR, hỗ trợ Ctrl+Enter và giữ focus khi làm mới Trợ lý Chủ động', () => {
-  const src = read('home.js');
+  const src = read('assets/ui/home.js');
   assert.match(src, /data-action="home-go-sources"/);
   assert.match(src, /ctrlEnterBound/);
   assert.match(src, /focusedAction/);
@@ -18,7 +18,7 @@ test('t6 · Trang chủ có lối tắt Rút trích PDF/OCR, hỗ trợ Ctrl+Ent
 });
 
 test('t6 · Kho SGK Kết nối tri thức hỗ trợ phím mũi tên tablist, roving tabindex, role=tabpanel và phản hồi tiếng Việt', () => {
-  const src = read('lesson-picker.js');
+  const src = read('assets/ui/lesson-picker.js');
   assert.match(src, /ArrowRight/);
   assert.match(src, /ArrowLeft/);
   assert.match(src, /Home/);
@@ -31,8 +31,8 @@ test('t6 · Kho SGK Kết nối tri thức hỗ trợ phím mũi tên tablist, r
 });
 
 test('t6 · Neo điều hướng ngoài Soạn đề trong app.js và phản hồi tiếng Việt trong mvp.js', () => {
-  const appSrc = read('app.js');
-  const mvpSrc = read('mvp.js');
+  const appSrc = read('assets/ui/app.js');
+  const mvpSrc = read('assets/ui/mvp.js');
   assert.match(appSrc, /import\s*\{\s*mountDesign\s*,\s*setActiveWorkspaceNav\s*\}\s*from\s*'\.\/design\.js';/);
   assert.match(appSrc, /function syncHomeUrl\(mode\)/);
   assert.match(mvpSrc, /role="alert"/);
@@ -50,7 +50,7 @@ test('t6 · CSS bảo đảm tương phản >= 4.5:1 cho SGK/Ngân hàng/Phân t
 });
 
 test('t6 · Kho SGK cho phép thu gọn kết quả khi tìm kiếm, trả focus về nút tập và tìm không dấu đúng', () => {
-  const src = read('lesson-picker.js');
+  const src = read('assets/ui/lesson-picker.js');
   assert.match(src, /searchCollapsedChapters/);
   assert.match(src, /hasSearch\?searchCollapsedChapters\.has\(chKey\):collapsedChapters\.has\(chKey\)/);
   assert.match(src, /aria-pressed="\$\{selectedVolume===v\?'true':'false'\}"/);
@@ -67,8 +67,8 @@ test('t6 · Kho SGK cho phép thu gọn kết quả khi tìm kiếm, trả focus
 });
 
 test('t6 · Mở Kho SGK từ Trang chủ rồi nhấn Hủy quay về Trang chủ và không mở assistant-sources', () => {
-  const homeSrc = read('home.js');
-  const pickerSrc = read('lesson-picker.js');
+  const homeSrc = read('assets/ui/home.js');
+  const pickerSrc = read('assets/ui/lesson-picker.js');
   assert.match(homeSrc, /if \(action === 'home-go-lessons'\)\s*\{\s*if \(node instanceof HTMLElement && node\.isConnected\) node\.focus\?\.\(\);\s*const \{openLessonPicker\} = await import\('\.\/lesson-picker\.js'\);\s*await openLessonPicker\(ctx\);\s*return true;\s*\}/);
   assert.match(pickerSrc, /data-action="\$\{useLayer2\?'close-top-modal':\(origin\?'assistant-sources':'close'\)\}">Hủy<\/button>/);
 });

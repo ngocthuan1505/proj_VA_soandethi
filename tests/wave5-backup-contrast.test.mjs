@@ -30,8 +30,8 @@ function createStorageHarness(){
  async function open(){
   const session=new Map();
   globalThis.sessionStorage={getItem:k=>session.get(k),setItem:(k,v)=>session.set(k,v)};
-  const storage=await import('../storage.js');
-  const sharing=await import('../sharing.js');
+  const storage=await import('../assets/ui/storage.js');
+  const sharing=await import('../assets/ui/sharing.js');
   return {storage,sharing};
  }
  return {data,open,restore(){Object.assign(globalThis,previous);}};
@@ -161,9 +161,9 @@ function buildValidWave5Extras(examId,otherExamId){
 test('Ràng buộc CSS !important và nối import/export ở mã nguồn frontend Wave 5',async()=>{
  const teamCss=await readFile(path.join(ROOT,'assets/team-login.css'),'utf8');
  const onlineCss=await readFile(path.join(ROOT,'assets/online-login.css'),'utf8');
- const storageSrc=await readFile(path.join(ROOT,'storage.js'),'utf8');
- const appSrc=await readFile(path.join(ROOT,'app.js'),'utf8');
- const sharingSrc=await readFile(path.join(ROOT,'sharing.js'),'utf8');
+ const storageSrc=await readFile(path.join(ROOT,'assets/ui/storage.js'),'utf8');
+ const appSrc=await readFile(path.join(ROOT,'assets/ui/app.js'),'utf8');
+ const sharingSrc=await readFile(path.join(ROOT,'assets/ui/sharing.js'),'utf8');
 
  assert.equal((teamCss.match(/!important/g)||[]).length,0);
  assert.ok((onlineCss.match(/!important/g)||[]).length<=2);
@@ -397,7 +397,7 @@ test('Chrome + FastAPI: Dark Mode tự kích hoạt trên team-login & online-lo
   };
 
   const restoreOut=await page.evaluate(async backup=>{
-   const db=await import('/storage.js');
+   const db=await import('/assets/ui/storage.js');
    await db.get('state');
    const preview=await db.previewRestore(backup);
    const restored=await db.restoreBackup(backup,preview.revision);

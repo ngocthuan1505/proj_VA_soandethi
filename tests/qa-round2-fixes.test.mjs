@@ -10,9 +10,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { dependency, chromePath } from '../runtime.mjs';
 import { startWorkspaceServer } from './qa-workspace-server.mjs';
-import { renderAutoCreateCardHTML, renderLiveTelemetryHTML, runAutoCreateExam } from '../matrix-synthesis.js';
-import { referenceSide, referenceCompose } from '../reference.js';
-import * as lessonPickerMod from '../lesson-picker.js';
+import { renderAutoCreateCardHTML, renderLiveTelemetryHTML, runAutoCreateExam } from '../assets/ui/matrix-synthesis.js';
+import { referenceSide, referenceCompose } from '../assets/ui/reference.js';
+import * as lessonPickerMod from '../assets/ui/lesson-picker.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const readText = (rel) => fs.readFile(path.join(root, rel), 'utf8');
@@ -214,9 +214,9 @@ test('Round 2A Unit 3: CSS định nghĩa đủ 15 lớp AI Thoughts/Telemetry/R
   const paperCss = await readText('assets/paper.css');
   const notebookCss = await readText('assets/notebook.css');
   const darkCss = await readText('assets/dark-surfaces.css');
-  const homeJs = await readText('home.js');
+  const homeJs = await readText('assets/ui/home.js');
   const indexHtml = await readText('index.html');
-  const matrixChatJs = await readText('matrix-chat.js');
+  const matrixChatJs = await readText('assets/ui/matrix-chat.js');
 
   const countImportant = (s) => (s.match(/!important/g) || []).length;
   const totalImp = countImportant(tokensCss) + countImportant(layoutCss) + countImportant(paperCss);
@@ -281,7 +281,7 @@ test('Round 2B Unit 4: storage.resolveStateConflict hỗ trợ merge-exam và sa
   };
 
   try {
-    const storage = await import(`../storage.js?r2test=${Date.now()}`);
+    const storage = await import(`../assets/ui/storage.js?r2test=${Date.now()}`);
     storage.setIdentity('local');
     const localDraft = await storage.get('state');
     // Tab A lưu sửa Câu 1 lên server (revision 1 -> 2)

@@ -1,10 +1,10 @@
 import {complete,readMatrix} from './ai.mjs';
 import './assets/katex/contrib/mhchem.mjs';
-import {validateMath,verifyQuestionMath} from './math-content.js';
-import {solveFigure,triangleFigure,verifyGeometryStatement} from './geometry.js';
-import {ensureBlocks,blocksOf,validateEdits} from './blocks.js';
-import {profileFor,makePlan} from './subject-profiles.js';
-import {uid,clone} from './core.js';
+import {validateMath,verifyQuestionMath} from './assets/ui/math-content.js';
+import {solveFigure,triangleFigure,verifyGeometryStatement} from './assets/ui/geometry.js';
+import {ensureBlocks,blocksOf,validateEdits} from './assets/ui/blocks.js';
+import {profileFor,makePlan} from './assets/ui/subject-profiles.js';
+import {uid,clone} from './assets/ui/core.js';
 const rate=effort=>1+Math.min(2,Math.max(0,Number(effort)||0))*.5;
 const price=(base,chars,effort)=>Math.ceil((base+Math.ceil(chars/600))*rate(effort));
 export const friendlyError=error=>/không|chưa|cần|phải|hết|đã đổi|ngoài|thiếu|barem|điểm|nguồn|công thức|phương trình/i.test(error.message)&&!/(?:invalid_|TypeError|SyntaxError|ECONN|HTTP \d|KaTeX parse error)/i.test(error.message)?error.message:'Mình chưa hoàn tất được tác vụ. Đề của bạn được giữ nguyên; hãy thử lại hoặc kiểm tra kết nối AI.';

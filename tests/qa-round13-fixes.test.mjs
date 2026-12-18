@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {dependency, chromePath} from '../runtime.mjs';
-import {approveQuestion, blank} from '../core.js';
+import {approveQuestion, blank} from '../assets/ui/core.js';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 
 test('Round 13 Chrome + FastAPI: Lối vào Định dạng trang & 2 cột, khử lặp .passage-box khi xem trước mã đề, đồng bộ Kho đề sau ?copy= & banner 409 Thùng rác', async () => {

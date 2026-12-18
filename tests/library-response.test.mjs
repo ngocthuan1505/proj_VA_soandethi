@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {dependency, chromePath} from '../runtime.mjs';
-import {blank, uid} from '../core.js';
+import {blank, uid} from '../assets/ui/core.js';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 
 test('Chrome: Kho đề mở trước đồng bộ, chỉ dựng thumbnail nhìn thấy và giữ bộ lọc khi có bản mới', async () => {

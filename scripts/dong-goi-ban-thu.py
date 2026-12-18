@@ -37,7 +37,7 @@ def build(name=NAME, out=OUT, guide="HUONG_DAN_BAN_THU_18_11.md"):
         "assets/editor-tools.js",
         "assets/matrix-allocation.js",
         "assets/teaching-matrix.js",
-        "server-ai.js",
+        "assets/ui/server-ai.js",
         "backend/src/mach_backend/workshop_seed.py",
         "backend/src/mach_backend/page_geometry.py",
         "backend/src/mach_backend/teaching_matrix_export.py",
@@ -53,11 +53,14 @@ def build(name=NAME, out=OUT, guide="HUONG_DAN_BAN_THU_18_11.md"):
         "*.css",
         "backend/src/mach_backend/**/*.py",
         "assets/*.js",
+        "assets/ui/*.js",
+        "assets/ui/*.css",
         "assets/*.css",
         "assets/*.mjs",
         "assets/*.html",
         "assets/exam-icon.svg",
         "assets/katex/**/*",
+        "assets/pdfjs/*",
         "assets/mathlive/**/*",
     ):
         for file in ROOT.glob(pattern):

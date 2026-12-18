@@ -5,8 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
 import {dependency, chromePath} from '../runtime.mjs';
-import {approveQuestion, blank} from '../core.js';
-import {documentPlain} from '../rich-document.js';
+import {approveQuestion, blank} from '../assets/ui/core.js';
+import {documentPlain} from '../assets/ui/rich-document.js';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 
 test('Round 12 Chrome + FastAPI: Ctrl+A formatWholeDocument giữ bảng 2x3/In đậm/16pt/giãn dòng 2/KaTeX sau reload, xuất Word 200 sạch 409, Ngân hàng câu hỏi giữ bảng & Ctrl+K mobile 390px không cắt placeholder', async () => {

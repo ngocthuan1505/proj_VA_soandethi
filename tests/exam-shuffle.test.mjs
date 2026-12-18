@@ -27,7 +27,7 @@ import {
   buildAnswerKeyPrintHTML,
   fisherYatesShuffle,
   createSeededRng,
-} from '../exam-shuffle.js';
+} from '../assets/ui/exam-shuffle.js';
 import { chromePath } from '../runtime.mjs';
 import { startWorkspaceServer } from './qa-workspace-server.mjs';
 
@@ -332,7 +332,7 @@ test('variant-studio CSS có 0 !important và giao diện không chứa emoji ha
   const impMatches = css.match(/!\s*important\b/gi) || [];
   assert.equal(impMatches.length, 0, `assets/variant-studio.css không được dùng !important (tìm thấy ${impMatches.length})`);
 
-  const studioJs = fs.readFileSync(path.join(process.cwd(), 'variant-studio.js'), 'utf8');
+  const studioJs = fs.readFileSync(path.join(process.cwd(), 'assets/ui/variant-studio.js'), 'utf8');
   const emojiMatches = studioJs.match(/\p{Extended_Pictographic}/gu) || [];
   assert.deepEqual(emojiMatches, [], `variant-studio.js không được chứa emoji (tìm thấy: ${emojiMatches.join(', ')})`);
   assert.equal(/<svg\b/i.test(studioJs), false, 'variant-studio.js không được chứa icon SVG trang trí');

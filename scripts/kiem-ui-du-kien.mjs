@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {chromium} from 'playwright-core';
-import {sample,approveQuestion,check} from '../core.js';
-import {ensureBlocks} from '../blocks.js';
+import {sample,approveQuestion,check} from '../assets/ui/core.js';
+import {ensureBlocks} from '../assets/ui/blocks.js';
 
 const base=process.env.POC_URL||'http://127.0.0.1:4183';
 const out=path.resolve(process.argv[2]||'outputs/mvp-18-11/linked-data');

@@ -5,21 +5,21 @@ import {
  findCitationQuoteRange,
  highlightCitationPassageHTML,
  resolveCitationContext,
-} from '../citation-context.js';
+} from '../assets/ui/citation-context.js';
 import {
  classifyQuestionSource,
  compactRefTag,
  detectCitationBasis,
  questionCitationHTML,
  questionCitationItems,
-} from '../citation-popover.js';
+} from '../assets/ui/citation-popover.js';
 import {
  captureAssistantSourceDraft,
  getExamSourcePermissionState,
  referenceCompose,
  resetReferenceExamTransientState,
  sourceChannelStatusLabel,
-} from '../reference.js';
+} from '../assets/ui/reference.js';
 
 const SGK_DOC = {
  id: 'doc-sgk-1',

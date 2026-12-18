@@ -9,8 +9,8 @@ import {revealExportControl} from './export-controls.mjs';
 import JSZip from 'jszip';
 import {chromium} from 'playwright-core';
 
-import {approveQuestion} from '../core.js';
-import {auditExportOutputByRole, redactExamForStudent} from '../mvp.js';
+import {approveQuestion} from '../assets/ui/core.js';
+import {auditExportOutputByRole, redactExamForStudent} from '../assets/ui/mvp.js';
 import {chromePath} from '../runtime.mjs';
 import {
   auditOmrOutputByRole,
@@ -23,7 +23,7 @@ import {
   resolveAnalyticsIssueTarget,
   resolveSelectedBankIds,
   saveSelectedQuestionsToBank,
-} from '../vip-tools.js';
+} from '../assets/ui/vip-tools.js';
 
 const ROOT = process.cwd();
 const PYTHON_EXE = path.join(ROOT, 'backend', '.venv', 'Scripts', 'python.exe');

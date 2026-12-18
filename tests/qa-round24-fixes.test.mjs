@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {dependency, chromePath} from '../runtime.mjs';
-import {blank, commit, undo, redo, exportHTML} from '../core.js';
-import {auditExportOutputByRole} from '../mvp.js';
+import {blank, commit, undo, redo, exportHTML} from '../assets/ui/core.js';
+import {auditExportOutputByRole} from '../assets/ui/mvp.js';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 
 test('Round 24 Unit: undo/redo xóa thuộc tính mới thêm sau snapshot và exportHTML tôn trọng layout & pageBreak', () => {

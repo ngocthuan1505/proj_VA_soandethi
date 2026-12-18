@@ -27,7 +27,9 @@ Thử tạo đề → sửa chữ → chèn phân số/hệ → undo → reload 
 
 Cần đối chiếu baseline? Chạy `npm ci`, `npm run start:legacy` rồi mở `http://127.0.0.1:4173/`. Xem [chẩn đoán lỗi cổng](docs/team/LOI_CONG_API.md).
 
-## 4. Bản đồ source: tìm đúng phần cần đọc
+## 4. Bản đồ mã nguồn
+
+Các mô-đun JavaScript và CSS của bàn soạn nằm trong [assets/ui](assets/ui/). Tên tệp giao diện ở bảng dưới tính từ thư mục này. Hai tệp bootstrap.js và exam-rooms.js ở thư mục gốc lần lượt là điểm khởi động và đường dẫn tương thích cũ. Các tệp Node đuôi mjs vẫn nằm ở gốc.
 
 | Nơi đọc | Chứa gì / đọc khi nào |
 |---|---|

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {renderMarkdownKatexHTML} from '../formatted-content.js';
+import {renderMarkdownKatexHTML} from '../assets/ui/formatted-content.js';
 test('Bản ngắn tách đoạn, dùng suy ra giữa công thức, giữ số và LaTeX',()=>{
  const raw='a) Ta có $x=2$, suy ra $y=3$. Với $x=2.5$ thì $y=4$.\nb) So sánh kết quả.';
  const html=renderMarkdownKatexHTML(raw,{explanationParagraphs:true,compactSummary:true});

@@ -7,10 +7,10 @@ import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {dependency,chromePath} from '../runtime.mjs';
-import {blank} from '../core.js';
-import {prepareClonedSharedExam,sanitizeClonedExam} from '../sharing.js';
-import {textbookAssetUrl} from '../textbook-catalog.js';
-import {sourceImportHTML} from '../source-import.js';
+import {blank} from '../assets/ui/core.js';
+import {prepareClonedSharedExam,sanitizeClonedExam} from '../assets/ui/sharing.js';
+import {textbookAssetUrl} from '../assets/ui/textbook-catalog.js';
+import {sourceImportHTML} from '../assets/ui/source-import.js';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 
 const ROOT=fileURLToPath(new URL('../',import.meta.url));
@@ -303,7 +303,7 @@ test('Chrome + FastAPI Wave 6 E2E: toolbar/spacing/ruler, SGK pageCount=0 & #doc
 
   // (b2) source-import.js: #doc-file change listener, stopPropagation, reset input.value, ẩn .source-picker-error
   const docFileAudit=await page.evaluate(async()=>{
-   const {sourceImportHTML,mountSourceImport}=await import('/source-import.js');
+   const {sourceImportHTML,mountSourceImport}=await import('/assets/ui/source-import.js');
    const host=document.createElement('dialog');
    host.innerHTML=sourceImportHTML();
    document.body.append(host);

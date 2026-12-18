@@ -7,16 +7,16 @@ import test from 'node:test';
 import zlib from 'node:zlib';
 import { chromium } from 'playwright-core';
 
-import { check } from '../core.js';
-import { generateShuffledVariants } from '../exam-shuffle.js';
-import { choosePrintOptionColumns } from '../print-paper.js';
+import { check } from '../assets/ui/core.js';
+import { generateShuffledVariants } from '../assets/ui/exam-shuffle.js';
+import { choosePrintOptionColumns } from '../assets/ui/print-paper.js';
 import {
   computeImageGeometry,
   documentPlain,
   normalizeImageCrop,
   normalizeImageRotate,
   renderRichDocument,
-} from '../rich-document.js';
+} from '../assets/ui/rich-document.js';
 import { chromePath } from '../runtime.mjs';
 import { startWorkspaceServer } from './qa-workspace-server.mjs';
 

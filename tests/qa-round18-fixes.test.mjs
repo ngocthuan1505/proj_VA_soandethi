@@ -5,8 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {dependency, chromePath} from '../runtime.mjs';
-import {blank} from '../core.js';
-import {buildStudioPrintHTML, renderStudioViewerHTML} from '../studio-panel.js';
+import {blank} from '../assets/ui/core.js';
+import {buildStudioPrintHTML, renderStudioViewerHTML} from '../assets/ui/studio-panel.js';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -149,7 +149,7 @@ test('Round 18 Unit: buildStudioPrintHTML render KaTeX, escape XSS và chèn sty
 });
 
 test('Round 18 Source: modal xung đột 2 tab dùng nút phụ có viền đồng nhất, không dùng ghost', () => {
-  const appSrc = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
+  const appSrc = fs.readFileSync(path.join(ROOT, 'assets/ui/app.js'), 'utf8');
   const conflictBlock = appSrc.match(/case 'save-conflict':\s*\{([\s\S]*?)break;\s*\}/)?.[1] || '';
   assert.ok(conflictBlock, 'Phải tìm thấy nhánh save-conflict trong app.js');
   const compactBlock = conflictBlock.replace(/,\s+/g, ',');

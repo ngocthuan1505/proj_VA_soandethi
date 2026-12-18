@@ -32,18 +32,18 @@ Hệ thống Node hiện tại dùng SQLite bảng đơn `kv(key TEXT PRIMARY KE
 
 ### 1.2. Kiểm kê chính xác toàn bộ trường của `state`, `Exam` và `Question` trong mã nguồn thật
 
-Bảng dưới đây ghi nhận **tên biến chính xác 100%** từ [core.js](../../core.js), [blocks.js](../../blocks.js), [mvp.js](../../mvp.js) và [workbench.js](../../workbench.js):
+Bảng dưới đây ghi nhận **tên biến chính xác 100%** từ [core.js](../../assets/ui/core.js), [blocks.js](../../assets/ui/blocks.js), [mvp.js](../../assets/ui/mvp.js) và [workbench.js](../../assets/ui/workbench.js):
 
 * **Cấp Workspace (`state`):** `version` (`1`), `current` (UUID đề đang mở), `prefs` (`[{id, text, kind, maxWords, confirmedAt}]`), `seenAIJobs` (`[jobId, ...]`), `exams` (`[Exam, ...]`).
 * **Cấp Đề thi (`Exam`):**
   * Đầu đề & Cấu hình: `id`, `title`, `subject`, `grade`, `minutes`, `department`, `school`, `instructions`, `markingGuidance`, `layout` (`{font, fontSize}`), `sample`, `fullExam`.
-  * Định danh khối cho AI Patch: `blockIds` (`{heading, general, marking}` — [blocks.js:16](../../blocks.js)).
+  * Định danh khối cho AI Patch: `blockIds` (`{heading, general, marking}` — [blocks.js:16](../../assets/ui/blocks.js)).
   * Bảng số liệu & Ma trận: `data` (`[{label, value}]` dùng cho biểu đồ và quy tắc `max`/`difference`), `matrix` (`[{topic, targets: [n0, n1, n2]}]`), `matrixConfirmed`.
   * Ngữ liệu & Tư liệu: `quote` (`{text, chosen, versions: [...]}`), `docs` (`[{id, fileId?, name, kind, sample, text, pages?, method?, uploaded?}]`), `assistantSources`, `appliedPrefs`.
   * Trợ lý AI & Phiên bản: `chat` (`[{role, text, at?, undoRevision?}]`), `aiPlan`, `aiClarification`, `activeAIJob`, `aiConsent`, `aiEffort`, `aiChatMode`, `autoUpdate`, `revision`, `updated`, `history` (`[{id, label, at, revision, state}]`), `undo`, `redo`.
 * **Cấp Câu hỏi (`Question`):**
   * Định danh & Phân loại: `id` (UUID bất biến, độc lập thứ tự), `v` (version câu hỏi `>= 1`), `type` (`'mcq' | 'essay' | 'short' | 'truefalse'`), `topic`, `level` (`0 | 1 | 2`), `points` (bội số `0.25`).
-  * Định danh khối cho AI Patch: `blockIds` (`{stem, explanation, rubric, figure, options, answer, answerText, truthValues}` — [blocks.js:4,16](../../blocks.js)).
+  * Định danh khối cho AI Patch: `blockIds` (`{stem, explanation, rubric, figure, options, answer, answerText, truthValues}` — [blocks.js:4,16](../../assets/ui/blocks.js)).
   * Thân câu & Phương án (**lưu ý đúng tên biến thật trong code**):
     * `stem` (plain text), **`richDoc`** (cây JSON AST TipTap của thân câu — **không phải `stemDoc`**), `runs`.
     * `options` (mảng chuỗi), **`optionDocs`** (mảng cây JSON AST TipTap của từng phương án — **không phải `optionsDoc`**).

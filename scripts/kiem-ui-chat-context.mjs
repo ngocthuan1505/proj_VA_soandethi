@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {chromium} from 'playwright-core';
-import {blank,uid} from '../core.js';
-import {ensureBlocks} from '../blocks.js';
+import {blank,uid} from '../assets/ui/core.js';
+import {ensureBlocks} from '../assets/ui/blocks.js';
 
 const base='http://127.0.0.1:4183',out=path.resolve(process.argv[2]||'outputs/local-demo/chat-context-15-11/context-ui');await fs.mkdir(out,{recursive:true});
 const api=async(url,body,method='POST')=>{const r=await fetch(base+url,body?{method,headers:{Origin:base,'Content-Type':'application/json'},body:JSON.stringify(body)}:{});assert(r.ok,await r.clone().text());return r.json();};

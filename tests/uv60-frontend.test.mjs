@@ -11,23 +11,23 @@ import {
   rebalanceMatrixRowsToTen,
   separateMarking,
   validateMatrixRows,
-} from '../core.js';
-import {buildBankPayload, filterQuestionBankItems} from '../vip-tools.js';
-import {shouldDeferPageLayout} from '../pages.js';
+} from '../assets/ui/core.js';
+import {buildBankPayload, filterQuestionBankItems} from '../assets/ui/vip-tools.js';
+import {shouldDeferPageLayout} from '../assets/ui/pages.js';
 import {
   shouldConfirmStudentExport,
   shouldRequireDraftConfirmation,
   WORKFLOW_STATUS_LABELS,
   normalizeWorkflowStatus,
-} from '../mvp.js';
-import {examLibrarySearchText, filterAndSortLibraryExams} from '../workbench.js';
-import {lessonSubjectMatches} from '../lesson-picker.js';
-import {CHAT_TIME_PRESETS} from '../reference.js';
+} from '../assets/ui/mvp.js';
+import {examLibrarySearchText, filterAndSortLibraryExams} from '../assets/ui/workbench.js';
+import {lessonSubjectMatches} from '../assets/ui/lesson-picker.js';
+import {CHAT_TIME_PRESETS} from '../assets/ui/reference.js';
 
 const readText = (relPath) => readFileSync(new URL(`../${relPath}`, import.meta.url), 'utf8');
 
 test('UV60 BUG-P0-01: app.js gọi allQuestionBank() khi backup và hiển thị preview.questionBank khi import-backup', () => {
-  const appSrc = readText('app.js');
+  const appSrc = readText('assets/ui/app.js');
   assert.ok(hasSource(appSrc, 'db.allQuestionBank()'));
   assert.ok(hasSource(appSrc, '...(questionBank?{questionBank}:{})'));
   assert.ok(hasSource(appSrc, 'preview.questionBank'));
@@ -50,9 +50,9 @@ test('UV60 BUG-P1-01 & BUG-P1-02: buildBankPayload gửi top-level subject/grade
   ];
   assert.deepEqual(filterQuestionBankItems(items, {topic: 'ham so'}).map((x) => x.id), ['1']);
 
-  assert.ok(hasSource(readText('app.js'), 'min="0.05" max="10" step="0.05"'));
-  assert.ok(hasSource(readText('reference.js'), 'min="0.05" max="10" step="0.05"'));
-  const studioSrc = readText('studio.js');
+  assert.ok(hasSource(readText('assets/ui/app.js'), 'min="0.05" max="10" step="0.05"'));
+  assert.ok(hasSource(readText('assets/ui/reference.js'), 'min="0.05" max="10" step="0.05"'));
+  const studioSrc = readText('assets/ui/studio.js');
   assert.ok(hasSource(studioSrc, 'min="0.05" max="10" step="0.05"'));
   assert.ok(hasSource(studioSrc, 'Math.abs(value*20-Math.round(value*20))>0.001'));
 });
@@ -71,7 +71,7 @@ test('UV60 BUG-P1-05: Nhãn thời gian đồng nhất, không gắn cứng nhà
   for (const label of expected.values()) {
     assert.ok(hasSource(usabilityJs, label), label);
   }
-  const workbenchSrc = readText('workbench.js');
+  const workbenchSrc = readText('assets/ui/workbench.js');
   assert.ok(/teacherFilesOnly\s*:\s*Boolean\(e\.strictTeacherOnly\)/.test(workbenchSrc));
   assert.ok(/fallbackFrom\s*:\s*result\.fallbackFrom/.test(workbenchSrc));
 
@@ -98,7 +98,7 @@ test('UV60 BUG-P1-06: shouldDeferPageLayout hoãn layout khi đang gõ trong edi
     globalThis.getComputedStyle = oldGetComputed;
   }
 
-  const appSrc = readText('app.js');
+  const appSrc = readText('assets/ui/app.js');
   assert.ok(hasSource(appSrc, "window.addEventListener('beforeunload'"));
   assert.ok(/persistRunning\s*\|\|\s*db\.hasPendingWrites\(\)\s*\|\|\s*hasPendingEditorChanges\(\)/.test(appSrc));
 });
@@ -223,14 +223,14 @@ test('UV60 VIP M05-01 & UX-02/03/04 & P3: rebalanceMatrixRowsToTen cân về 10,
 
   assert.equal(separateMarking({fullExam: true, questions: []}), false);
   assert.equal(separateMarking({fullExam: true, questions: [{type: 'essay'}]}), true);
-  assert.ok(hasSource(readText('mvp.js'), "'studio-replace','Tìm và thay thế (Ctrl+H)'"));
-  assert.ok(hasSource(readText('design.js'), "'studio-replace','Tìm và thay thế'"));
-  assert.ok(hasSource(readText('reference.js'), 'captureAssistantSourceDraft'));
-  assert.ok(hasSource(readText('reference.js'), 'strictTeacherOnly'));
+  assert.ok(hasSource(readText('assets/ui/mvp.js'), "'studio-replace','Tìm và thay thế (Ctrl+H)'"));
+  assert.ok(hasSource(readText('assets/ui/design.js'), "'studio-replace','Tìm và thay thế'"));
+  assert.ok(hasSource(readText('assets/ui/reference.js'), 'captureAssistantSourceDraft'));
+  assert.ok(hasSource(readText('assets/ui/reference.js'), 'strictTeacherOnly'));
 });
 
 test('UV60 M02-03/UX-05: studio.js tích hợp reconcileEditorRich để bảo toàn richDoc khi Tìm & Thay thế', () => {
-  const studioSrc = readText('studio.js');
+  const studioSrc = readText('assets/ui/studio.js');
   assert.ok(hasSource(studioSrc, 'reconcileEditorRich'));
   assert.ok(hasSource(studioSrc, 'preserveRich'));
   assert.ok(hasSource(studioSrc, 'replaceStringPreservingRich'));
@@ -240,7 +240,7 @@ test('UV60 M02-03/UX-05: studio.js tích hợp reconcileEditorRich để bảo t
 });
 
 test('UV60 BUG-IT01-01: pages.js bảo vệ input/textarea/select trong .paper khỏi mất focus khi layoutPages', () => {
-  const pagesSrc = readText('pages.js');
+  const pagesSrc = readText('assets/ui/pages.js');
   assert.ok(hasSource(pagesSrc, '.paper input, .paper textarea, .paper select'));
   assert.ok(hasSource(pagesSrc, 'paper.contains(active)'));
   assert.ok(hasSource(pagesSrc, 'setSelectionRange'));
@@ -257,8 +257,8 @@ test('Blue Whale workflow reviewed + UC8 preflight draft gate + UC9 apply-quote 
   assert.equal(shouldRequireDraftConfirmation({batch: true, teacher: false, confirmed: false, classLabel: '', workflowStatus: 'draft', unapprovedCount: 0, preflightFailed: true}), true);
   assert.equal(shouldRequireDraftConfirmation({batch: false, teacher: true, confirmed: true, classLabel: '', workflowStatus: 'draft', unapprovedCount: 0, preflightFailed: true}), false);
 
-  const appSrc = readText('app.js');
-  const mvpSrc = readText('mvp.js');
+  const appSrc = readText('assets/ui/app.js');
+  const mvpSrc = readText('assets/ui/mvp.js');
   assert.ok(hasSource(appSrc, 'data-unified-header="1"'));
   assert.ok(hasSource(appSrc, 'aria-label="Soạn đề thi · Bàn soạn"'));
   assert.ok(/staleReason:\s*'quote_variant_changed'/.test(appSrc));
@@ -270,7 +270,7 @@ test('Blue Whale workflow reviewed + UC8 preflight draft gate + UC9 apply-quote 
   assert.ok(hasSource(mvpSrc, 'data-official-header='));
   assert.ok(hasSource(mvpSrc, 'data-solution-mode='));
 
-  const ownedFiles = ['app.js', 'mvp.js', 'workbench.js', 'reference.js', 'studio.js', 'lesson-picker.js', 'connections.js', 'citation-context.js', 'exam-rooms.js', 'assets/exam-room.js', 'vip-tools.js', 'sharing.js', 'sketch-board.js'];
+  const ownedFiles = ['assets/ui/app.js', 'assets/ui/mvp.js', 'assets/ui/workbench.js', 'assets/ui/reference.js', 'assets/ui/studio.js', 'assets/ui/lesson-picker.js', 'assets/ui/connections.js', 'assets/ui/citation-context.js', 'exam-rooms.js', 'assets/exam-room.js', 'assets/ui/vip-tools.js', 'assets/ui/sharing.js', 'assets/ui/sketch-board.js'];
   for (const file of ownedFiles) {
     const src = readText(file);
     for (const forbidden of ['bản PoC', 'Điểm MVP', 'Guardrail', 'giải mù chéo', 'M01–M11', 'M01-M11']) {

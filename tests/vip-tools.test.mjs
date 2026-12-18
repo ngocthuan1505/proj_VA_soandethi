@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {openExamAnalytics} from '../vip-tools.js';
+import {openExamAnalytics} from '../assets/ui/vip-tools.js';
 
 test('Đề rỗng không mở phân tích hoặc gọi API',async()=>{
  let message='',opened=false;
@@ -12,7 +12,7 @@ test('Phân tích mỗi đề chỉ tính trên câu của chính đề đó',()
  const a=computeClientAnalyticsSummary({questions:[{id:'a',v:1,check:null,stem:'Câu A',type:'mcq',options:['A','B','C','D'],answer:0,points:2}]}),b=computeClientAnalyticsSummary({questions:[]});
  assert.equal(a.totalQuestions,1);assert.equal(b.totalQuestions,0);
 });
-import {approveQuestion, commit, undo} from '../core.js';
+import {approveQuestion, commit, undo} from '../assets/ui/core.js';
 import {
   computeClientAnalyticsSummary,
   filterQuestionBankItems,
@@ -20,7 +20,7 @@ import {
   renderQuestionBankItemsHTML,
   reorderQuestionsByIds,
   stripVietnameseDiacritics,
-} from '../vip-tools.js';
+} from '../assets/ui/vip-tools.js';
 
 test('Phân tích trên máy phân biệt ký hiệu, thanh điệu và ranh giới từ của phương án', () => {
   const checkOptions = (options) => computeClientAnalyticsSummary({

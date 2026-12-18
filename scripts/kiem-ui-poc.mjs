@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {chromium} from 'playwright-core';
-import {blank} from '../core.js';
+import {blank} from '../assets/ui/core.js';
 
 const api=process.env.POC_URL||'http://127.0.0.1:4182';
 const output=path.resolve(process.argv[2]||'outputs/kiem-ui-poc');

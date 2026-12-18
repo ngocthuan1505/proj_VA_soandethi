@@ -28,11 +28,11 @@ import {
  sourceBadge,
  sourceChannelKey,
  emptyCanvasHTML,
-} from '../reference.js';
-import {normalizeLessonSearch,expandLessonSearchVariants,lessonMatchesSearch} from '../lesson-picker.js';
-import {assistantText,latexToReadableUnicode,formatOutlineTitleUnicode} from '../studio.js';
-import {intentOf} from '../subject-profiles.js';
-import {approveQuestion,isApproved,check,clone,exportHTML,commit,undo,blank} from '../core.js';
+} from '../assets/ui/reference.js';
+import {normalizeLessonSearch,expandLessonSearchVariants,lessonMatchesSearch} from '../assets/ui/lesson-picker.js';
+import {assistantText,latexToReadableUnicode,formatOutlineTitleUnicode} from '../assets/ui/studio.js';
+import {intentOf} from '../assets/ui/subject-profiles.js';
+import {approveQuestion,isApproved,check,clone,exportHTML,commit,undo,blank} from '../assets/ui/core.js';
 import {validateGenerated} from '../ai.mjs';
 import {makeDocx,formattedHTML} from '../exports.mjs';
 import {dependency} from '../runtime.mjs';
@@ -254,12 +254,12 @@ test('Cột phải Trợ lý AI tách rõ ctx-badge/ctx-summary (không dính T�
  assert.ok(!composeHtml.includes('time-preset-pill'));
  assert.ok(!composeHtml.includes('time-preset-bar'));
 
- const referenceSrc=readFileSync(new URL('../reference.js',import.meta.url),'utf8');
+ const referenceSrc=readFileSync(new URL('../assets/ui/reference.js',import.meta.url),'utf8');
  assert.ok(referenceSrc.includes('<span>Trợ lý AI soạn đề</span>'));
  assert.ok(referenceSrc.includes('assistant-memory-btn'));
  assert.ok(referenceSrc.replace(/\s+/g,'').includes("'memory','·Trínhớ'"));
 
- const workbenchSrc=readFileSync(new URL('../workbench.js',import.meta.url),'utf8');
+ const workbenchSrc=readFileSync(new URL('../assets/ui/workbench.js',import.meta.url),'utf8');
  assert.ok(!workbenchSrc.includes('function paintTimePresets'));
  assert.ok(!workbenchSrc.includes('time-preset-pill'));
  assert.ok(!workbenchSrc.includes('assistant-context-bar'));

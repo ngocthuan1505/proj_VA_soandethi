@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { chatMetaDisplay, lastAssistantChatIndex } from '../workbench.js';
-import { describeActiveEngine, renderAutoCreateCardHTML } from '../matrix-synthesis.js';
+import { chatMetaDisplay, lastAssistantChatIndex } from '../assets/ui/workbench.js';
+import { describeActiveEngine, renderAutoCreateCardHTML } from '../assets/ui/matrix-synthesis.js';
 
 test('chatMetaDisplay bỏ lặp agy-cli nhưng giữ tên model thật và fallbackReason', () => {
   assert.equal(

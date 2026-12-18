@@ -7,7 +7,7 @@ import {esc, clone, uid, check} from './core.js';
 import {richTextHTML} from './math-content.js';
 import {mountVoiceButton} from './voice-input.js';
 import {openSchoolResources} from './school-resources.js';
-import {SCHOOL_MATRIX_PRESETS} from './assets/school-resources.js';
+import {SCHOOL_MATRIX_PRESETS} from '../school-resources.js';
 
 const WHALE_BADGE_SVG = `<img src="/assets/exam-icon.svg" width="16" height="16" alt="">`;
 
@@ -1448,7 +1448,7 @@ export async function handleHomeAction(action, node, ctx) {
     const st = ctx.getState?.();
     let sampleMod = null;
     try {
-      sampleMod = await import('./assets/workshop-samples.js');
+      sampleMod = await import('../workshop-samples.js');
     } catch {
       sampleMod = null;
     }

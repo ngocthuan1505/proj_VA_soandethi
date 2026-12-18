@@ -7,7 +7,7 @@ import {
  filterTextbooks,
  emptyTextbookCatalogHTML,
  textbookCatalogHTML,
-} from '../textbook-catalog.js';
+} from '../assets/ui/textbook-catalog.js';
 
 test('Danh mục khôi phục có PDF và bìa SGK thật, ID và đường dẫn hợp lệ', async () => {
  const raw = JSON.parse(await fs.readFile(new URL('../assets/textbook-catalog.json', import.meta.url), 'utf8'));

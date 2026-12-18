@@ -60,7 +60,7 @@ def serve(mode, output):
                         "node",
                         "--input-type=module",
                         "-e",
-                        "import {sample} from './core.js'; console.log(JSON.stringify(sample()));",
+                        "import {sample} from './assets/ui/core.js'; console.log(JSON.stringify(sample()));",
                     ],
                     cwd=ROOT,
                     encoding="utf-8",

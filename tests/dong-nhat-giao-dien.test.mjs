@@ -23,7 +23,7 @@ test('components.css chỉ dùng biến màu của tokens.css (trừ chữ trắ
 });
 
 test('trang Ma trận & đặc tả không còn dùng các sắc xanh ngoài bảng màu', () => {
-  const js = read('matrix-chat.js');
+  const js = read('assets/ui/matrix-chat.js');
   assert.equal((js.match(/#(1d4ed8|2563eb|3b82f6|eff6ff|bfdbfe|93c5fd|172554)\b/gi) || []).length, 0);
 });
 

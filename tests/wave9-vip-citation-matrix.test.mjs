@@ -5,15 +5,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import {blank, approveQuestion, isApproved} from '../core.js';
+import {blank, approveQuestion, isApproved} from '../assets/ui/core.js';
 import {
   buildNfcCollapsedIndexMap,
   findCitationQuoteRange,
   highlightCitationPassageHTML,
   normalizeCitationText,
   resolveCitationContext,
-} from '../citation-context.js';
-import {questionCitationHTML, questionCitationItems} from '../citation-popover.js';
+} from '../assets/ui/citation-context.js';
+import {questionCitationHTML, questionCitationItems} from '../assets/ui/citation-popover.js';
 import {
   buildBankPayload,
   computeClientAnalyticsSummary,
@@ -28,8 +28,8 @@ import {
   renderAnalyticsModalHTML,
   renderBankPreviewDrawerHTML,
   renderQuestionBankItemsHTML,
-} from '../vip-tools.js';
-import {computeMatrixYccdAlignment, isMatrixRequest} from '../matrix-chat.js';
+} from '../assets/ui/vip-tools.js';
+import {computeMatrixYccdAlignment, isMatrixRequest} from '../assets/ui/matrix-chat.js';
 import {compareMatrix, generationRows, matrixSummary} from '../assets/teaching-matrix.js';
 import {chromePath, dependency} from '../runtime.mjs';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';

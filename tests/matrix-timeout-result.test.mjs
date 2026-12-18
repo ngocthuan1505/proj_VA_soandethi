@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {partialMatrixResultHTML} from '../matrix-synthesis.js';
+import {partialMatrixResultHTML} from '../assets/ui/matrix-synthesis.js';
 
 test('kết quả dừng sớm hiện câu đã kiểm, giữ công thức và không có nút lưu',()=>{
  const html=partialMatrixResultHTML({status:'early_stopped',totalSlots:10,partialQuestions:[{stem:'Tính $x^2$.',options:['Một','Hai'],explanation:'Lời giải đã kiểm.'}]});

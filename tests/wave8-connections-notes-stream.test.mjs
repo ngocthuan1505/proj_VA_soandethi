@@ -7,19 +7,19 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {dependency, chromePath} from '../runtime.mjs';
-import {connectionFormData} from '../connections.js';
-import {serverAiSummary} from '../server-ai.js';
-import {openPdfSource} from '../source-pdf-preview.js';
+import {connectionFormData} from '../assets/ui/connections.js';
+import {serverAiSummary} from '../assets/ui/server-ai.js';
+import {openPdfSource} from '../assets/ui/source-pdf-preview.js';
 import {
   confirmSuggestedActionModalHTML,
   friendlyClientMessage,
   handleWorkbenchSubmit,
   initWorkbench,
   streamAssistantChat,
-} from '../workbench.js';
-import {runAutoCreateExam, streamAutoCreateExam, streamProposalEvents} from '../matrix-synthesis.js';
-import {applyStudioArtifactToExam, resetStudioStateForTest} from '../studio-panel.js';
-import {blank} from '../core.js';
+} from '../assets/ui/workbench.js';
+import {runAutoCreateExam, streamAutoCreateExam, streamProposalEvents} from '../assets/ui/matrix-synthesis.js';
+import {applyStudioArtifactToExam, resetStudioStateForTest} from '../assets/ui/studio-panel.js';
+import {blank} from '../assets/ui/core.js';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 
 function makeSseResponse(chunks, {onCancel, errorAfterFirstRead} = {}) {
@@ -803,7 +803,7 @@ test('Wave 8 Chrome + FastAPI E2E: ghi chú tự lưu/flush, SGK cắt trang & b
 
     // 7. Real DOM <form> connections.js & studio-panel per-exam fetchSeq/createSeq trong trình duyệt thật
     const domChecks = await page.evaluate(async () => {
-      const conn = await import('/connections.js');
+      const conn = await import('/assets/ui/connections.js');
       const host = document.createElement('div');
       host.innerHTML = conn.connectionSettings({
         routes: {generate: 'gemini', check: 'deepseek', patch: 'gemini'},

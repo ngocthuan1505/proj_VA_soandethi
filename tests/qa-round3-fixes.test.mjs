@@ -9,8 +9,8 @@ import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import {dependency, chromePath} from '../runtime.mjs';
-import {commit, undo, redo} from '../core.js';
-import {buildStudioCreatePayload} from '../studio-panel.js';
+import {commit, undo, redo} from '../assets/ui/core.js';
+import {buildStudioCreatePayload} from '../assets/ui/studio-panel.js';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -79,7 +79,7 @@ test('Round 3 unit: giữ ngân sách !important theo đúng ràng buộc repo',
   const paper = countImportant('assets/paper.css');
   const notebook = countImportant('assets/notebook.css');
   const darkSurfaces = countImportant('assets/dark-surfaces.css');
-  const home = countImportant('home.js');
+  const home = countImportant('assets/ui/home.js');
 
   assert.ok(tokens + layout + paper < 30, `Tổng !important phải < 30 (hiện ${tokens + layout + paper})`);
   assert.equal(notebook, 0);

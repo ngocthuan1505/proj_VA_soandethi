@@ -1,5 +1,5 @@
 // Lỗi nạp module xảy ra trước init(); cần đưa người dùng ra khỏi màn hình chờ.
-import('./app.js').catch(error=>{
+import('./assets/ui/app.js').catch(error=>{
  console.error('Không tải được giao diện bàn soạn:',error);
  const root=document.querySelector('#app');
  const panel=document.createElement('section');panel.style.padding='40px';panel.setAttribute('role','alert');

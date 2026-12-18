@@ -1,7 +1,7 @@
 import katex from './katex/katex.mjs';
 import './katex/contrib/mhchem.mjs';
-import {renderFigure} from '../geometry.js';
-import {dataChartSVG} from '../core.js';
+import {renderFigure} from '../assets/ui/geometry.js';
+import {dataChartSVG} from '../assets/ui/core.js';
 
 // Chỉ trình bày dữ liệu do Python chọn; không gọi mạng hoặc dịch vụ AI.
 export async function renderExportAssets(input){

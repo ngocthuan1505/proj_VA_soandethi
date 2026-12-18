@@ -1,5 +1,5 @@
 import {examRequestDefaults} from './subject-profiles.js';
-import {mountChatFeedback} from './assets/chat-feedback.js';
+import {mountChatFeedback} from '../chat-feedback.js';
 import {esc, LEVELS, QUESTION_TYPES, MAX_MATRIX_QUESTIONS, validateMatrixRows, clone, uid} from './core.js';
 import {richTextHTML} from './math-content.js';
 import {

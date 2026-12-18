@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {explanationMathText,richTextHTML,validateMath} from '../math-content.js';
+import {explanationMathText,richTextHTML,validateMath} from '../assets/ui/math-content.js';
 
 test('Đa thức hệ số liền biến và lời giải từng ý có số mũ chuẩn',()=>{
  const text=explanationMathText('Cho hàm số f(x) = -2x^2 + 5x - 7.');

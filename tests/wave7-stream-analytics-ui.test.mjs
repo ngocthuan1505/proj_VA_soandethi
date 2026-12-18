@@ -7,8 +7,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {dependency, chromePath} from '../runtime.mjs';
-import {approveQuestion, blank, exportHTML} from '../core.js';
-import {pdfSourceUrl} from '../source-pdf-preview.js';
+import {approveQuestion, blank, exportHTML} from '../assets/ui/core.js';
+import {pdfSourceUrl} from '../assets/ui/source-pdf-preview.js';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 
 test('Wave 7 Unit: exportHTML gắn katex.min.css, render \\lim\\limits ở stem/instructions, tránh lặp a) a) và pdfSourceUrl lọc textbook an toàn', () => {
@@ -235,7 +235,7 @@ test('Wave 7 Chrome + FastAPI E2E: commitSelection giữ DOM .paper, exportHTML 
     assert.doesNotMatch(tfOptionInfo.firstOptContainerText, /a\.\s*a\)|a\)\s*a\)/i);
 
     const exportedHtml = await page.evaluate(async () => {
-      const {exportHTML} = await import('/core.js');
+      const {exportHTML} = await import('/assets/ui/core.js');
       const kv = await (await fetch('/api/kv?key=state')).json();
       const currentExam = kv.value.exams.find(x => x.id === 'exam-w7-ui');
       return exportHTML(currentExam, false);

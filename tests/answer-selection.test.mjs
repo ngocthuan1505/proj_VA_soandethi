@@ -1,7 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {setQuestionMcqAnswer,toggleQuestionApprovalInExam} from '../reference.js';
-import {sample,approveQuestion,check,isApproved} from '../core.js';
-import {menuIcon} from '../menu-icons.js';
+import {setQuestionMcqAnswer,toggleQuestionApprovalInExam} from '../assets/ui/reference.js';
+import {sample,approveQuestion,check,isApproved} from '../assets/ui/core.js';
+import {menuIcon} from '../assets/ui/menu-icons.js';
 test('Duyệt đáp án thay đổi không thay bản gốc; đổi lại phải duyệt lại',()=>{
  const exam=sample(),q=exam.questions[0],original=q.answer,other=(original+1)%4;
  approveQuestion(q);setQuestionMcqAnswer(exam,q.id,other);check(exam,q);

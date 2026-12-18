@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readSourceAutomatically} from '../local-ocr.js';
+import {readSourceAutomatically} from '../assets/ui/local-ocr.js';
 
 for (const replaceState of [false,true]) test(`Đọc đủ trang phải dừng, giữ kết quả khi đồng bộ lại trạng thái: ${replaceState}`,async()=>{
  const previous=globalThis.document;
@@ -25,7 +25,7 @@ test('SGK trong thư viện không tạo OCR riêng cho người dùng',async()=
  await readSourceAutomatically({docId:'book-doc',getOwner:()=>owner,persist:async()=>assert.fail('Không ghi job OCR cho SGK'),request:async()=>assert.fail('Không gửi yêu cầu OCR cho SGK')});
 });
 test('Kết quả đọc từng phần giữ trang cũ và bản đã giáo viên sửa',async()=>{
- const {applyAutomaticRead}=await import('../local-ocr.js');
+ const {applyAutomaticRead}=await import('../assets/ui/local-ocr.js');
  const doc={pages:[{number:1,text:'Bản giáo viên',teacherReviewed:true},{number:2,text:'Trang còn lại',needsReview:true}]};
  applyAutomaticRead(doc,{pages:[{number:1,text:'OCR thay thế'}],totalPages:2,method:'marker_local'});
  assert.deepEqual(doc.pages.map(p=>p.text),['Bản giáo viên','Trang còn lại']);

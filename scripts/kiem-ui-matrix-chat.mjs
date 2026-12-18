@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {chromium} from 'playwright-core';
-import {blank,uid} from '../core.js';
+import {blank,uid} from '../assets/ui/core.js';
 
 const base=process.env.POC_URL||'http://127.0.0.1:4183',out=path.resolve(process.argv[2]||'outputs/local-demo/chat-flow/ui');
 await fs.mkdir(out,{recursive:true});

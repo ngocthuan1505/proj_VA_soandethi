@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {blank,uid} from '../core.js';
+import {blank,uid} from '../assets/ui/core.js';
 import {dependency,chromePath} from '../runtime.mjs';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 
@@ -41,7 +41,7 @@ test('Duyệt đã lưu nhưng tải lại lỗi: giữ hộp thoại và chỉ 
   await page.route('**/edits/saved-proposal/confirm',route=>{confirms++;return route.fulfill({json:{revision:2}});});
   await page.goto(base+'/#workspace');await page.locator('.paper').waitFor();
   await page.evaluate(async()=>{
-   const {openGuidedSolutionModal}=await import('/guided-solution.js');
+   const {openGuidedSolutionModal}=await import('/assets/ui/guided-solution.js');
    const q={id:'reload-q',v:1,stem:'Tính tổng.',solutionSteps:[]};const exam={id:'reload-exam',revision:1,questions:[q]};
    window.guidedTest={toasts:[],reloads:0};
    const context={exam:()=>exam,qget:()=>q,workspaceHeaders:()=>({}),toast:text=>window.guidedTest.toasts.push(text),reloadWorkspaceState:async()=>{window.guidedTest.reloads++;if(window.guidedTest.reloads===1)throw Error('Mất kết nối khi tải lại.');},modal:(_title,body)=>{const dialog=document.getElementById('dialog');dialog.innerHTML='<div class="modal-body">'+body+'</div>';dialog.showModal();}};

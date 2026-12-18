@@ -5,9 +5,9 @@ import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {ensureBlocks} from '../blocks.js';
-import {blank, uid} from '../core.js';
-import {documentPlain} from '../rich-document.js';
+import {ensureBlocks} from '../assets/ui/blocks.js';
+import {blank, uid} from '../assets/ui/core.js';
+import {documentPlain} from '../assets/ui/rich-document.js';
 import {chromePath, dependency} from '../runtime.mjs';
 import {startQaFixtureServer} from './qa-workspace-server.mjs';
 

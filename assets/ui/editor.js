@@ -1,8 +1,8 @@
 import {detailedSolutionSteps} from './solution-steps.js';
 import {documentPlain,renderRichDocument,richPositionMap,richSelection,normalizeImageCrop,normalizeImageRotate,hasImageTransform,computeImageGeometry} from './rich-document.js';
-import {Editor,Node,StarterKit,TextStyle,Color,Highlight,TextAlign,Table,TableRow,TableHeader,TableCell,UniqueID} from './assets/editor-engine.js';
-import './assets/katex/contrib/mhchem.mjs';
-import katex from './assets/katex/katex.mjs';
+import {Editor,Node,StarterKit,TextStyle,Color,Highlight,TextAlign,Table,TableRow,TableHeader,TableCell,UniqueID} from '../editor-engine.js';
+import '../katex/contrib/mhchem.mjs';
+import katex from '../katex/katex.mjs';
 import {esc,touch,check,uid} from './core.js';
 import {mathParts,richTextHTML,explanationMathText} from './math-content.js';
 import {canonicalMathLatex} from './math-notation.js';

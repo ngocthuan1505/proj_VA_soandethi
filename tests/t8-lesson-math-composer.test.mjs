@@ -14,9 +14,9 @@ import {
   canonicalVolumeKey,
   lessonSubjectMatches,
   pickGradeWithLessons,
-} from '../lesson-picker.js';
-import {diffContentHTML, mathParts, richTextHTML} from '../math-content.js';
-import {computeThumbScale} from '../composer.js';
+} from '../assets/ui/lesson-picker.js';
+import {diffContentHTML, mathParts, richTextHTML} from '../assets/ui/math-content.js';
+import {computeThumbScale} from '../assets/ui/composer.js';
 import {chromePath} from '../runtime.mjs';
 
 const ROOT = process.cwd();
@@ -80,7 +80,7 @@ test('t8 · computeThumbScale co công thức dài theo khung mẫu và CSS comp
   const tallScale = computeThumbScale(80, 60, 124, 38);
   assert.ok(tallScale > 0.55 && tallScale < 0.65, `tallScale=${tallScale}`);
 
-  const css = fs.readFileSync(path.join(ROOT, 'composer.css'), 'utf8');
+  const css = fs.readFileSync(path.join(ROOT, 'assets/ui/composer.css'), 'utf8');
   assert.match(css, /\.catalog-thumb\s*\{[^}]*min-width:\s*78px;[^}]*max-width:\s*140px;[^}]*padding:\s*4px 8px/);
 });
 

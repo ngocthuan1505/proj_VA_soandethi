@@ -13,7 +13,7 @@ test('Chọn chương lấy toàn bộ trang backend, giữ trang tự sửa và
   browser=await dependency('playwright-core').chromium.launch({headless:true,executablePath:chromePath()});
   const page=await browser.newPage();await page.goto(base+'/#workspace');await page.locator('.paper').waitFor();
   const result=await page.evaluate(async()=>{
-   const {mountTextbookChapters}=await import('/textbook-chapters.js');
+   const {mountTextbookChapters}=await import('/assets/ui/textbook-chapters.js');
    const header=document.querySelector('header.top'),paper=document.querySelector('.paper');
    const root=document.createElement('section');document.body.append(root);
    const chapters=[{title:'Chương 2',pageStart:2,pageEnd:4}];

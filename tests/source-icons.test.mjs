@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {sourceTypeInfo,sourceTypeIcon} from '../source-icons.js';
+import {sourceTypeInfo,sourceTypeIcon} from '../assets/ui/source-icons.js';
 
 for(const [name,source,type] of [
  ['PDF tải lên',{name:'Bài học.PDF',kind:'text'},'pdf'],

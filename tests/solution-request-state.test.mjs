@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {solutionInputKey, solutionButtonState, pendingSolutionMatches} from '../solution-request-state.js';
+import {solutionInputKey, solutionButtonState, pendingSolutionMatches} from '../assets/ui/solution-request-state.js';
 
 const q = {id:'q1',v:1,type:'mcq',stem:'Tính $1+1$.',options:['1','2','3','4'],answer:1};
 test('Trạng thái nút: thiếu, đã có, đang chạy và chờ duyệt', () => {

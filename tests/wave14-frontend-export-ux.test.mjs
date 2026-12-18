@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {blank, approveQuestion, touch, exportHTML} from '../core.js';
-import {canonicalMathLatex, proseMathNotation, parenthesizeMathUnits} from '../math-notation.js';
-import {richTextHTML} from '../math-content.js';
-import {setSolutionTask, readSolutionResponse} from '../solution-progress.js';
-import {pdfSourceUrl, openPdfSource} from '../source-pdf-preview.js';
-import {sourceTypeInfo, sourceTypeIcon} from '../source-icons.js';
-import {statementIndexLabel} from '../statement-index.js';
-import {mountSourceImport} from '../source-import.js';
+import {blank, approveQuestion, touch, exportHTML} from '../assets/ui/core.js';
+import {canonicalMathLatex, proseMathNotation, parenthesizeMathUnits} from '../assets/ui/math-notation.js';
+import {richTextHTML} from '../assets/ui/math-content.js';
+import {setSolutionTask, readSolutionResponse} from '../assets/ui/solution-progress.js';
+import {pdfSourceUrl, openPdfSource} from '../assets/ui/source-pdf-preview.js';
+import {sourceTypeInfo, sourceTypeIcon} from '../assets/ui/source-icons.js';
+import {statementIndexLabel} from '../assets/ui/statement-index.js';
+import {mountSourceImport} from '../assets/ui/source-import.js';
 import {mountChatFeedback} from '../assets/chat-feedback.js';
 
 test('Wave 14 Cụm A UI: exportHTML & touch đồng bộ duyệt bản hiện tại và mcqLayout auto', () => {
@@ -58,11 +58,11 @@ test('Wave 14 Cụm A UI: exportHTML & touch đồng bộ duyệt bản hiện t
   assert.equal(qTouch.v, 2);
   assert.equal(qTouch.approvalStatus, 'draft');
 
-  const appSrc = fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  const appSrc = fs.readFileSync(new URL('../assets/ui/app.js', import.meta.url), 'utf8');
   assert.match(appSrc, /id\s*===\s*'workflow-status-select'[\s\S]*applyExamWorkflowApproval\(e, nextStatus\)/);
   assert.match(appSrc, /function applyExamWorkflowApproval[\s\S]*approveQuestion\(q, approvedAt\)/);
 
-  const mvpSrc = fs.readFileSync(new URL('../mvp.js', import.meta.url), 'utf8');
+  const mvpSrc = fs.readFileSync(new URL('../assets/ui/mvp.js', import.meta.url), 'utf8');
   assert.match(mvpSrc, /mcqLayout:exam\.layout\?\.mcqLayout\|\|\(Number\(exam\.layout\?\.mcqColumns\)>=1\?'fixed':'auto'\)/);
 });
 

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {mkdtemp,rm} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {blank,approveQuestion} from '../core.js';
-import {ensureBlocks} from '../blocks.js';
+import {blank,approveQuestion} from '../assets/ui/core.js';
+import {ensureBlocks} from '../assets/ui/blocks.js';
 import {dependency,chromePath} from '../runtime.mjs';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 

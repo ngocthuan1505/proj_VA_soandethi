@@ -8,9 +8,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { dependency, chromePath } from '../runtime.mjs';
-import { documentPlain } from '../rich-document.js';
-import { ensureBlocks } from '../blocks.js';
-import { approveQuestion } from '../core.js';
+import { documentPlain } from '../assets/ui/rich-document.js';
+import { ensureBlocks } from '../assets/ui/blocks.js';
+import { approveQuestion } from '../assets/ui/core.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const venvPython = path.join(root, 'backend', '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
@@ -245,8 +245,8 @@ try {
 
   // --- Step 3: T02 - reconcileEditorRich rejects cross-table edits ---
   const t02Result = await page.evaluate(async (fixture) => {
-    const { reconcileEditorRich } = await import('/editor.js');
-    const { documentPlain } = await import('/rich-document.js');
+    const { reconcileEditorRich } = await import('/assets/ui/editor.js');
+    const { documentPlain } = await import('/assets/ui/rich-document.js');
     const { doc, before, after } = fixture.edgeCases.crossTableTextEdit;
     const originalDoc = JSON.parse(JSON.stringify(doc));
 
@@ -304,7 +304,7 @@ try {
   // Evaluate scopeForFormula on second formula
   const t03ScopeResult = await page.evaluate(
     async ({ qid, latex }) => {
-      const { scopeForFormula } = await import('/editor.js');
+      const { scopeForFormula } = await import('/assets/ui/editor.js');
       const atoms = document.querySelectorAll(`[data-rich-id="${qid}"][data-rich-field="stem"] .math-atom`);
       const second = atoms[1];
       const pos = second?.dataset?.pos;

@@ -5,9 +5,9 @@ import {
   normalizeTurnSourceRefs,
   sanitizeLibraryThumbnailSchool,
   streamAssistantChat,
-} from '../workbench.js';
-import {resolveChatCitationEntry} from '../notebook-panel.js';
-import {sample} from '../core.js';
+} from '../assets/ui/workbench.js';
+import {resolveChatCitationEntry} from '../assets/ui/notebook-panel.js';
+import {sample} from '../assets/ui/core.js';
 
 function makeSseResponse(chunks) {
   const enc = new TextEncoder();

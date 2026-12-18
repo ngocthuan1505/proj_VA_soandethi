@@ -5,9 +5,9 @@ import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {blank, uid} from '../core.js';
+import {blank, uid} from '../assets/ui/core.js';
 import {makeDocx} from '../exports.mjs';
-import {solveFigure} from '../geometry.js';
+import {solveFigure} from '../assets/ui/geometry.js';
 import {chromePath, dependency} from '../runtime.mjs';
 import {startQaFixtureServer} from './qa-workspace-server.mjs';
 

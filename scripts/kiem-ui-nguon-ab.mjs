@@ -6,8 +6,8 @@ import PptxGenJS from 'pptxgenjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {chromium} from 'playwright-core';
-import {approveQuestion, check, sample} from '../core.js';
-import {ensureBlocks} from '../blocks.js';
+import {approveQuestion, check, sample} from '../assets/ui/core.js';
+import {ensureBlocks} from '../assets/ui/blocks.js';
 
 const base=process.env.POC_URL||'http://127.0.0.1:4183';
 const out=path.resolve(process.argv[2]||'outputs/qa-nguon-ab');

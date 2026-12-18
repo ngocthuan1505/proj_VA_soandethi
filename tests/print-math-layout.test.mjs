@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {blank,uid} from '../core.js';
+import {blank,uid} from '../assets/ui/core.js';
 import {dependency,chromePath} from '../runtime.mjs';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 
@@ -36,7 +36,7 @@ test('Chrome: công thức trong bản in có CSS nội tuyến, không lộ l�
   assert.equal(iframeStyles,0);
   assert.ok((await iframe.locator('style[data-print-katex]').textContent()).includes(base+'/assets/katex/fonts/'));
   const rejected=await page.evaluate(async()=>{
-    const {verifyPrintMathStyles}=await import('/print-paper.js');
+    const {verifyPrintMathStyles}=await import('/assets/ui/print-paper.js');
     const doc=document.querySelector('#exam-print-frame').contentDocument;
     const sheet=doc.querySelector('style[data-print-katex]').sheet;
     sheet.disabled=true;

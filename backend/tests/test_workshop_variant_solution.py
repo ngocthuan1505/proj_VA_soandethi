@@ -68,7 +68,7 @@ def test_variant_comparison_matches_javascript_for_legacy_answer_shapes():
     ]
     root = Path(__file__).resolve().parents[2]
     script = """
-import {shuffleQuestionOptions} from './exam-shuffle.js';
+import {shuffleQuestionOptions} from './assets/ui/exam-shuffle.js';
 const checks=JSON.parse(process.argv[1]);
 console.log(JSON.stringify(checks.map((check,i)=>{
  const q={type:i===checks.length-1?'truefalse':'mcq',stem:'Tính tổng.',

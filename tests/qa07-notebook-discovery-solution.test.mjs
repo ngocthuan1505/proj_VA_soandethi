@@ -5,10 +5,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {dependency, chromePath} from '../runtime.mjs';
-import {blank} from '../core.js';
-import {extractDiscoveryError} from '../notebook-search.js';
-import {renderSourceRowHTML} from '../notebook-panel.js';
-import {auditExportOutputByRole} from '../vip-tools.js';
+import {blank} from '../assets/ui/core.js';
+import {extractDiscoveryError} from '../assets/ui/notebook-search.js';
+import {renderSourceRowHTML} from '../assets/ui/notebook-panel.js';
+import {auditExportOutputByRole} from '../assets/ui/vip-tools.js';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 
 test('QA07 Unit 1: extractDiscoveryError ẩn khóa nội bộ và đọc đúng HTTPException.detail', () => {

@@ -1,4 +1,4 @@
-import {mathParts,richTextHTML} from '../math-content.js';
+import {mathParts,richTextHTML} from '../assets/ui/math-content.js';
 
 // Các nhãn cố định trên giấy cũng sửa được, không biến cả giấy thành một ô nhập.
 export function mountPaperText(context){

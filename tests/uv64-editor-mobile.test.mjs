@@ -4,15 +4,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { documentPlain, renderRichDocument, richPositionMap, richSelection } from '../rich-document.js';
+import { documentPlain, renderRichDocument, richPositionMap, richSelection } from '../assets/ui/rich-document.js';
 import {
   captureEditorCursor,
   insertInlineMath,
   insertRichContent,
   richPlain,
   textToRich,
-} from '../editor.js';
-import { citationContextHTML } from '../citation-context.js';
+} from '../assets/ui/editor.js';
+import { citationContextHTML } from '../assets/ui/citation-context.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const readText = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -70,9 +70,9 @@ test('UV64 Editor cursor & smart math spacing: lưu {key, from, to}, khôi phụ
   assert.equal(typeof insertInlineMath, 'function');
   assert.equal(typeof insertRichContent, 'function');
 
-  const editorJs = readText('editor.js');
-  const referenceJs = readText('reference.js');
-  const studioJs = readText('studio.js');
+  const editorJs = readText('assets/ui/editor.js');
+  const referenceJs = readText('assets/ui/reference.js');
+  const studioJs = readText('assets/ui/studio.js');
 
   assert.match(editorJs, /const snap=\{key,from,to\};lastCursors\.set\(key,snap\)/);
   assert.match(editorJs, /smartInlineMathPayload/);
@@ -88,8 +88,8 @@ test('UV64 Editor cursor & smart math spacing: lưu {key, from, to}, khôi phụ
 });
 
 test('UV64 SGK KNTT Modal & Citations & Ma trận 2 nhánh choiceGroup', () => {
-  const lessonPickerJs = readText('lesson-picker.js');
-  const appJs = readText('app.js');
+  const lessonPickerJs = readText('assets/ui/lesson-picker.js');
+  const appJs = readText('assets/ui/app.js');
 
   assert.match(lessonPickerJs, /import \{richTextHTML\} from '\.\/math-content\.js'/);
   assert.match(lessonPickerJs, /richTextHTML\(summaryText\)/);
@@ -146,7 +146,7 @@ test('UV64 Responsive Mobile 390x844, bàn phím ảo 390x560 và ngưỡng !imp
 });
 
 test('UV64 onAutoCreateExam không gán sẵn cur.aiConsent=true hoặc bật saveWorkspaceConsent ngoài luồng Hoàn tác', () => {
-  const appJs = readText('app.js');
+  const appJs = readText('assets/ui/app.js');
   const match = appJs.match(/onAutoCreateExam:\s*\([^)]*\)\s*=>\s*\{[\s\S]*?\},\s*setTab:/);
   assert.ok(match, 'Phải tìm thấy onAutoCreateExam trong app.js');
   const body = match[0];

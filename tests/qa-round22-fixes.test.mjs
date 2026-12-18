@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {dependency, chromePath} from '../runtime.mjs';
-import {blank} from '../core.js';
+import {blank} from '../assets/ui/core.js';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 
 test('Round 22 Chrome + FastAPI: chặn file ma trận 0 byte/.exe, Dark Mode contrast #home-prompt-submit & .tm-primary, #home mở thẳng GDPT 2018 & tablet 768x1024', async () => {

@@ -1,4 +1,4 @@
-import { format, currentParagraphLayout } from '../editor.js';
+import { format, currentParagraphLayout } from '../assets/ui/editor.js';
 let bound = false, disposeDocumentControls = () => { };
 const paths = { audio: 'M3 9h4l5-5v16l-5-5H3zM16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14', left: 'M4 5h16M4 10h10M4 15h16M4 20h10', center: 'M4 5h16M7 10h10M4 15h16M7 20h10', right: 'M4 5h16M10 10h10M4 15h16M10 20h10', italic: 'M10 4h10M4 20h10M15 4L9 20', underline: 'M6 3v8a6 6 0 0 0 12 0V3M4 21h16', link: 'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2', bullet: 'M9 5h12M9 12h12M9 19h12M3 5h1M3 12h1M3 19h1', number: 'M10 5h11M10 12h11M10 19h11M3 3h1v5M2 12q4-3 4 0l-4 4h4M2 19h4l-2 2', indent: 'M10 5h11M10 19h11M13 10h8M13 14h8M3 8l4 4-4 4', outdent: 'M10 5h11M10 19h11M13 10h8M13 14h8M7 8l-4 4 4 4', highlight: 'M5 14l9-10 6 6-9 10H5z', color: 'M5 18L12 3l7 15M8 12h8' };
 const svg = name => `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]}"/></svg>`;

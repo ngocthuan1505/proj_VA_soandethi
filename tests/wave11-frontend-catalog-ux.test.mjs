@@ -697,29 +697,29 @@ const [
   processingMod,
   designMod,
 ] = await Promise.all([
-  import('../voice-input.js'),
-  import('../sketch-board.js'),
-  import('../authoring-catalog.js'),
-  import('../curriculum-catalog.js'),
-  import('../subject-profiles.js'),
-  import('../school-resources.js'),
+  import('../assets/ui/voice-input.js'),
+  import('../assets/ui/sketch-board.js'),
+  import('../assets/ui/authoring-catalog.js'),
+  import('../assets/ui/curriculum-catalog.js'),
+  import('../assets/ui/subject-profiles.js'),
+  import('../assets/ui/school-resources.js'),
   import('../assets/school-resources.js'),
-  import('../studio.js'),
+  import('../assets/ui/studio.js'),
   import('../assets/command-palette.js'),
   import('../assets/workshop-samples.js'),
-  import('../ai-providers.js'),
-  import('../ai-settings-guard.js'),
-  import('../pages.js'),
-  import('../composer.js'),
-  import('../formula-palette.js'),
-  import('../note-editor.js'),
-  import('../geometry.js'),
+  import('../assets/ui/ai-providers.js'),
+  import('../assets/ui/ai-settings-guard.js'),
+  import('../assets/ui/pages.js'),
+  import('../assets/ui/composer.js'),
+  import('../assets/ui/formula-palette.js'),
+  import('../assets/ui/note-editor.js'),
+  import('../assets/ui/geometry.js'),
   import('../assets/matrix-allocation.js'),
   import('../assets/components.js'),
   import('../assets/usability.js'),
   import('../assets/responsive-shell.js'),
   import('../assets/processing-details.js'),
-  import('../design.js'),
+  import('../assets/ui/design.js'),
 ]);
 
 // ===================== 1. VOICE INPUT (2 tests) =====================
@@ -1592,7 +1592,7 @@ test('note-editor: noteDoc sai schema hoặc lỗi Editor tự fallback về not
   const parsed = noteMod.noteContentFromText(docBadShape.text);
   assert.equal(parsed.type, 'doc');
   assert.equal(parsed.content.length, 2);
-  const noteSrc = readFileSync(resolve(ROOT, 'note-editor.js'), 'utf8');
+  const noteSrc = readFileSync(resolve(ROOT, 'assets/ui/note-editor.js'), 'utf8');
   assert.match(noteSrc, /isValidNoteDocShape/);
   assert.match(noteSrc, /catch\s*\{[\s\S]*fallbackContent/);
   assert.match(noteSrc, /toolbar\?\./);
@@ -1758,7 +1758,7 @@ test('design: chuẩn hóa tìm lệnh tiếng Việt không dấu/NFD, chặn C
 // ===================== 9. CONTRACT & SOURCE INVARIANTS (8 tests) =====================
 
 test('studio.js giữ nguyên 4 chuỗi nguồn bắt buộc của uv60-frontend.test.mjs', () => {
-  const src = readFileSync(resolve(ROOT, 'studio.js'), 'utf8');
+  const src = readFileSync(resolve(ROOT, 'assets/ui/studio.js'), 'utf8');
   assert.ok(hasSource(src, 'min="0.05" max="10" step="0.05"'));
   assert.ok(hasSource(src, 'Math.abs(value*20-Math.round(value*20))>0.001'));
   assert.ok(hasSource(src, 'reconcileEditorRich'));
@@ -1766,24 +1766,24 @@ test('studio.js giữ nguyên 4 chuỗi nguồn bắt buộc của uv60-frontend
 });
 
 test('pages.js giữ nguyên selector .paper input, .paper textarea, .paper select', () => {
-  const src = readFileSync(resolve(ROOT, 'pages.js'), 'utf8');
+  const src = readFileSync(resolve(ROOT, 'assets/ui/pages.js'), 'utf8');
   assert.ok(hasSource(src, '.paper input, .paper textarea, .paper select'));
 });
 
 test('sketch-board.js giữ nguyên canvas 960x540 và margin=16 cho bài kiểm 48x48', () => {
-  const src = readFileSync(resolve(ROOT, 'sketch-board.js'), 'utf8');
+  const src = readFileSync(resolve(ROOT, 'assets/ui/sketch-board.js'), 'utf8');
   assert.ok(hasSource(src, 'width="960" height="540"'));
   assert.ok(hasSource(src, 'margin=16'));
 });
 
 test('Không đưa từ cấm UI (PoC / MVP / Guardrail / giải mù chéo / M01–M11) vào 23 module', () => {
   const files = [
-    'voice-input.js', 'sketch-board.js', 'authoring-catalog.js', 'curriculum-catalog.js',
-    'subject-profiles.js', 'school-resources.js', 'assets/school-resources.js', 'studio.js',
-    'assets/command-palette.js', 'assets/workshop-samples.js', 'ai-providers.js',
-    'ai-settings-guard.js', 'pages.js', 'composer.js', 'formula-palette.js', 'note-editor.js',
-    'geometry.js', 'assets/matrix-allocation.js', 'assets/components.js', 'assets/usability.js',
-    'assets/responsive-shell.js', 'assets/processing-details.js', 'design.js',
+    'assets/ui/voice-input.js', 'assets/ui/sketch-board.js', 'assets/ui/authoring-catalog.js', 'assets/ui/curriculum-catalog.js',
+    'assets/ui/subject-profiles.js', 'assets/ui/school-resources.js', 'assets/school-resources.js', 'assets/ui/studio.js',
+    'assets/command-palette.js', 'assets/workshop-samples.js', 'assets/ui/ai-providers.js',
+    'assets/ui/ai-settings-guard.js', 'assets/ui/pages.js', 'assets/ui/composer.js', 'assets/ui/formula-palette.js', 'assets/ui/note-editor.js',
+    'assets/ui/geometry.js', 'assets/matrix-allocation.js', 'assets/components.js', 'assets/usability.js',
+    'assets/responsive-shell.js', 'assets/processing-details.js', 'assets/ui/design.js',
   ];
   const forbidden = [/b\u1ea3n PoC/u, /\u0110i\u1ec3m MVP/u, /\bGuardrail\b/, /gi\u1ea3i m\u00f9 ch\u00e9o/u, /M01\u2013M11/u];
   for (const rel of files) {
@@ -1846,7 +1846,7 @@ test('composer & formula-palette chuẩn hóa ký hiệu toán học Việt Nam 
 });
 
 test('voice-input & command-palette giữ nguyên chuỗi CSS thiết kế gốc', () => {
-  const voiceSrc = readFileSync(resolve(ROOT, 'voice-input.js'), 'utf8');
+  const voiceSrc = readFileSync(resolve(ROOT, 'assets/ui/voice-input.js'), 'utf8');
   assert.ok(hasSource(voiceSrc, '.voice-mic-btn {'));
   const paletteSrc = readFileSync(resolve(ROOT, 'assets/command-palette.js'), 'utf8');
   assert.ok(hasSource(paletteSrc, '.cmd-palette-panel {'));

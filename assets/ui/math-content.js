@@ -1,4 +1,4 @@
-import katex from './assets/katex/katex.mjs';
+import katex from '../katex/katex.mjs';
 import {esc} from './core.js';
 import {canonicalMathLatex,proseMathNotation,parenthesizeMathUnits} from './math-notation.js';
 function pushPlainText(result,chunk){

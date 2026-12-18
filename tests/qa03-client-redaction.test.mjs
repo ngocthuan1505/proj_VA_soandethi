@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {exportHTML, sample} from '../core.js';
-import {auditExportOutputByRole, redactExamForStudent} from '../vip-tools.js';
+import {exportHTML, sample} from '../assets/ui/core.js';
+import {auditExportOutputByRole, redactExamForStudent} from '../assets/ui/vip-tools.js';
 
 function buildSensitiveExam() {
   const exam = sample('Toán');

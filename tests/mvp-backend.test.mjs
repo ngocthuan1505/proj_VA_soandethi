@@ -4,7 +4,7 @@ import http from 'node:http';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
-import {sample,clone} from '../core.js';
+import {sample,clone} from '../assets/ui/core.js';
 import {openStore} from '../backend-store.mjs';
 import {extractFile,recognize,parseQuestions} from '../importers.mjs';
 import {makeDocx,makePDF,closePDFBrowser} from '../exports.mjs';

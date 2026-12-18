@@ -18,13 +18,13 @@ import {
   isTeacherOwnedDoc,
   buildFlexibleChatContext,
   stabilizeStreamingMarkdown,
-} from '../workbench.js';
+} from '../assets/ui/workbench.js';
 import {
   renderProvidersHealthHTML,
   formatProviderTestResultHTML,
   connectionSettings,
   translateProviderErrorMessage,
-} from '../connections.js';
+} from '../assets/ui/connections.js';
 import {isRoomLaunchBlocked, roomPreflightBannerHTML} from '../exam-rooms.js';
 import {stripTrueFalseOptionPrefix, renderResultReviewSectionHTML} from '../assets/exam-room.js';
 import {
@@ -35,15 +35,15 @@ import {
   buildAudioAttachmentMeta,
   audioAttachmentCardHTML,
   emptyCanvasHTML,
-} from '../reference.js';
+} from '../assets/ui/reference.js';
 import {
   renderExportHistoryHTML,
   exportConfirmationNote,
   buildVisualTableEditorHTML,
   readVisualTableRows,
-} from '../mvp.js';
-import { pendingRichPreviewHTML } from '../editor.js';
-import { createSketchHistory } from '../sketch-board.js';
+} from '../assets/ui/mvp.js';
+import { pendingRichPreviewHTML } from '../assets/ui/editor.js';
+import { createSketchHistory } from '../assets/ui/sketch-board.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const readText = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -60,15 +60,15 @@ test('UV61 CSS architecture: 3 tệp CSS sạch có tổng < 30 !important và i
   for (const href of ['assets/tokens.css', 'assets/katex/katex.min.css', 'assets/layout.css', 'assets/paper.css']) {
     assert.ok(html.includes(href), `index.html thiếu ${href}`);
   }
-  for (const legacy of ['styles.css', 'mvp.css', 'workbench.css', 'studio.css', 'design.css', 'theme-system.css', 'usability.css', 'ui2-tokens.css', 'ui2-shell.css']) {
+  for (const legacy of ['styles.css', 'assets/ui/mvp.css', 'assets/ui/workbench.css', 'assets/ui/studio.css', 'assets/ui/design.css', 'theme-system.css', 'usability.css', 'ui2-tokens.css', 'ui2-shell.css']) {
     assert.ok(!html.includes(`"${legacy}"`) && !html.includes(`'${legacy}'`), `index.html vẫn nạp CSS cũ ${legacy}`);
   }
   assert.ok(html.includes('id="dialog"') && html.includes('id="dialog-layer2"'));
 });
 
 test('UV61 Shell & Jargon purge: Header 1 tầng 5 không gian, giữ selector IT, bỏ tab ma docs/matrix và sạch thuật ngữ kỹ thuật', () => {
-  const appSrc = readText('app.js');
-  const mvpSrc = readText('mvp.js');
+  const appSrc = readText('assets/ui/app.js');
+  const mvpSrc = readText('assets/ui/mvp.js');
   assert.ok(hasSource(appSrc, 'data-unified-header="1"'));
   assert.ok(hasSource(mvpSrc, "header?.dataset.unifiedHeader==='1'"));
   for (const req of ['design-workspace', "'Mở kho đề'", 'question-bank', 'exam-analytics', "button('new'", 'Xuất đề']) {
@@ -78,7 +78,7 @@ test('UV61 Shell & Jargon purge: Header 1 tầng 5 không gian, giữ selector I
   assert.ok(!/data-tab="docs"|data-tab="matrix"/.test(appSrc), 'Không còn tab ma docs/matrix');
   assert.ok(!/button\(['"]export['"],[^)]*Mã đề/.test(appSrc), 'Header không gắn nhãn sai Mã đề cho nút Xuất đề');
 
-  const files = ['app.js', 'mvp.js', 'workbench.js', 'connections.js', 'reference.js', 'design.js', 'exam-rooms.js'];
+  const files = ['assets/ui/app.js', 'assets/ui/mvp.js', 'assets/ui/workbench.js', 'assets/ui/connections.js', 'assets/ui/reference.js', 'assets/ui/design.js', 'exam-rooms.js'];
   for (const file of files) {
     const src = readText(file);
     assert.ok(!/(?:bản PoC|Điểm MVP|dùng điểm MVP|Guardrail|giải mù chéo|M01–M11|M01-M11)/i.test(src), `${file} còn chứa thuật ngữ kỹ thuật lộ cho giáo viên`);
@@ -146,7 +146,7 @@ test('UV61 Listening Audio: kiểm tra .mp3/.wav, giới hạn maxPlays [1..20],
   assert.equal(meta.mimeType, 'audio/mpeg');
   const html = audioAttachmentCardHTML(meta, { scope: 'question', targetId: 'q1', label: 'Audio câu 1' });
   assert.ok(html.includes('<audio controls') && html.includes('Tối đa 20 lượt nghe') && html.includes('data-audio-file-id='));
-  assert.ok(hasSource(readText('app.js'), "db.put('file:'+fid,dataUri)"));
+  assert.ok(hasSource(readText('assets/ui/app.js'), "db.put('file:'+fid,dataUri)"));
 });
 
 test('UV61 Providers Health & 2-tier Connections: hiển thị 4 kênh AI và format kết quả thử kênh', () => {
@@ -267,12 +267,12 @@ test('UV61 P2 Bugs: tìm explanation trong Kho đề, Trash khôi phục hàng l
   sketchHist.undo();
   sketchHist.push({ color: '#176853', points: [{ x: 3, y: 3 }] });
   assert.equal(sketchHist.canRedo, false);
-  assert.ok(hasSource(readText('sketch-board.js'), 'data-sketch-confirm-close'));
+  assert.ok(hasSource(readText('assets/ui/sketch-board.js'), 'data-sketch-confirm-close'));
 
   assert.equal(computeAttachmentState(true, true).label, 'Đang gắn');
   assert.equal(computeAttachmentState(false, true).label, 'Sắp gắn (chưa lưu)');
   assert.equal(computeAttachmentState(true, false).label, 'Sẽ gỡ khi lưu');
-  assert.ok(hasSource(readText('lesson-picker.js'), 'dialog-layer2') && hasSource(readText('sharing.js'), 'dialog-layer2'));
+  assert.ok(hasSource(readText('assets/ui/lesson-picker.js'), 'dialog-layer2') && hasSource(readText('assets/ui/sharing.js'), 'dialog-layer2'));
 });
 
 test('Whale UX: strictTeacherOnly, in-place SSE, room preflight, exam-room a) prefix + score_only, Ollama error VN', () => {
@@ -306,7 +306,7 @@ test('Whale UX: strictTeacherOnly, in-place SSE, room preflight, exam-room a) pr
   assert.equal(stabilizeStreamingMarkdown('```js\nconst x = 1;'), '```js\nconst x = 1;\n```');
   assert.equal(stabilizeStreamingMarkdown('$$x^2 + 1'), '$$x^2 + 1\n$$');
 
-  const wbSrc = readText('workbench.js');
+  const wbSrc = readText('assets/ui/workbench.js');
   assert.ok(hasSource(wbSrc, 'paintStreamingReplyInPlace(examId)'));
   assert.ok(/examId\s*:\s*e\.id,\s*text,\s*effort:/.test(wbSrc));
   assert.ok(/modelUsed\s*:\s*result\.modelUsed\s*\|\|\s*streamedModel/.test(wbSrc));

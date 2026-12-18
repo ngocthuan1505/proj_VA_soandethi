@@ -1,12 +1,12 @@
 import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
-import {subjectId} from '../authoring-catalog.js';
+import {subjectId} from '../assets/ui/authoring-catalog.js';
 // Own-app authoring QA on FastAPI local workspace. No external AI or user documents are used.
 import assert from 'node:assert/strict';
 import {mkdtemp, writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {dependency, chromePath} from '../runtime.mjs';
-import {blank} from '../core.js';
+import {blank} from '../assets/ui/core.js';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 
 const dataDir = await mkdtemp(path.join(os.tmpdir(), 'mach-authoring-'));

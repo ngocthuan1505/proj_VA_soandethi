@@ -15,16 +15,16 @@ import {
   mountAccountControl,
   resolveAssistantStatusSubtitle,
   setReadinessState,
-} from '../workbench.js';
+} from '../assets/ui/workbench.js';
 import {
   renderAutoCreateCardHTML,
   validateProposalTargetStillCurrent,
-} from '../matrix-synthesis.js';
-import {connectionSettings} from '../connections.js';
-import {managedAiSettings} from '../server-ai.js';
-import {handleHomeAction, handleHomeSubmit, renderHomeViewHTML} from '../home.js';
+} from '../assets/ui/matrix-synthesis.js';
+import {connectionSettings} from '../assets/ui/connections.js';
+import {managedAiSettings} from '../assets/ui/server-ai.js';
+import {handleHomeAction, handleHomeSubmit, renderHomeViewHTML} from '../assets/ui/home.js';
 import {buildCommandList, runWorkshopSeedDemo} from '../assets/command-palette.js';
-import {solveFigure} from '../geometry.js';
+import {solveFigure} from '../assets/ui/geometry.js';
 import {chromePath} from '../runtime.mjs';
 
 const ROOT = process.cwd();
@@ -153,8 +153,8 @@ test('FINAL05 · Nút Thiết lập kết nối AI trong thẻ lỗi ma trận &
     restoreDom();
   }
 
-  const wbSrc = readText('workbench.js');
-  const figureSrc = `${readText('geometry.js')}\n${readText('studio.js')}\n${wbSrc}`;
+  const wbSrc = readText('assets/ui/workbench.js');
+  const figureSrc = `${readText('assets/ui/geometry.js')}\n${readText('assets/ui/studio.js')}\n${wbSrc}`;
   assert.match(wbSrc, /<details class="figure-advanced"><summary>Chỉnh thông số tọa độ nâng cao<\/summary>/);
   assert.ok(figureSrc.includes('Tam giác vuông') && figureSrc.includes('Tam giác thường'));
   assert.ok(figureSrc.includes('Đường tròn & tiếp tuyến') && figureSrc.includes('Hình chữ nhật / Hình thang'));
@@ -162,7 +162,7 @@ test('FINAL05 · Nút Thiết lập kết nối AI trong thẻ lỗi ma trận &
 });
 
 test('FINAL05 · Sạch thuật ngữ Dev cho giáo viên, giữ nguyên chuỗi khóa test và không thêm !important', async () => {
-  const matSrc = readText('matrix-synthesis.js');
+  const matSrc = readText('assets/ui/matrix-synthesis.js');
   assert.ok(!matSrc.includes('Khởi động lại backend sau khi cập nhật'));
   assert.ok(!matSrc.includes('AI trả lời chưa đúng cấu trúc công cụ'));
   assert.ok(!matSrc.includes('Tải log'));
@@ -236,7 +236,7 @@ test('FINAL05 · Sạch thuật ngữ Dev cho giáo viên, giữ nguyên chuỗi
   const tokensCss = readText('assets/tokens.css');
   const layoutCss = readText('assets/layout.css');
   const paperCss = readText('assets/paper.css');
-  const homeSrc = readText('home.js');
+  const homeSrc = readText('assets/ui/home.js');
   // Có thêm quy tắc ẩn các phần thư viện khi soạn công thức hóa học.
   assert.equal(countImp(tokensCss) + countImp(layoutCss) + countImp(paperCss), 13);
   assert.equal(countImp(homeSrc), 0);

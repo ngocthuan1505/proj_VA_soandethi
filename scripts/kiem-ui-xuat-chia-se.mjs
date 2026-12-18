@@ -4,8 +4,8 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {chromium} from 'playwright-core';
 import JSZip from 'jszip';
-import {blank, uid} from '../core.js';
-import {ensureBlocks} from '../blocks.js';
+import {blank, uid} from '../assets/ui/core.js';
+import {ensureBlocks} from '../assets/ui/blocks.js';
 
 const base = process.env.POC_URL || 'http://127.0.0.1:4183';
 const out = path.resolve(process.argv[2] || 'outputs/qa-xuat-chia-se');

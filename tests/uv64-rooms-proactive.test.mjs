@@ -29,7 +29,7 @@ import {
   renderProactiveCardsHTML,
   openNewReminderModal,
   handleHomeAction,
-} from '../home.js';
+} from '../assets/ui/home.js';
 
 function resetExamRoomState() {
   appState.screen = 'exam';
@@ -664,7 +664,7 @@ test('Chiến dịch đã gỡ: không hiển thị hay gọi API nền từ tha
     const html=renderProactiveCardsHTML({activeCampaigns:[{id:'old-campaign',title:'Chiến dịch cũ'}]});
     assert.ok(!html.includes('Chiến dịch cũ'));
     assert.deepEqual(calls,[]);
-    assert.ok(!fs.readFileSync(new URL('../home.js',import.meta.url),'utf8').includes('!important'));
+    assert.ok(!fs.readFileSync(new URL('../assets/ui/home.js',import.meta.url),'utf8').includes('!important'));
   } finally {globalThis.fetch=originalFetch;}
 });
 

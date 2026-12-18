@@ -15,8 +15,8 @@ import {
   evaluateQuestionCheckComparison,
   buildIndependentCheckPayload,
   resolveIndependentVerdict,
-} from '../core.js';
-import {dualSolutionGridHTML} from '../reference.js';
+} from '../assets/ui/core.js';
+import {dualSolutionGridHTML} from '../assets/ui/reference.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const SHOT_PATH = process.env.UI01_SCREENSHOT_PATH || path.join(root, 'outputs', 'ui01-dual-solution-1280x720.png');

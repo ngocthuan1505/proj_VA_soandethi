@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,readFile,writeFile,mkdir} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {blank,uid} from '../core.js';
+import {blank,uid} from '../assets/ui/core.js';
 import {dependency,chromePath} from '../runtime.mjs';
 import {startQaFixtureServer} from './qa-workspace-server.mjs';
 

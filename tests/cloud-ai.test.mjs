@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import {defaultConfig,mergeConfig,publicConfig,complete,testProvider,solve} from '../ai.mjs';
-import {describeAIError,aiRequestError} from '../ai-providers.js';
+import {describeAIError,aiRequestError} from '../assets/ui/ai-providers.js';
 const providers=['gemini','claude','gpt'];
 async function fixture(run){const calls=[];const server=http.createServer(async(req,res)=>{let raw='';for await(const chunk of req)raw+=chunk;const body=JSON.parse(raw||'{}');calls.push({path:req.url,headers:req.headers,body});res.setHeader('Content-Type','application/json');const provider=req.headers['x-goog-api-key']?'gemini':req.headers['x-api-key']?'claude':'gpt';if(req.url.endsWith('/models'))return res.end(JSON.stringify(provider==='gemini'?{models:[{name:'models/fixture-gemini',supportedGenerationMethods:['generateContent']},{name:'models/embedding',supportedGenerationMethods:['embedContent']}]}:{data:[{id:'fixture-'+provider}]}));
 const prompt=provider==='gpt'?body.input:provider==='claude'?body.messages[0].content:body.contents[0].parts[0].text;

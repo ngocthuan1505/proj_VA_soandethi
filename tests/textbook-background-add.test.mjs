@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {mkdtemp} from 'node:fs/promises';import os from 'node:os';import path from 'node:path';
-import {blank} from '../core.js';import {dependency,chromePath} from '../runtime.mjs';import {startWorkspaceServer} from './qa-workspace-server.mjs';
+import {blank} from '../assets/ui/core.js';import {dependency,chromePath} from '../runtime.mjs';import {startWorkspaceServer} from './qa-workspace-server.mjs';
 test('Chọn sách đóng picker trước khi đọc xong, cập nhật nguồn ở nền không mở modal',{timeout:60000},async()=>{
  const server=await startWorkspaceServer(await mkdtemp(path.join(os.tmpdir(),'book-background-')));let browser,release;
  const pending=new Promise(r=>release=r);

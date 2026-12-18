@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {blank} from '../core.js';
+import {blank} from '../assets/ui/core.js';
 import {chromePath, dependency} from '../runtime.mjs';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 
@@ -29,10 +29,10 @@ test('Bàn soạn sau merge: ghi chú đối xứng, menu riêng hàng, chọn n
     await page.locator('[data-note-source="ui-note"]').waitFor();
     assert.equal(await page.title(), 'ExaMaker');
     await page.evaluate(() => { window.headerBeforeToggle = document.querySelector('header.top'); });
-    const beforeSelection = await page.evaluate(async () => { const db = await import('/storage.js'); const state = await db.get('state'); return state.exams[0].history.length; });
+    const beforeSelection = await page.evaluate(async () => { const db = await import('/assets/ui/storage.js'); const state = await db.get('state'); return state.exams[0].history.length; });
     await page.locator('[data-note-source="ui-note"]').check();
     await page.waitForFunction(() => document.querySelector('[data-save-status]')?.textContent !== 'Đang lưu…');
-    const afterSelection = await page.evaluate(async () => { const db = await import('/storage.js'); const state = await db.get('state'); return state.exams[0].history.length; });
+    const afterSelection = await page.evaluate(async () => { const db = await import('/assets/ui/storage.js'); const state = await db.get('state'); return state.exams[0].history.length; });
     assert.equal(afterSelection, beforeSelection);
     const checkbox = page.locator('[data-note-source="ui-note"]');
     assert.match(await checkbox.evaluate(node => getComputedStyle(node).backgroundImage), /svg/);

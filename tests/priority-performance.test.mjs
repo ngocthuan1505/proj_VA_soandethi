@@ -1,9 +1,9 @@
 import {openWorkspaceNotebook} from './open-workspace-notebook.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createProgressRenderer, autoCreateTimingHTML, renderAutoCreateCardHTML} from '../matrix-synthesis.js';
-import {chapterReadiness} from '../textbook-chapters.js';
-import {openPdfSource} from '../source-pdf-preview.js';
+import {createProgressRenderer, autoCreateTimingHTML, renderAutoCreateCardHTML} from '../assets/ui/matrix-synthesis.js';
+import {chapterReadiness} from '../assets/ui/textbook-chapters.js';
+import {openPdfSource} from '../assets/ui/source-pdf-preview.js';
 import {mkdtemp} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -101,8 +101,8 @@ test('Trình duyệt: chọn trang thiếu đúng phạm vi và gộp tiến đ�
     assert.ok(!(await page.locator('#dialog').innerText()).includes('TRANG_HAI_KHONG_DUOC_HIEN_O_TRANG_NAM'));
     await page.locator('#dialog [data-action="close"]').first().click();
     const result=await page.evaluate(async()=>{
-      const {mountTextbookChapters}=await import('/textbook-chapters.js');
-      const {runAutoCreateExam}=await import('/matrix-synthesis.js');
+      const {mountTextbookChapters}=await import('/assets/ui/textbook-chapters.js');
+      const {runAutoCreateExam}=await import('/assets/ui/matrix-synthesis.js');
       const header=document.querySelector('header.top'),paper=document.querySelector('.paper');
       const root=document.createElement('section');
       root.innerHTML='<input id="textbook-ocr-range"><button>OCR bằng AI</button>';

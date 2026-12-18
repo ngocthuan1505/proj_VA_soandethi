@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {protectAiSettingsDialog,allowAiSettingsClose,markAiSettingsSaved} from '../ai-settings-guard.js';
+import {protectAiSettingsDialog,allowAiSettingsClose,markAiSettingsSaved} from '../assets/ui/ai-settings-guard.js';
 
 test('Thiết lập chưa lưu được giữ khi hủy đóng; lưu xong đóng không hỏi lại',()=>{
  const field={name:'key',type:'password',value:'',checked:false};

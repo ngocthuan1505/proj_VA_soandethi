@@ -1,6 +1,6 @@
 import { solutionInputKey } from './solution-request-state.js';
-import {processingDetailsHTML,processingLogHTML} from './assets/processing-details.js';
-import {mountChatFeedback} from './assets/chat-feedback.js';
+import {processingDetailsHTML,processingLogHTML} from '../processing-details.js';
+import {mountChatFeedback} from '../chat-feedback.js';
 import { readSolutionResponse } from './solution-progress.js';
 import { randomUUID } from './uuid.js';
 import { richTextHTML, diffContentHTML, validateMath } from './math-content.js';

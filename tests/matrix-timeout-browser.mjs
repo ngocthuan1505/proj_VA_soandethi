@@ -17,7 +17,7 @@ try{
  await page.route('**/proposals/*/report',()=>{});
  await page.route('**/proposals/*/audit',r=>r.fulfill({status:500,json:{error:'Fixture unavailable audit'}}));
  const open=()=>page.evaluate(async exam=>{
-  const {openMatrixSynthesis}=await import('/matrix-synthesis.js');
+  const {openMatrixSynthesis}=await import('/assets/ui/matrix-synthesis.js');
   await openMatrixSynthesis({exam:()=>exam,persist:async()=>{},toast:()=>{},icon:()=>'',getState:()=>({exams:[exam]}),modal:(title,html)=>{const d=document.querySelector('#dialog');d.innerHTML=html;if(!d.open)d.showModal();}});
  },exam);
  await open();

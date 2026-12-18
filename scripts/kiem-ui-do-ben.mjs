@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {chromium} from 'playwright-core';
-import {blank,uid} from '../core.js';
+import {blank,uid} from '../assets/ui/core.js';
 
 const base=process.env.POC_URL||'http://127.0.0.1:4183',out=path.resolve(process.argv[2]||'outputs/local-demo/ui-model-audit-15-11/resilience');
 assert.equal(base,'http://127.0.0.1:4183','Chỉ chạy trên app fixture QA.');
@@ -24,7 +24,7 @@ const generate=async()=>{await page.locator('#matrix-consent').check();await pag
 try{
  await page.goto(base);await page.waitForLoadState('networkidle');
  const scope=await page.evaluate(async()=>{
-  const {blank}=await import('/core.js'),{openMatrixChat,mountMatrixChat}=await import('/matrix-chat.js');
+  const {blank}=await import('/assets/ui/core.js'),{openMatrixChat,mountMatrixChat}=await import('/assets/ui/matrix-chat.js');
   const a=blank('Sinh học',[]),b=blank('Vật lí',[]);a.matrix=[{topic:'ĐỀ A',targets:[1,0,0]}];b.matrix=[{topic:'ĐỀ B',targets:[0,1,1]}];a.matrixConfirmed=b.matrixConfirmed=false;
   const state={exams:[a,b],current:a.id};let resolve,waiting=true;const pending=new Promise(r=>resolve=r);
   const c={exam:()=>state.exams.find(e=>e.id===state.current),getState:()=>state,persist:()=>waiting?pending:Promise.resolve(),toast:()=>{},render:()=>{}};

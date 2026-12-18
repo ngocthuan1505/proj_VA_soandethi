@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import http from 'node:http';import {spawn} from 'node:child_process';import {DatabaseSync} from 'node:sqlite';import {once} from 'node:events';import {mkdtemp,readFile,writeFile,mkdir} from 'node:fs/promises';import path from 'node:path';import os from 'node:os';import {fileURLToPath} from 'node:url';
-import {deploymentSettings} from '../deployment.mjs';import {accountService} from '../accounts.mjs';import {openStore} from '../backend-store.mjs';import {blank,uid} from '../core.js';
+import {deploymentSettings} from '../deployment.mjs';import {accountService} from '../accounts.mjs';import {openStore} from '../backend-store.mjs';import {blank,uid} from '../assets/ui/core.js';
 const invite='fixture-invite-only-24-characters',adminEmail='owner@example.test';
 
 test('Exclusive store prevents a second connection and persists revisions without a WAL sidecar',async()=>{

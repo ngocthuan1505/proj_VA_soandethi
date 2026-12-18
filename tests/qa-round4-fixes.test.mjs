@@ -11,8 +11,8 @@ import {
   connectionFormData,
   connectionSettings,
   renderProvidersHealthHTML,
-} from '../connections.js';
-import {managedAiSettings} from '../server-ai.js';
+} from '../assets/ui/connections.js';
+import {managedAiSettings} from '../assets/ui/server-ai.js';
 import {buildWorkshopExam} from '../assets/workshop-samples.js';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 
@@ -107,7 +107,7 @@ test('Round 4 unit: giữ ngân sách !important theo đúng ràng buộc repo',
   assert.ok(total < 30, `Tổng !important phải < 30 (hiện ${total})`);
   assert.equal(countImp('assets/notebook.css'), 0);
   assert.equal(countImp('assets/dark-surfaces.css'), 0);
-  assert.equal(countImp('home.js'), 0);
+  assert.equal(countImp('assets/ui/home.js'), 0);
 });
 
 test('Round 4 E2E (Chrome + FastAPI): Kho đề 390x844 nút >= 36px, Kết nối AI 1-model giữ URL ẩn, báo 401 và testChat=true', async () => {

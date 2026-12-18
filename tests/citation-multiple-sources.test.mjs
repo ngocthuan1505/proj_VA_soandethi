@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {questionCitationItems} from '../citation-popover.js';
+import {questionCitationItems} from '../assets/ui/citation-popover.js';
 
 function fixture(){
  const docs=[{id:'a',name:'A',version:1,pages:[{number:1,text:'Câu nguồn thứ nhất.'},{number:2,text:'Câu nguồn thứ hai.'}]},{id:'b',name:'B',version:1,pages:[{number:4,text:'Câu nguồn thứ ba.'}]}];

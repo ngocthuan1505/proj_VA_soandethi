@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {dependency, chromePath} from '../runtime.mjs';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
-import {blank,uid} from '../core.js';
+import {blank,uid} from '../assets/ui/core.js';
 
 test('Chrome: ô chat mở mẫu lệnh, chọn SGK và giữ hàng nút gọn', async () => {
   const data = await fs.mkdtemp(path.join(os.tmpdir(), 'examaker-composer-'));

@@ -9,25 +9,25 @@ import test from 'node:test';
 import JSZip from 'jszip';
 import {chromium} from 'playwright-core';
 
-import {approveQuestion, isApproved} from '../core.js';
-import {buildVariantPlan, variantStemPreviewHTML} from '../mvp.js';
+import {approveQuestion, isApproved} from '../assets/ui/core.js';
+import {buildVariantPlan, variantStemPreviewHTML} from '../assets/ui/mvp.js';
 import {chromePath} from '../runtime.mjs';
-import {computeClientAnalyticsSummary, renderAnalyticsModalHTML} from '../vip-tools.js';
+import {computeClientAnalyticsSummary, renderAnalyticsModalHTML} from '../assets/ui/vip-tools.js';
 
 const ROOT = process.cwd();
 const PYTHON_EXE = path.join(ROOT, 'backend', '.venv', 'Scripts', 'python.exe');
 const FIXTURE_PATH = path.join(ROOT, 'tests', 'fixtures', 'qa-25-bugs.json');
 const ROOT_CLIENT_MODULES = [
-  'assistant-sources.js',
-  'citation-context.js',
+  'assets/ui/assistant-sources.js',
+  'assets/ui/citation-context.js',
   'exam-rooms.js',
-  'home.js',
-  'lesson-picker.js',
-  'sketch-board.js',
-  'vip-tools.js',
-  'voice-input.js',
-  'bulk-solutions.js',
-  'select-menu.js',
+  'assets/ui/home.js',
+  'assets/ui/lesson-picker.js',
+  'assets/ui/sketch-board.js',
+  'assets/ui/vip-tools.js',
+  'assets/ui/voice-input.js',
+  'assets/ui/bulk-solutions.js',
+  'assets/ui/select-menu.js',
 ];
 
 async function freePort() {

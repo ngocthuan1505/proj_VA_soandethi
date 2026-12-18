@@ -1,10 +1,10 @@
 import { menuIcon } from './menu-icons.js';
-import { mountUsability, refreshUsability } from './assets/usability.js';
+import { mountUsability, refreshUsability } from '../usability.js';
 import { mountDesign, handleDesignAction, refreshDesign } from './design.js';
 import { esc, uid, touch, check, clone, separateMarking, examPointsTotalP100, rebalanceExamPointsToTen } from './core.js';
 import { mountEditor, format, flushEditor, currentEditorKey, captureEditorCursor, selectedTypography, reconcileEditorRich } from './editor.js';
 import { mountPages, schedulePages, jumpPage, updatePageStatus } from './pages.js';
-import { mountPaperText } from './assets/paper-text.js';
+import { mountPaperText } from '../paper-text.js';
 import { showDropdown, closeFloating } from './reference.js';
 import { richTextHTML, mathParts } from './math-content.js';
 import { renderFigure, solveFigure, triangleFigure, FIGURE_PRESET_ITEMS, buildFigurePresetSpec, detectGraphSuggestionsFromText, getSubjectQuickTemplates } from './geometry.js';

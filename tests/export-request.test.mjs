@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { runExportRequest } from '../export-request.js';
-import { saveFailureMessage } from '../save-status.js';
+import { runExportRequest } from '../assets/ui/export-request.js';
+import { saveFailureMessage } from '../assets/ui/save-status.js';
 
 test('Phân biệt nguyên nhân lỗi lưu, không báo đã lưu bản tạm khi ghi máy lỗi', () => {
   assert.match(saveFailureMessage({localSaveFailed:true}), /Không lưu được bản tạm/);

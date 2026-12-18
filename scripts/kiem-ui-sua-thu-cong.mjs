@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {chromium} from 'playwright-core';
-import {blank,uid} from '../core.js';
-import {documentPlain} from '../rich-document.js';
-import {ensureBlocks} from '../blocks.js';
+import {blank,uid} from '../assets/ui/core.js';
+import {documentPlain} from '../assets/ui/rich-document.js';
+import {ensureBlocks} from '../assets/ui/blocks.js';
 
 const base='http://127.0.0.1:4183',out='outputs/mvp-18-11/manual';
 async function api(route,body){
@@ -77,7 +77,7 @@ try{
   }
   throw Error('Thiếu đoạn hay dùng để thử vùng bôi đen.');
  },phrase);
- await page.evaluate(async()=>{(await import('/editor.js')).captureDOMSelection();});
+ await page.evaluate(async()=>{(await import('/assets/ui/editor.js')).captureDOMSelection();});
  await page.getByRole('button',{name:'Chỉnh sửa',exact:true}).click();
  await page.locator('[data-action=replace]:visible').click();
  assert.equal(await page.locator('#replacement').inputValue(),phrase);

@@ -13,7 +13,7 @@ import {
   formatLocalDateTimeInput,
   handleHomeSubmit,
   openNewReminderModal,
-} from '../home.js';
+} from '../assets/ui/home.js';
 import {chromePath} from '../runtime.mjs';
 
 const ROOT = process.cwd();

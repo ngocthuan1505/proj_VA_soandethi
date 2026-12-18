@@ -1,6 +1,6 @@
 import { esc } from './core.js';
 import { canonicalMathLatex } from './math-notation.js';
-import katex from './assets/katex/katex.mjs';
+import katex from '../katex/katex.mjs';
 
 export function renderMarkdownKatexHTML(raw, { explanationParagraphs = false, compactSummary = false } = {}) {
   const src = String(raw ?? '').replace(/\u0000/g, '');

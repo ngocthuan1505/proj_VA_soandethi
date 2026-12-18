@@ -8,11 +8,11 @@ import {
   renderLiveTelemetryHTML,
   runAutoCreateExam,
   streamProposalEvents,
-} from '../matrix-synthesis.js';
+} from '../assets/ui/matrix-synthesis.js';
 import {
   buildDynamicQuickChips,
   describeSelectedQuestionContext,
-} from '../workbench.js';
+} from '../assets/ui/workbench.js';
 
 function sseStreamResponse(chunks, {failAfterChunk = -1} = {}) {
   const enc = new TextEncoder();

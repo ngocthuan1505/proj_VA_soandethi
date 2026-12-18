@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {generatedSourceFields} from '../generated-source.js';
+import {generatedSourceFields} from '../assets/ui/generated-source.js';
 const quote='Tìm giá trị lớn nhất của hàm số trên miền đã cho.';
 const exam={assistantSources:['a'],docs:[{id:'a',version:2,pages:[{number:1,text:'Trang đầu không liên quan.'},{number:2,text:'Đoạn trước. '+quote+' Đoạn sau.'}]},{id:'b',version:1,pages:[{number:4,text:'Căn cứ thứ hai nằm ở đây.'}]}]};
 test('Giữ đủ nhiều evidence, tự tạo nguồn chính đúng trang và phiên bản',()=>{

@@ -19,18 +19,18 @@ import {
   rebalanceMatrixRowsToTen,
   sample,
   validateMatrixRows,
-} from '../core.js';
-import {blocksOf, ensureBlocks, validateEdits} from '../blocks.js';
-import {makePlan, profileFor} from '../subject-profiles.js';
+} from '../assets/ui/core.js';
+import {blocksOf, ensureBlocks, validateEdits} from '../assets/ui/blocks.js';
+import {makePlan, profileFor} from '../assets/ui/subject-profiles.js';
 import {parseQuestions} from '../importers.mjs';
 import {
   applyAllFindReplacements,
   applySingleFindReplacement,
   collectFindMatches,
   protectedMathCommandRanges,
-} from '../studio.js';
-import {essaySample, referenceSide} from '../reference.js';
-import {validateMath} from '../math-content.js';
+} from '../assets/ui/studio.js';
+import {essaySample, referenceSide} from '../assets/ui/reference.js';
+import {validateMath} from '../assets/ui/math-content.js';
 import {chromePath} from '../runtime.mjs';
 
 const ROOT = process.cwd();

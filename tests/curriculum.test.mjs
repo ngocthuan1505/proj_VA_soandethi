@@ -1,7 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {CATALOG,SUBJECTS,CATALOG_SOURCES,searchCatalog,subjectId,gradeLabel,buildLatex} from '../authoring-catalog.js';
-import {textContentForComposer} from '../composer.js';import {validateMath} from '../math-content.js';import {documentPlain,renderRichDocument} from '../rich-document.js';
-import {makeDocx} from '../exports.mjs';import {dependency} from '../runtime.mjs';import {blank,uid} from '../core.js';
+import {CATALOG,SUBJECTS,CATALOG_SOURCES,searchCatalog,subjectId,gradeLabel,buildLatex} from '../assets/ui/authoring-catalog.js';
+import {textContentForComposer} from '../assets/ui/composer.js';import {validateMath} from '../assets/ui/math-content.js';import {documentPlain,renderRichDocument} from '../assets/ui/rich-document.js';
+import {makeDocx} from '../exports.mjs';import {dependency} from '../runtime.mjs';import {blank,uid} from '../assets/ui/core.js';
 test('Thư viện lớp 1–12: metadata, ID duy nhất, 19 nhóm môn và nguồn tham khảo',()=>{assert.equal(SUBJECTS.length,19);assert.ok(CATALOG.length>=480);assert.equal(new Set(CATALOG.map(t=>t.id)).size,CATALOG.length);for(const t of CATALOG){assert.ok(SUBJECTS.some(s=>s.id===t.subject),t.id);assert.ok(t.title&&t.topic,t.id);assert.ok(t.grades.length&&t.grades.every(g=>Number.isInteger(g)&&g>=1&&g<=12),t.id);assert.ok(['formula','structure','content'].includes(t.type),t.id);assert.ok(t.sourceIds.every(id=>CATALOG_SOURCES.some(s=>s.id===id)),t.id);}for(let grade=1;grade<=12;grade++)assert.ok(searchCatalog('math','',{grade,type:'formula'}).length>=3,'Lớp '+grade);for(const s of SUBJECTS)assert.ok(CATALOG.some(t=>t.subject===s.id),s.id);});
 test('Mọi biểu thức và giá trị mặc định của công cụ đều render được',()=>{for(const t of CATALOG){if(t.latex)assert.doesNotThrow(()=>validateMath('$'+t.latex+'$'),t.id);if(t.builder){const values=Object.fromEntries(t.fields.map(([key,,value])=>[key,value]));assert.doesNotThrow(()=>validateMath('$'+buildLatex(t.builder,values,t.pattern)+'$'),t.id);}}});
 test('Bộ lọc lớp, chủ đề, loại mẫu, kiến thức lớp trước giao nhau chính xác',()=>{const grade1=searchCatalog('math','',{grade:1,type:'formula'});assert.ok(grade1.some(t=>t.id==='f-add'));assert.ok(!grade1.some(t=>t.id==='f-newton-leibniz'));const calculus=searchCatalog('math','',{grade:12,topic:'Nguyên hàm và tích phân',type:'formula'});assert.ok(calculus.length>=6);assert.ok(calculus.every(t=>t.grades.includes(12)&&t.topic==='Nguyên hàm và tích phân'));assert.ok(!searchCatalog('physics','',{grade:12}).some(t=>t.id==='f-p-uniform'));assert.ok(searchCatalog('physics','',{grade:12,includeEarlier:true}).some(t=>t.id==='f-p-uniform'));assert.ok(searchCatalog('math','',{type:'structure'}).every(t=>t.type==='structure'));});
@@ -13,7 +13,7 @@ test('Xuất toàn bộ công thức thành Word: OMML thật, không lộ lện
 
 test('Kho nguồn công khai lọc khối và từ khóa không dấu, có ma trận Bạc Liêu đủ 10 điểm', async () => {
   const {SCHOOL_RESOURCES, BAC_LIEU_MATH_MATRIX} = await import('../assets/school-resources.js');
-  const {filterSchoolResources} = await import('../school-resources.js');
+  const {filterSchoolResources} = await import('../assets/ui/school-resources.js');
   assert.equal(new Set(SCHOOL_RESOURCES.map(item => item.id)).size, SCHOOL_RESOURCES.length);
   assert.ok(SCHOOL_RESOURCES.length >= 25);
   for (const item of SCHOOL_RESOURCES) {

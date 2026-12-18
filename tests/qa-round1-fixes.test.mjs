@@ -8,8 +8,8 @@ import {fileURLToPath} from 'node:url';
 
 import {dependency, chromePath} from '../runtime.mjs';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
-import {questionQuickActionsHTML} from '../reference.js';
-import {buildVisualTableEditorHTML, readVisualTableRows} from '../mvp.js';
+import {questionQuickActionsHTML} from '../assets/ui/reference.js';
+import {buildVisualTableEditorHTML, readVisualTableRows} from '../assets/ui/mvp.js';
 import {buildWorkshopExam} from '../assets/workshop-samples.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -70,7 +70,7 @@ test('QA-R1 Unit 3: Ràng buộc CSS !important và usability.css được giữ
   assert.ok(totalCoreImp < 30, `Tổng !important ở tokens+layout+paper phải < 30, hiện là ${totalCoreImp}`);
   assert.equal(countImp('assets/notebook.css'), 0);
   assert.equal(countImp('assets/dark-surfaces.css'), 0);
-  assert.equal(countImp('home.js'), 0);
+  assert.equal(countImp('assets/ui/home.js'), 0);
   const indexHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   assert.ok(!indexHtml.includes('usability.css'));
 });

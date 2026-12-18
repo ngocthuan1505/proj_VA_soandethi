@@ -20,7 +20,7 @@ import {
  reduceProposalSseState,
  renderLiveTelemetryHTML,
  streamProposalEvents,
-} from '../matrix-chat.js';
+} from '../assets/ui/matrix-chat.js';
 import {chromePath} from '../runtime.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');

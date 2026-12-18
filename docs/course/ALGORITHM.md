@@ -170,7 +170,7 @@ Sau khi hợp nhất các nhánh (`phat-trien-ai-backend`, `phat-trien-ui-ban-so
 
 Chuỗi hợp nhất Waves 1–3 (`1b342ae` → `5c80a47` → `59a72e7` → `8851578`) bổ sung 4 cơ chế tất định được kiểm chứng qua `1639 passed, 5 skipped` trên `8851578` và 3 lần CI GitHub Actions Ubuntu `24.04` xanh cả 2 job (`47649427554`, `47652209085`, `47656593266`):
 
-1. **Đối chiếu cấu trúc chuẩn hóa `canonicalJsonEqual` & cách ly AI slot đa người dùng (`1b342ae`, `5c80a47` — [storage.js](../../storage.js), [team_workspace.py](../../backend/src/mach_backend/team_workspace.py)):**
+1. **Đối chiếu cấu trúc chuẩn hóa `canonicalJsonEqual` & cách ly AI slot đa người dùng (`1b342ae`, `5c80a47` — [storage.js](../../assets/ui/storage.js), [team_workspace.py](../../backend/src/mach_backend/team_workspace.py)):**
    - Ở phía bàn soạn, khi `get('state')` nhận `revision` máy chủ vừa tăng sau `PUT /api/kv`, `canonicalJsonEqual` sắp xếp khóa chuẩn để đối chiếu bản server với bản nháp `__pending`; nếu trùng khít nội dung thì đồng bộ revision sạch thay vì bật nhầm `stateConflict` (`tests/storage.test.mjs`).
    - Ở máy chủ đa người dùng, `Dispatch.__call__` đưa `"/api/assistant/solution"` và `"/api/notebook/discover"` vào tập `starting` đi qua `start_lock` / `active_ai_slots` (trả `409 job_limit`, chặn đua `POST /api/config` `apply_config`, khóa bằng [test_wave2_team_isolation.py](../../backend/tests/test_wave2_team_isolation.py)).
 2. **Chuyển đổi công thức Hóa học `\ce{...}` & đa nhánh `array`/`rcases` sang MathML→OMML (`5c80a47` — [exam_spec_export.py](../../backend/src/mach_backend/exam_spec_export.py), [test_wave2_chem_cases_omml.py](../../backend/tests/test_wave2_chem_cases_omml.py)):**

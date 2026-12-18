@@ -2,7 +2,7 @@ import { deploymentSettings } from './deployment.mjs';
 import { accountService } from './accounts.mjs';
 import { workbenchRoutes, friendlyError } from './workbench-server.mjs';
 import { startLocalEngine } from './local-engine.mjs';
-import { AI_PROVIDERS } from './ai-providers.js';
+import { AI_PROVIDERS } from './assets/ui/ai-providers.js';
 import http from 'node:http';
 import { readFile, writeFile, mkdir, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -60,28 +60,7 @@ const server = http.createServer(async (req, res) => {
         }
         if (p.startsWith('/api/')) return send(res, { error: 'Không có tác vụ này.' }, 404);
         const rel = p === '/' ? 'index.html' : p.slice(1);
-        const allowed = [
-            'index.html', 'bootstrap.js', 'app.js', 'assistant-sources.js',
-            'citation-context.js', 'source-citation-view.js', 'exam-rooms.js', 'home.js', 'school-resources.js',
-            'lesson-picker.js', 'server-ai.js', 'sketch-board.js', 'vip-tools.js',
-            'voice-input.js', 'matrix-chat.js', 'matrix-chat.css', 'matrix-synthesis.js',
-            'question-check.js', 'sharing.js', 'core.js', 'storage.js', 'style.css',
-            'mvp.css', 'mvp.js', 'editor.js', 'ai-providers.js', 'connections.js',
-            'client-services.js', 'reference.js', 'reference.css', 'workbench.js',
-            'workbench.css', 'geometry.js', 'function-graph.js', 'blocks.js', 'math-content.js',
-            'subject-profiles.js', 'rich-document.js', 'studio.js', 'studio.css',
-            'pages.js', 'composer.js', 'composer.css', 'authoring-catalog.js',
-            'curriculum-catalog.js', 'notation-catalog.js', 'design.js', 'design.css',
-            'ai-settings-guard.js', 'citation-popover.js', 'notebook-panel.js',
-            'source-import.js', 'select-menu.js', 'textbook-catalog.js',
-            'textbook-chapters.js', 'notebook-search.js', 'solution-progress.js', 'guided-solution.js',
-            'bulk-solutions.js', 'solution-steps.js', 'solution-request-state.js',
-            'print-paper.js', 'formatted-content.js', 'export-request.js', 'local-ocr.js', 'save-status.js', 'exam-shuffle.js', 'variant-studio.js', 'source-icons.js',
-            'source-pdf-preview.js', 'statement-index.js', 'studio-panel.js',
-            'note-editor.js', 'formula-palette.js', 'math-notation.js', 'menu-icons.js',
-            'paper-flow.js', 'exam-paper-preset.js', 'uuid.js', 'auth-ui.js',
-            'delete-confirm.js', 'generated-source.js', 'home-guides.js', 'inline-title.js'
-        ];
+        const allowed = ['index.html', 'bootstrap.js', 'exam-rooms.js'];
         if (!allowed.includes(rel) && !rel.startsWith('assets/') && !rel.startsWith('exports/')) {
             return send(res, { error: 'Không tìm thấy tài nguyên.' }, 404);
         }

@@ -4,12 +4,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {dependency, chromePath} from '../runtime.mjs';
-import {validateMatrixRows} from '../core.js';
+import {validateMatrixRows} from '../assets/ui/core.js';
 import {
   GDPT_2018_PRESETS,
   buildExamMatrixFromPreset,
   buildTeachingMatrixModelFromPreset,
-} from '../matrix-chat.js';
+} from '../assets/ui/matrix-chat.js';
 import {
   distribute,
   generationRows,

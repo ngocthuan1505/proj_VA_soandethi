@@ -19,6 +19,13 @@ Mở [bàn soạn cục bộ](http://127.0.0.1:4182/). Giữ cửa sổ lệnh m
 - Để dùng trợ lý, xem [cấu hình AI](docs/HUONG_DAN_KET_NOI_AI.md). Giữ khóa và dữ liệu thật ngoài Git.
 - Nếu tệp sách chỉ chứa đường dẫn Git LFS, xem [hướng dẫn học liệu](docs/HUONG_DAN_THEM_SACH_GIAO_KHOA.md). Chỉ sử dụng tài liệu được phép.
 
+## Cấu trúc kho
+
+- [assets/ui](assets/ui/) chứa mã bàn soạn và CSS. [assets](assets/) chứa thành phần dùng chung, thư viện và tài nguyên giao diện.
+- [backend](backend/) chứa API FastAPI, nghiệp vụ Python và kiểm thử phía máy chủ.
+- [tests](tests/) chứa kiểm thử JavaScript và trình duyệt. [scripts](scripts/) chứa công cụ đóng gói, khởi chạy và kiểm tra.
+- [docs](docs/README.md) tập hợp hướng dẫn nhóm, kiến trúc và hồ sơ môn học.
+
 ## Kiểm thử và phát hành
 
 **Tester** · [Tải ZIP trong Releases](https://github.com/ngocthuan1505/proj_VA_soandethi/releases) → [Mở app, chọn ca và báo kết quả ở #47](https://github.com/ngocthuan1505/proj_VA_soandethi/issues/47). Giải nén rồi dùng `CHAY_THU_NHOM.cmd` theo hướng dẫn cài uv trong gói. Dùng `CHAY_DEMO_VA_LOG.cmd` nếu cần demo và ghi log JSON.

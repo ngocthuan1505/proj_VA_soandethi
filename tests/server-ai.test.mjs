@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {managedAiSettings,requireMatrixJob,serverAiSummary} from '../server-ai.js';
+import {managedAiSettings,requireMatrixJob,serverAiSummary} from '../assets/ui/server-ai.js';
 
 test('AGY tự phát hiện và Ollama dự phòng không đòi khóa từ người dùng',()=>{
  assert.equal(serverAiSummary({config:{fixedRouter:{enabled:true,agyAvailable:true,agyModel:'fixture-agy'}}}).configured,true);
@@ -21,7 +21,7 @@ test('chế độ AI do hệ thống quản lý luôn để backend tự chọn 
  assert(html.includes('quản trị viên cần bật dịch vụ dùng chung'));
  assert(!html.includes('type="password"'));
 });
-import {formatProviderTestResultHTML} from '../connections.js';
+import {formatProviderTestResultHTML} from '../assets/ui/connections.js';
 
 test('thử kênh không báo thành công khi dịch vụ trả lỗi dù vẫn reachable',()=>{
  const result=formatProviderTestResultHTML('gemini',{ok:false,reachable:true,message:'HTTP 403: không có quyền'});
@@ -29,7 +29,7 @@ test('thử kênh không báo thành công khi dịch vụ trả lỗi dù vẫn
  assert(result.text.startsWith('⚠'));
  assert.equal(formatProviderTestResultHTML('agy',{available:true}).ok,true);
 });
-import {matrixApi,matrixFailureMessage,matrixTraceEventLabel} from '../matrix-synthesis.js';
+import {matrixApi,matrixFailureMessage,matrixTraceEventLabel} from '../assets/ui/matrix-synthesis.js';
 
 test('lỗi mất kết nối có hướng dẫn, giữ mã lỗi để thử lại; không lặp POST tự động',async()=>{
  let calls=0;

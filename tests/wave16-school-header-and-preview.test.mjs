@@ -4,13 +4,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {chromePath, dependency} from '../runtime.mjs';
-import {blank} from '../core.js';
+import {blank} from '../assets/ui/core.js';
 import {
   EXAM_PAPER_PRESETS_UI,
   applyExamPresetDefaults,
   extractSchoolProfilePatch,
   normalizeExamPresetKey,
-} from '../exam-paper-preset.js';
+} from '../assets/ui/exam-paper-preset.js';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 
 test('Wave 16 unit: exam-paper-preset.js và blank() kế thừa hồ sơ trường & tổ chuyên môn', () => {

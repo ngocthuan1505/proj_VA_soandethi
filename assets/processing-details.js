@@ -1,4 +1,4 @@
-import {esc} from '../core.js';
+import {esc} from '../assets/ui/core.js';
 import {chatLoadingHTML} from './chat-feedback.js';
 const expanded=new Map(),mounted=new WeakSet();
 export function mountProcessingDetails(root){

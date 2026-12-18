@@ -1,6 +1,6 @@
 import {esc} from './core.js';
-import katex from './assets/katex/katex.mjs';
-import './assets/katex/contrib/mhchem.mjs';
+import katex from '../katex/katex.mjs';
+import '../katex/contrib/mhchem.mjs';
 import {canonicalMathLatex} from './math-notation.js';
 const groups={
  'Cơ bản':[['\\frac{a}{b}','\\frac{#0}{#?}'],['\\sqrt{x}','\\sqrt{#0}'],['\\sqrt[n]{x}','\\sqrt[#?]{#0}'],['x^n','{#0}^{#?}'],['x_n','{#0}_{#?}'],['x^2','{#0}^2'],['|x|','\\left|#0\\right|'],['(\u2009)','\\left(#0\\right)'],['\\begin{cases}a\\\\b\\end{cases}','\\begin{cases}#0\\\\#?\\end{cases}'],['+','+'],['-','-'],['\\cdot','\\cdot'],['\\times','\\times'],['\\div','\\div'],['\\pm','\\pm'],['\\pi','\\pi'],['\\infty','\\infty'],['\\%','\\%']],

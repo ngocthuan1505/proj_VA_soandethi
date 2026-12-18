@@ -8,7 +8,7 @@ import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import {chromePath,dependency} from '../runtime.mjs';
-import {blank} from '../core.js';
+import {blank} from '../assets/ui/core.js';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const python=process.env.QA_PYTHON||path.join(root,process.platform==='win32'?'backend/.venv/Scripts/python.exe':'backend/.venv/bin/python');

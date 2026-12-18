@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mergeExamChanges} from '../storage.js';
+import {mergeExamChanges} from '../assets/ui/storage.js';
 
 const rich = value => ({type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'Giữ nguyên chữ',marks:[{type:value}]}]}]});
 const baseExam = () => ({id:'exam',revision:1,docs:[],questions:[{id:'q',v:1,type:'essay',stem:'Giữ nguyên chữ',richDoc:rich('bold'),explanation:'Lời giải',explanationDoc:rich('bold'),optionDocs:[rich('bold')]}]});
@@ -30,7 +30,7 @@ test('Mỗi snapshot câu hỏi chỉ tạo chữ ký một lần trong lượt 
 });
 
 test('Dựng lại100 lần chỉ giữ1 listener cuộn; đổi vùng thì gỡ listener cũ',async()=>{
- const {bindReferenceScroll}=await import('../reference.js');
+ const {bindReferenceScroll}=await import('../assets/ui/reference.js');
  const fake=()=>({events:new Set(),adds:0,removes:0,addEventListener(type,fn){assert.equal(type,'scroll');this.adds++;this.events.add(fn);},removeEventListener(type,fn){assert.equal(type,'scroll');this.removes++;this.events.delete(fn);}});
  const first=fake(),second=fake();
  try {
@@ -42,7 +42,7 @@ test('Dựng lại100 lần chỉ giữ1 listener cuộn; đổi vùng thì gỡ
 });
 
 test('Thay root DOM không đầy đủ không làm lỗi luồng mở nguồn/OCR',async()=>{
- const {bindReferenceScroll}=await import('../reference.js');
+ const {bindReferenceScroll}=await import('../assets/ui/reference.js');
  const fake={addEventListener(){}};
  const calls=[];
  const next={addEventListener(type){calls.push(type);},removeEventListener(){}};

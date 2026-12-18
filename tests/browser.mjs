@@ -16,14 +16,14 @@ const log=s=>{logs.push(s);console.log('PASS',s);};
 const act=(a,scope=page)=>scope.locator(`[data-action="${a}"]`).first();
 const close=()=>act('close',page.locator('dialog')).click();
 const saved=async()=>{await page.waitForTimeout(650);await page.waitForFunction(()=>!document.querySelector('[data-save-status]')?.textContent.includes('Đang'));};
-const read=()=>page.evaluate(async()=>{const db=await import('/storage.js');return db.get('state');});
+const read=()=>page.evaluate(async()=>{const db=await import('/assets/ui/storage.js');return db.get('state');});
 const cur=s=>s.exams.find(e=>e.id===s.current);
 try{
  await page.goto('http://127.0.0.1:4173');await page.locator('.paper').waitFor();assert.equal(await page.locator('.question').count(),4);await page.screenshot({path:path.join(output,'01-workspace.png')});
  let initial=cur(await read()),geoId=initial.id;
  // Đề bàn giao đã sửa đáp án; chỉ tạo bất đồng trong ca thử tính năng sửa.
  await page.evaluate(async()=>{
-  const db=await import('/storage.js'),state=await db.get('state');
+  const db=await import('/assets/ui/storage.js'),state=await db.get('state');
   state.exams.find(exam=>exam.id===state.current).questions[1].answer=1;
   await db.put('state',state);
  });

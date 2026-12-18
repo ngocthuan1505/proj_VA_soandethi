@@ -4,8 +4,8 @@ import {mkdtemp, writeFile, mkdir} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {dependency, chromePath} from '../runtime.mjs';
-import {blank} from '../core.js';
-import {CATALOG, SUBJECTS} from '../authoring-catalog.js';
+import {blank} from '../assets/ui/core.js';
+import {CATALOG, SUBJECTS} from '../assets/ui/authoring-catalog.js';
 import {makeDocx} from '../exports.mjs';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 

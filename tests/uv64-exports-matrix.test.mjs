@@ -9,8 +9,8 @@ import {
   matrix,
   rebalanceMatrixRowsToTen,
   validateMatrixRows,
-} from '../core.js';
-import { buildMatrixPlanOverviewHTML } from '../matrix-chat.js';
+} from '../assets/ui/core.js';
+import { buildMatrixPlanOverviewHTML } from '../assets/ui/matrix-chat.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -170,7 +170,7 @@ test('UV64 matrix-chat.js: bảng xem trước không lặp điểm hai định 
   assert.doesNotMatch(html, /10,4đ/);
 
   // Bảo đảm không chứa thuật ngữ kỹ thuật lộ cho giáo viên
-  for (const rel of ['core.js', 'matrix-chat.js']) {
+  for (const rel of ['assets/ui/core.js', 'assets/ui/matrix-chat.js']) {
     const content = fs.readFileSync(path.join(ROOT, rel), 'utf8');
     assert.doesNotMatch(content, /bản PoC|Điểm MVP|Guardrail|giải mù chéo/i, `${rel} sạch jargon`);
   }

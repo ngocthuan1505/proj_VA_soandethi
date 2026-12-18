@@ -1,4 +1,4 @@
-import {Editor,StarterKit} from './assets/editor-engine.js';
+import {Editor,StarterKit} from '../editor-engine.js';
 
 // Soạn ghi chú nguồn bằng TipTap. Chỉ dùng các export có sẵn của assets/editor-engine.js
 // (không bổ sung Plugin/Decoration nên không tô màu cú pháp khối code như nhánh NotebookLM).

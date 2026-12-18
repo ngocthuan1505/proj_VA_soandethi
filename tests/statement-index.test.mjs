@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {statementIndexLabel} from '../statement-index.js';
+import {statementIndexLabel} from '../assets/ui/statement-index.js';
 test('uses a single parenthesized index and keeps existing statement text intact',()=>{
  for(let i=0;i<4;i++){
   const letter=String.fromCharCode(97+i),text=`${letter}) Khẳng định $x^2=4$.`;

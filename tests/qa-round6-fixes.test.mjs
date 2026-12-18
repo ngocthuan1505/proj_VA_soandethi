@@ -6,8 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {dependency, chromePath} from '../runtime.mjs';
-import {blank} from '../core.js';
-import {renderAnalyticsModalHTML, renderBankPreviewDrawerHTML, renderQuestionBankItemsHTML} from '../vip-tools.js';
+import {blank} from '../assets/ui/core.js';
+import {renderAnalyticsModalHTML, renderBankPreviewDrawerHTML, renderQuestionBankItemsHTML} from '../assets/ui/vip-tools.js';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 
 function createTinyWavBuffer() {

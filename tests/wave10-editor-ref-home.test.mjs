@@ -7,12 +7,12 @@ import path from 'node:path';
 
 import {dependency, chromePath} from '../runtime.mjs';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
-import {blank, clone, approveQuestion} from '../core.js';
-import {renderRichDocument, documentPlain, richPositionMap, richSelection} from '../rich-document.js';
-import {diffContentHTML, validateMath} from '../math-content.js';
-import {answerLabel, selectedCheckSources} from '../question-check.js';
-import {ensureBlocks, requestScopes, validateEdits, applyEdits, contentEqual} from '../blocks.js';
-import {isQuestionEmpty, canMergeQuestions} from '../paper-flow.js';
+import {blank, clone, approveQuestion} from '../assets/ui/core.js';
+import {renderRichDocument, documentPlain, richPositionMap, richSelection} from '../assets/ui/rich-document.js';
+import {diffContentHTML, validateMath} from '../assets/ui/math-content.js';
+import {answerLabel, selectedCheckSources} from '../assets/ui/question-check.js';
+import {ensureBlocks, requestScopes, validateEdits, applyEdits, contentEqual} from '../assets/ui/blocks.js';
+import {isQuestionEmpty, canMergeQuestions} from '../assets/ui/paper-flow.js';
 import {
   duplicateQuestionInExam,
   renderMarkdownKatexHTML,
@@ -21,8 +21,8 @@ import {
   questionQuickActionsHTML,
   referenceSide,
   rowFlagForReverseReport,
-} from '../reference.js';
-import {parsePromptIntent} from '../home.js';
+} from '../assets/ui/reference.js';
+import {parsePromptIntent} from '../assets/ui/home.js';
 
 test('Wave 10 rich-document: bảo vệ doc rỗng, code mark trước KaTeX, mathInline rỗng, whitelist image và richPositionMap', () => {
   for (const invalid of [null, undefined, '', 42, []]) {

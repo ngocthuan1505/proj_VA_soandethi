@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {renderHomeViewHTML, renderProactiveCardsHTML, handleHomeAction, handleHomeSubmit} from '../home.js';
+import {renderHomeViewHTML, renderProactiveCardsHTML, handleHomeAction, handleHomeSubmit} from '../assets/ui/home.js';
 
 test('Trang chủ giữ soạn đề, không mở chiến dịch cũ', async () => {
   const html = renderHomeViewHTML({exams: []});

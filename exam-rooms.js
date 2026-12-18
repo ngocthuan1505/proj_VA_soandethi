@@ -1,7 +1,7 @@
-import { esc, QUESTION_TYPES } from './core.js';
-import { richTextHTML } from './math-content.js';
-import { renderRichDocument } from './rich-document.js';
-import { workspaceHeaders as fallbackWorkspaceHeaders } from './storage.js';
+import { esc, QUESTION_TYPES } from './assets/ui/core.js';
+import { richTextHTML } from './assets/ui/math-content.js';
+import { renderRichDocument } from './assets/ui/rich-document.js';
+import { workspaceHeaders as fallbackWorkspaceHeaders } from './assets/ui/storage.js';
 
 const STYLE_ID = 'exam-rooms-styles';
 const ROOM_STATUS_LABELS = {

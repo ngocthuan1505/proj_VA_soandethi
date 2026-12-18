@@ -17,7 +17,7 @@ import { flushEditor, hasPendingEditorChanges, reconcileEditorRich, openRichEdit
 import { documentPlain } from './rich-document.js';
 import { schedulePages } from './pages.js';
 import { protectAiSettingsDialog, isAiSettingsDialog, allowAiSettingsClose } from './ai-settings-guard.js';
-import { teachingPage, teachingHeader, mountTeachingPage, handleTeachingAction, generationRows, resetTeachingActiveMatrix } from './assets/teaching-matrix.js';
+import { teachingPage, teachingHeader, mountTeachingPage, handleTeachingAction, generationRows, resetTeachingActiveMatrix } from '../teaching-matrix.js';
 import { richTextHTML, validateMath } from './math-content.js';
 import { mountStudio, refreshStudio, refreshStudioPaper, handleStudioAction, handleStudioSubmit } from './studio.js';
 import { openMatrixChat as openMatrixSynthesis, mountMatrixChat, reverseMatrixWarningBannerHTML, rowFlagForReverseReport, getReverseMatrixReport, clearReverseMatrixReport, requestReverseMatrix, buildExamMatrixFromPreset, buildTeachingMatrixModelFromPreset, computeMatrixYccdAlignment, renderGdptPresetsSectionHTML, renderWorkbenchAlignmentPanelHTML, ensureMatrixWorkbenchStyles, buildMatrixActionDraft, applyApprovedMatrixAction, renderMatrixActionApprovalModalHTML } from './matrix-chat.js';
@@ -31,8 +31,8 @@ import { renderHomeViewHTML, renderTeachingToolsHTML, mountHomeView, mountTeachi
 import { mountVoiceButton } from './voice-input.js';
 import { citationContextHTML } from './citation-context.js';
 import { questionCitationHTML, mountCitationPopovers, handleCitationAction } from './citation-popover.js';
-import { initCommandPalette, openCommandPalette } from './assets/command-palette.js';
-import { mountResponsiveShell, toggleTheme, getTheme } from './assets/responsive-shell.js';
+import { initCommandPalette, openCommandPalette } from '../command-palette.js';
+import { mountResponsiveShell, toggleTheme, getTheme } from '../responsive-shell.js';
 import { linkedDataLabels, approveQuestion, isApproved, isConfirmedPreference, filterPrefsForExam, rebalanceMatrixRowsToTen, examPointsTotalP100, rebalanceExamPointsToTen, LEVELS, clone, uid, esc, sample, blank, commit, commitTyping, undo, redo, touch, derive, check, planDataUpdate, matrix, exportHTML, snapshot, usesTable, dataChartSVG, QUESTION_TYPES, validateMatrixRows, MAX_MATRIX_QUESTIONS, normalizeQuestionTypeTransition, extractApiErrorMessage, translateKatexError, formatTeacherError, extractIndependentAnswerUpdate, isQuestionReadyForBatchApproval, separateMarking } from './core.js';
 import {
   EXAM_PAPER_PRESETS_UI,
@@ -2919,7 +2919,7 @@ async function init() {
   try {
     const capabilities = await bootstrapWorkbench();
     if (capabilities?.examRooms !== false) {
-      try { examRoomTools = await import('./exam-rooms.js'); }
+      try { examRoomTools = await import('../../exam-rooms.js'); }
       catch { console.warn('Chức năng Phòng thi không có trên máy chủ này.'); }
     }
     state = normalizeLoadedState(await db.get('state')); showSaveWarning(db.hasPendingWrites()); if (!state) { const e = sample(); e.questions.forEach(q => check(e, q)); state = normalizeLoadedState({ version: 1, current: e.id, exams: [e], prefs: [] }); await persist(); } const copyToken = new URLSearchParams(location.search).get('copy'); if (copyToken) { try { const shareRes = await fetch('/api/share/read/' + encodeURIComponent(copyToken), { headers: db.workspaceHeaders() }); if (shareRes.ok) { const shareData = await shareRes.json(); if (shareData?.allowCopy && shareData?.exam) { const { exam: cloned, files: remappedFiles } = prepareClonedSharedExam(shareData.exam, shareData.files || {}, { answersIncluded: shareData.answersIncluded }); for (const [fid, dataUri] of Object.entries(remappedFiles || {})) { if (typeof dataUri === 'string' && dataUri) await db.put('file:' + fid, dataUri); } (cloned.questions || []).forEach(q => check(cloned, q)); state.exams.push(cloned); state.current = cloned.id; await persist(); history.replaceState({ ...history.state, examakerNavigation: { mode: 'workspace', examId: cloned.id } }, '', location.pathname + '#workspace'); } } } catch { } } if (new URLSearchParams(location.search).get('demo') === 'toan') { let target = state.exams.find(e => e.subject === 'Toán' && e.sample); if (!target) { target = sample('Toán', state.prefs); target.questions.forEach(q => check(target, q)); state.exams.push(target); } state.current = target.id; await persist(); history.replaceState({}, '', location.pathname); } viewMode = detectInitialViewMode(); activeRailNav = viewMode === 'home' ? 'design-home' : viewMode === 'teaching-tools' ? 'design-teaching-tools' : 'design-workspace'; bindShellGlobalEvents(); initCommandPalette(mvpContext); render(); await initMVP(mvpContext); await initWorkbench(mvpContext);

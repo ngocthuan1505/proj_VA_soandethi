@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { resolveCitationContext, citationContextHTML } from '../citation-context.js';
+import { resolveCitationContext, citationContextHTML } from '../assets/ui/citation-context.js';
 import {
   EXPORT_HISTORY_SCOPE_NOTICE,
   countIndependentVariantUnits,
@@ -10,13 +10,13 @@ import {
   mountMVP,
   renderExportHistoryHTML,
   sourceOriginalLinkHTML,
-} from '../mvp.js';
+} from '../assets/ui/mvp.js';
 import {
   formatAssistantSourceChipLabel,
   preserveMobileChatOnResize,
   syncAssistantSourceChips,
-} from '../workbench.js';
-import { runAutoCreateExam } from '../matrix-synthesis.js';
+} from '../assets/ui/workbench.js';
+import { runAutoCreateExam } from '../assets/ui/matrix-synthesis.js';
 
 function makeClassList(initial = []) {
   const set = new Set(initial);
@@ -672,7 +672,7 @@ test('UV64 OCR chữ-scan-chữ: chỉ OCR trang cần, giữ nguyên trang ch�
     };
 
     mountMVP(ctx);
-    const { initMVP } = await import('../mvp.js');
+    const { initMVP } = await import('../assets/ui/mvp.js');
     await initMVP(ctx);
 
     // Mở trang 2 (trang rỗng cần OCR) -> nhãn phải là "Chưa đọc được"
@@ -741,8 +741,8 @@ test('UV64 Sharing: cloneCommunityExam lưu tệp WAV đính kèm vào storage',
       }
       return new Response(JSON.stringify({}), { status: 200 });
     };
-    const { cloneCommunityExam } = await import('../sharing.js');
-    const storage = await import('../storage.js');
+    const { cloneCommunityExam } = await import('../assets/ui/sharing.js');
+    const storage = await import('../assets/ui/storage.js');
     const apiMock = async () => ({
       clonedExam: {
         id: 'cloned-1',

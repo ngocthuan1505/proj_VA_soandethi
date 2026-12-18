@@ -27,7 +27,7 @@ function testBrowser(){
  globalThis.indexedDB={open(){const request={};queueMicrotask(()=>{request.result={transaction};request.onsuccess?.();});return request;}};
  async function open(session=new Map()){
   globalThis.sessionStorage={getItem:key=>session.get(key),setItem:(key,value)=>session.set(key,value)};
-  const storage=await import('../storage.js?test='+crypto.randomUUID());
+  const storage=await import('../assets/ui/storage.js?test='+crypto.randomUUID());
   return {storage,session,pendingKey:(id='local',key='state')=>id+':__pending:'+session.get('mach-storage-tab')+':'+key};
  }
  return {data,open,restore(){Object.assign(globalThis,previous);}};
@@ -619,7 +619,7 @@ test('sharing.js ẩn đáp án khi sao cộng đồng, bảo toàn render khi H
   const prevFormData=globalThis.FormData;
   globalThis.FormData=class{entries(){return [];}[Symbol.iterator](){return [][Symbol.iterator]();}};
   try{
-   const {openSharing,openCommunity,cloneCommunityExam}=await import('../sharing.js?test='+crypto.randomUUID());
+   const {openSharing,openCommunity,cloneCommunityExam}=await import('../assets/ui/sharing.js?test='+crypto.randomUUID());
    const state={exams:[{id:'old-1',title:'Đề gốc',revision:2,questions:[]}],current:'old-1'};
    const ctx={
     exam:()=>state.exams.find(e=>e.id===state.current),
@@ -1036,7 +1036,7 @@ test('Chia sẻ lên cộng đồng từ Kho đề mở modal tức thì trướ
    has(k){return ['community','allowCopy','consentPublic'].includes(k);}
    get(){return '';}
   };
-  const {openSharing,createSharing}=await import('../sharing.js?test='+crypto.randomUUID());
+  const {openSharing,createSharing}=await import('../assets/ui/sharing.js?test='+crypto.randomUUID());
   const state={
    current:'exam-1',
    exams:[

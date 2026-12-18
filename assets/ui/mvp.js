@@ -20,7 +20,7 @@ export { redactExamForStudent, auditExportOutputByRole };
 import { esc, uid, clone, touch, check, LEVELS, usesTable, commit, blank, isApproved,isApprovedForExam, isConfirmedPreference, extractApiErrorMessage, evaluateQuestionCheckComparison, buildIndependentCheckPayload, translateKatexError, formatTeacherError, examPointsTotalP100, rebalanceExamPointsToTen } from './core.js';
 import { EXAM_PAPER_PRESETS_UI, EXAM_PERIOD_SUGGESTIONS, normalizeExamPresetKey, getExamPresetMeta, applyExamPresetDefaults } from './exam-paper-preset.js';
 import { mountEditor, initEditor, flushEditor, hasPendingEditorChanges, format, equationHTML, newFormula, textToRich, captureEditorCursor, currentEditorKey, readImageFileAsDataUrl, insertRichImage, getRichImageInfo, updateRichImage, moveRichImageAcrossFields } from './editor.js';
-import katex from './assets/katex/katex.mjs';
+import katex from '../katex/katex.mjs';
 import * as db from './storage.js';
 import { selectedExamBackup } from './sharing.js';
 let c, status = null, prepared = null, config = null, zoom = 100, activeSourcePage = 1, activeSourceDoc = null, ocrAbortController = null, lastExportClassLabel = '', latestExportPreflight = null, latestExportPreflightPromise = null;

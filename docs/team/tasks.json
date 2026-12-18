@@ -25,9 +25,9 @@
       "priority": "P0",
       "title": "Chốt sơ đồ màn hình và luồng kho đề/tài khoản",
       "files": [
-        "design.js",
-        "design.css",
-        "app.js",
+        "assets/ui/design.js",
+        "assets/ui/design.css",
+        "assets/ui/app.js",
         "assets/online-login.html"
       ],
       "dependsOn": [],
@@ -130,9 +130,9 @@
       "priority": "P0",
       "title": "Đặc tả editor và baseline công thức/undo/lưu",
       "files": [
-        "editor.js",
-        "composer.js",
-        "pages.js",
+        "assets/ui/editor.js",
+        "assets/ui/composer.js",
+        "assets/ui/pages.js",
         "tests/selection-browser.mjs"
       ],
       "dependsOn": [],
@@ -238,8 +238,8 @@
       "priority": "P0",
       "title": "Chốt UX trợ lý, trạng thái streaming và hợp đồng mock",
       "files": [
-        "workbench.js",
-        "studio.js",
+        "assets/ui/workbench.js",
+        "assets/ui/studio.js",
         "assets/usability.js",
         "tests/usability-browser.mjs"
       ],
@@ -573,7 +573,7 @@
         "backend/src/mach_backend/",
         "backend/tests/",
         "backend-store.mjs",
-        "storage.js",
+        "assets/ui/storage.js",
         "docs/architecture/DATA_PLAN.md"
       ],
       "dependsOn": [],
@@ -908,9 +908,9 @@
       "priority": "P0",
       "title": "Hoàn thiện shell, kho đề và tài khoản theo hợp đồng",
       "files": [
-        "design.js",
-        "design.css",
-        "app.js",
+        "assets/ui/design.js",
+        "assets/ui/design.css",
+        "assets/ui/app.js",
         "assets/online-login.js"
       ],
       "dependsOn": [
@@ -1017,10 +1017,10 @@
       "priority": "P0",
       "title": "Hoàn thiện editor, công thức trực quan và xung đột lưu",
       "files": [
-        "editor.js",
-        "composer.js",
-        "pages.js",
-        "storage.js"
+        "assets/ui/editor.js",
+        "assets/ui/composer.js",
+        "assets/ui/pages.js",
+        "assets/ui/storage.js"
       ],
       "dependsOn": [
         "UI-2-001",
@@ -1128,8 +1128,8 @@
       "priority": "P0",
       "title": "Tích hợp trợ lý thật với preview, hủy và retry an toàn",
       "files": [
-        "workbench.js",
-        "studio.js",
+        "assets/ui/workbench.js",
+        "assets/ui/studio.js",
         "assets/usability.js"
       ],
       "dependsOn": [
@@ -1473,7 +1473,7 @@
         "backend/src/mach_backend/",
         "backend/tests/",
         "backend-store.mjs",
-        "storage.js",
+        "assets/ui/storage.js",
         "tests/deployment.test.mjs"
       ],
       "dependsOn": [
@@ -1823,7 +1823,7 @@
       "title": "Nghiệm thu kho đề/tài khoản và accessibility",
       "files": [
         "tests/usability-browser.mjs",
-        "design.css",
+        "assets/ui/design.css",
         "assets/online-login.css"
       ],
       "dependsOn": [

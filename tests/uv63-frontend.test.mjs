@@ -4,16 +4,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { buildFlexibleChatContext } from '../workbench.js';
-import { parsePromptIntent, renderHomeViewHTML } from '../home.js';
-import { isVoiceSupported, mountVoiceButton } from '../voice-input.js';
+import { buildFlexibleChatContext } from '../assets/ui/workbench.js';
+import { parsePromptIntent, renderHomeViewHTML } from '../assets/ui/home.js';
+import { isVoiceSupported, mountVoiceButton } from '../assets/ui/voice-input.js';
 import {
   AUTO_CREATE_STEPS,
   parseAutoCreateSse,
   renderAutoCreateCardHTML,
   isAutoPilotEnabled,
   setAutoPilotEnabled,
-} from '../matrix-synthesis.js';
+} from '../assets/ui/matrix-synthesis.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const readText = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -122,7 +122,7 @@ test('UV63 Voice Input & Auto-Create UI: xuất module giọng nói, phân tích
 });
 
 test('UV63 Clean Jargon: mọi module mới sạch thuật ngữ kỹ thuật lộ cho giáo viên', () => {
-  for (const file of ['home.js', 'voice-input.js', 'matrix-chat.js', 'matrix-synthesis.js', 'lesson-picker.js', 'studio.js']) {
+  for (const file of ['assets/ui/home.js', 'assets/ui/voice-input.js', 'assets/ui/matrix-chat.js', 'assets/ui/matrix-synthesis.js', 'assets/ui/lesson-picker.js', 'assets/ui/studio.js']) {
     const src = readText(file);
     assert.ok(!/(?:bản PoC|Điểm MVP|dùng điểm MVP|Guardrail|giải mù chéo|M01–M11|M01-M11)/i.test(src), `${file} chứa thuật ngữ bị cấm`);
   }

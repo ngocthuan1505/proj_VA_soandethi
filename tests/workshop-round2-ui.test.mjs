@@ -12,13 +12,13 @@ import {revealExportControl} from './export-controls.mjs';
 import {fileURLToPath} from 'node:url';
 
 import {dependency, chromePath} from '../runtime.mjs';
-import {renderMarkdownKatexHTML, dualSolutionGridHTML, rubricHTML} from '../reference.js';
+import {renderMarkdownKatexHTML, dualSolutionGridHTML, rubricHTML} from '../assets/ui/reference.js';
 import {
   createProposalTelemetryState,
   reduceProposalSseState,
   renderLiveTelemetryHTML,
-} from '../matrix-synthesis.js';
-import {buildDynamicQuickChips} from '../workbench.js';
+} from '../assets/ui/matrix-synthesis.js';
+import {buildDynamicQuickChips} from '../assets/ui/workbench.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 
@@ -189,9 +189,9 @@ test('W9 & W8 & CSS invariants: dynamic quick chips, không lưu placeholder, !i
   }
   assert.ok(importantTotal < 30, `Tổng !important phải < 30, hiện là ${importantTotal}`);
 
-  const appSrc = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
-  const refSrc = fs.readFileSync(path.join(root, 'reference.js'), 'utf8');
-  const wbSrc = fs.readFileSync(path.join(root, 'workbench.js'), 'utf8');
+  const appSrc = fs.readFileSync(path.join(root, 'assets/ui/app.js'), 'utf8');
+  const refSrc = fs.readFileSync(path.join(root, 'assets/ui/reference.js'), 'utf8');
+  const wbSrc = fs.readFileSync(path.join(root, 'assets/ui/workbench.js'), 'utf8');
   assert.ok(!/stem:\s*'Nhập nội dung bài tự luận…'/.test(refSrc));
   assert.ok(!/stem:\s*'Nhập nội dung câu hỏi…'/.test(appSrc));
   assert.ok(!/stem:\s*'Nhập nội dung bài '\+topic/.test(wbSrc));
@@ -422,7 +422,7 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
     await page.locator('#q-q-r2-2 .q-label').click();
     assert.equal(await page.locator('#workbench-quick-chips').isVisible(), false);
     const dynamicChips = await page.evaluate(async () => {
-      const mod = await import('/workbench.js');
+      const mod = await import('/assets/ui/workbench.js');
       const rec = await (await fetch('/api/kv?key=state')).json();
       const ex = rec.value.exams[0];
       return mod.buildDynamicQuickChips(ex, 'q-r2-2').map((c) => c.label);

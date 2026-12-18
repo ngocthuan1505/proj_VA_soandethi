@@ -20,6 +20,7 @@ from mach_backend.local_workspace import (
     ROOT,
     create_app,
     enforce_request_size_limit,
+    ui_file_parts,
     workspace_request_size_limit,
 )
 from mach_backend.poc_connections import apply_config
@@ -415,6 +416,7 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
                 relative: Path | None = None
                 if rel_raw and not any(ord(ch) < 32 or ch in '\\:<>"|?*' for ch in rel_raw):
                     parts = [part for part in rel_raw.split("/") if part and part != "."]
+                    parts = ui_file_parts(parts)
                     if parts and not any(
                         part == ".." or part.endswith((".", " ")) for part in parts
                     ):

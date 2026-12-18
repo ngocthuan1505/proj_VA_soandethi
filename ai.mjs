@@ -1,4 +1,4 @@
-import {AI_PROVIDERS,CLOUD_PROVIDERS,PROVIDER_INFO} from './ai-providers.js';
+import {AI_PROVIDERS,CLOUD_PROVIDERS,PROVIDER_INFO} from './assets/ui/ai-providers.js';
 import {cloudComplete,cloudModels} from './cloud-ai.mjs';
 import {greenComplete,greenStatus} from './greennode.mjs';
 export const defaultConfig={...Object.fromEntries(AI_PROVIDERS.map(p=>[p,{url:PROVIDER_INFO[p].url,model:'',...(p==='ollama'?{}:{key:''})}])),routes:{generate:'ollama',patch:'ollama',check:'ollama'},search:{provider:'none',url:'',key:''}};

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {dependency, chromePath} from '../runtime.mjs';
-import {blank} from '../core.js';
+import {blank} from '../assets/ui/core.js';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 
 test('Round 23 Chrome + FastAPI: khối ngữ liệu passageGroup trên .paper, modal Cách ra đề 390x844 không che .alert.success & #pref-edit-form chặn chuỗi toàn khoảng trắng', async () => {

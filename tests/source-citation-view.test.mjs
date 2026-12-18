@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {sourceCitationPageHTML} from '../source-citation-view.js';
-import {findCitationQuoteRange} from '../citation-context.js';
+import {sourceCitationPageHTML} from '../assets/ui/source-citation-view.js';
+import {findCitationQuoteRange} from '../assets/ui/citation-context.js';
 
 test('Tô đúng câu nguồn, giữ công thức và không tô phần còn lại của trang',()=>{
  const html=sourceCitationPageHTML({text:'Đoạn trước. Hàm số $y=x^2$ liên tục. Đoạn sau.'},'Hàm số $y=x^2$ liên tục.');

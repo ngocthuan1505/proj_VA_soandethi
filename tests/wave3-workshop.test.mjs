@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import {renderRoleRoutingTableHTML} from '../connections.js';
+import {renderRoleRoutingTableHTML} from '../assets/ui/connections.js';
 import {
  buildGoogleClassroomShareUrl,
  buildGoogleClassroomCsvUTF8Bom,

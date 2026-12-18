@@ -20,18 +20,18 @@ import {
   formatTeacherError,
   extractIndependentAnswerUpdate,
   isQuestionReadyForBatchApproval,
-} from '../core.js';
-import {dualSolutionGridHTML} from '../reference.js';
+} from '../assets/ui/core.js';
+import {dualSolutionGridHTML} from '../assets/ui/reference.js';
 import {
   EXPORT_HISTORY_SCOPE_NOTICE,
   formatFriendlyFileSize,
   resolvePreflightIssueJump,
-} from '../mvp.js';
+} from '../assets/ui/mvp.js';
 import {
   computeClientAnalyticsSummary,
   resolveAnalyticsIssueTarget,
   renderAnalyticsModalHTML,
-} from '../vip-tools.js';
+} from '../assets/ui/vip-tools.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 
@@ -302,10 +302,10 @@ test('FINAL04 Unit 6: renderAnalyticsModalHTML tương thích đúng schema FINA
 });
 
 test('FINAL04 Guard: Không còn chuỗi thuật ngữ dev lộ ra UI trong các tệp nguồn sở hữu', async () => {
-  const mvpSrc = await fs.promises.readFile(path.join(root, 'mvp.js'), 'utf8');
-  const appSrc = await fs.promises.readFile(path.join(root, 'app.js'), 'utf8');
-  const refSrc = await fs.promises.readFile(path.join(root, 'reference.js'), 'utf8');
-  const sharingSrc = await fs.promises.readFile(path.join(root, 'sharing.js'), 'utf8');
+  const mvpSrc = await fs.promises.readFile(path.join(root, 'assets/ui/mvp.js'), 'utf8');
+  const appSrc = await fs.promises.readFile(path.join(root, 'assets/ui/app.js'), 'utf8');
+  const refSrc = await fs.promises.readFile(path.join(root, 'assets/ui/reference.js'), 'utf8');
+  const sharingSrc = await fs.promises.readFile(path.join(root, 'assets/ui/sharing.js'), 'utf8');
 
   assert.ok(!mvpSrc.includes('trùng nội dung SHA-256'));
   assert.ok(!mvpSrc.includes('(lỗi ${response.status})'));

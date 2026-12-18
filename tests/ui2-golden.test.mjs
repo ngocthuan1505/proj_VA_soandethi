@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { ensureBlocks } from '../blocks.js';
-import { commit, exportHTML, redo, undo } from '../core.js';
+import { ensureBlocks } from '../assets/ui/blocks.js';
+import { commit, exportHTML, redo, undo } from '../assets/ui/core.js';
 import { closePDFBrowser, makeDocx, makePDF } from '../exports.mjs';
-import { documentPlain, richPositionMap, richSelection } from '../rich-document.js';
+import { documentPlain, richPositionMap, richSelection } from '../assets/ui/rich-document.js';
 import { dependency } from '../runtime.mjs';
 
 const fixturePath = new URL('./fixtures/ui2-editor-golden.json', import.meta.url);

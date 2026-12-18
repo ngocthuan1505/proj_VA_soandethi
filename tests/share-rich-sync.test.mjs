@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {mkdtemp} from 'node:fs/promises';import os from 'node:os';import path from 'node:path';
-import {blank,uid} from '../core.js';import {documentPlain} from '../rich-document.js';import {dependency,chromePath} from '../runtime.mjs';import {startWorkspaceServer} from './qa-workspace-server.mjs';
+import {blank,uid} from '../assets/ui/core.js';import {documentPlain} from '../assets/ui/rich-document.js';import {dependency,chromePath} from '../runtime.mjs';import {startWorkspaceServer} from './qa-workspace-server.mjs';
 test('Chia sẻ tự sửa richDoc lệch, giữ nguyên chữ/công thức/ảnh/định dạng và lưu đúng đề từ kho',{timeout:60000},async()=>{
  const server=await startWorkspaceServer(await mkdtemp(path.join(os.tmpdir(),'share-rich-sync-')));let browser;
  try{
@@ -23,7 +23,7 @@ test('Chia sẻ tự sửa richDoc lệch, giữ nguyên chữ/công thức/ản
   const retained=revised.richDoc.content[0].content.find(n=>n.type==='mathInline');assert.deepEqual(retained,math);assert.deepEqual(revised.richDoc.content.find(n=>n.type==='image'),image);
   assert.ok(revised.richDoc.content[0].content.some(n=>n.marks?.some(m=>m.type==='bold')));
   const repairs=await page.evaluate(async()=>{
-   const {prepareExamRichSync}=await import('/editor.js');const {documentPlain}=await import('/rich-document.js');
+   const {prepareExamRichSync}=await import('/assets/ui/editor.js');const {documentPlain}=await import('/assets/ui/rich-document.js');
    const table={type:'table',attrs:{id:'table-fixture'},content:[{type:'tableRow',content:[{type:'tableCell',content:[{type:'paragraph',content:[{type:'text',text:'A'}]}]},{type:'tableCell',content:[{type:'paragraph',content:[{type:'text',text:'2'}]}]}]}]};
    const model={questions:[{stem:'A | 3',richDoc:{type:'doc',content:[table]},options:[]},{stem:'Nội dung mới',runs:[{text:'Nội dung cũ',bold:true}],options:[]}]};
    const prepared=prepareExamRichSync(model);prepared.apply();
@@ -31,7 +31,7 @@ test('Chia sẻ tự sửa richDoc lệch, giữ nguyên chữ/công thức/ản
   });
   assert.equal(repairs.table,'table');assert.equal(repairs.text,'A | 3');assert.equal(repairs.runsText,'Nội dung mới');assert.ok(repairs.marks.some(m=>m.type==='bold'));
   const atomic=await page.evaluate(async()=>{
-   const {prepareExamRichSync}=await import('/editor.js');const {documentPlain}=await import('/rich-document.js');
+   const {prepareExamRichSync}=await import('/assets/ui/editor.js');const {documentPlain}=await import('/assets/ui/rich-document.js');
    const formula={type:'mathInline',attrs:{id:'math-fixture',latex:'x^2',display:false}};
    const changed={questions:[{stem:'$x^3$',richDoc:{type:'doc',content:[{type:'paragraph',content:[formula]}]},options:[]}]};
    prepareExamRichSync(changed).apply();

@@ -66,9 +66,9 @@ Nghiệm thu E2E vào Python không chạy Node API; diễn tập dữ liệu/AI
 
 ## Phạm vi source
 
-- `design.js`
-- `design.css`
-- `app.js`
+- `assets/ui/design.js`
+- `assets/ui/design.css`
+- `assets/ui/app.js`
 - `assets/online-login.html`
 
 ## Tiêu chí nghiệm thu
@@ -153,9 +153,9 @@ Acceptance gốc và bằng chứng đã có vẫn được giữ. Không tự t
 
 ## Phạm vi source
 
-- `editor.js`
-- `composer.js`
-- `pages.js`
+- `assets/ui/editor.js`
+- `assets/ui/composer.js`
+- `assets/ui/pages.js`
 - `tests/selection-browser.mjs`
 
 ## Tiêu chí nghiệm thu
@@ -240,8 +240,8 @@ Acceptance gốc và bằng chứng đã có vẫn được giữ. Không tự t
 
 ## Phạm vi source
 
-- `workbench.js`
-- `studio.js`
+- `assets/ui/workbench.js`
+- `assets/ui/studio.js`
 - `assets/usability.js`
 - `tests/usability-browser.mjs`
 
@@ -508,7 +508,7 @@ Acceptance gốc và bằng chứng đã có vẫn được giữ. Không tự t
 - `backend/src/mach_backend/`
 - `backend/tests/`
 - `backend-store.mjs`
-- `storage.js`
+- `assets/ui/storage.js`
 - `docs/architecture/DATA_PLAN.md`
 
 ## Tiêu chí nghiệm thu
@@ -770,9 +770,9 @@ Acceptance gốc và bằng chứng đã có vẫn được giữ. Không tự t
 
 ## Phạm vi source
 
-- `design.js`
-- `design.css`
-- `app.js`
+- `assets/ui/design.js`
+- `assets/ui/design.css`
+- `assets/ui/app.js`
 - `assets/online-login.js`
 
 ## Tiêu chí nghiệm thu
@@ -857,10 +857,10 @@ Acceptance gốc và bằng chứng đã có vẫn được giữ. Không tự t
 
 ## Phạm vi source
 
-- `editor.js`
-- `composer.js`
-- `pages.js`
-- `storage.js`
+- `assets/ui/editor.js`
+- `assets/ui/composer.js`
+- `assets/ui/pages.js`
+- `assets/ui/storage.js`
 
 ## Tiêu chí nghiệm thu
 
@@ -944,8 +944,8 @@ Acceptance gốc và bằng chứng đã có vẫn được giữ. Không tự t
 
 ## Phạm vi source
 
-- `workbench.js`
-- `studio.js`
+- `assets/ui/workbench.js`
+- `assets/ui/studio.js`
 - `assets/usability.js`
 
 ## Tiêu chí nghiệm thu
@@ -1211,7 +1211,7 @@ Acceptance gốc và bằng chứng đã có vẫn được giữ. Không tự t
 - `backend/src/mach_backend/`
 - `backend/tests/`
 - `backend-store.mjs`
-- `storage.js`
+- `assets/ui/storage.js`
 - `tests/deployment.test.mjs`
 
 ## Tiêu chí nghiệm thu
@@ -1475,7 +1475,7 @@ Acceptance gốc và bằng chứng đã có vẫn được giữ. Không tự t
 ## Phạm vi source
 
 - `tests/usability-browser.mjs`
-- `design.css`
+- `assets/ui/design.css`
 - `assets/online-login.css`
 
 ## Tiêu chí nghiệm thu

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readSolutionResponse,setSolutionTask,solutionTaskHTML,solutionTaskRunning} from '../solution-progress.js';
+import {readSolutionResponse,setSolutionTask,solutionTaskHTML,solutionTaskRunning} from '../assets/ui/solution-progress.js';
 
 test('progress and result survive fragmented UTF-8 streaming',async()=>{
  const data='event: progress\ndata: '+JSON.stringify({stage:'generating',message:'Đang chờ AI.'})+'\n\nevent: progress\ndata: '+JSON.stringify({stage:'validating',message:'Đang kiểm tra công thức.'})+'\n\nevent: result\ndata: '+JSON.stringify({status:'complete',jobId:'test-job'})+'\n\n';

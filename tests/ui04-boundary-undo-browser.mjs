@@ -4,7 +4,7 @@ import {mkdtemp} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {dependency, chromePath} from '../runtime.mjs';
-import {documentPlain} from '../rich-document.js';
+import {documentPlain} from '../assets/ui/rich-document.js';
 
 const dataDir = await mkdtemp(path.join(os.tmpdir(), 'mach-ui04-'));
 const server = await startWorkspaceServer(dataDir);

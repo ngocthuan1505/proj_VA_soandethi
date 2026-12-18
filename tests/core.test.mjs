@@ -1,7 +1,7 @@
-import {answerLabel,selectedCheckSources} from '../question-check.js';
+import {answerLabel,selectedCheckSources} from '../assets/ui/question-check.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {questionAnswer,dataChartSVG,duplicateExam,recordCheck,approveQuestion,isApproved,sample,blank,clone,commit,undo,redo,touch,check,derive,updateData,matrix,exportHTML,snapshot} from '../core.js';
+import {questionAnswer,dataChartSVG,duplicateExam,recordCheck,approveQuestion,isApproved,sample,blank,clone,commit,undo,redo,touch,check,derive,updateData,matrix,exportHTML,snapshot} from '../assets/ui/core.js';
 
 test('Đề trống dùng lời dặn chung, đề minh họa giữ lời dặn riêng',()=>{
  const exam=blank('Toán');
@@ -101,12 +101,12 @@ test('Đọc đáp án đúng trường, không nhầm đáp án ngắn/đúng-s
 });
 
 
-import {validateMatrixRows} from '../core.js';
+import {validateMatrixRows} from '../assets/ui/core.js';
 import {
  summarizeReverseMatrixReport,
  rowFlagForReverseReport,
  reverseMatrixWarningBannerHTML,
-} from '../reference.js';
+} from '../assets/ui/reference.js';
 test('Ma trận bốn mức giữ điểm khác nhau theo mức và vẫn đọc ma trận ba mức cũ',()=>{
  const rows=[{topic:'A',type:'essay',targets:[4,5,2,2],pointsByLevelQ4:[2,4,3,3]}];
  assert.equal(validateMatrixRows(rows),rows);

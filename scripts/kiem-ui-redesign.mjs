@@ -585,7 +585,7 @@ async function main() {
 
       // Seed rich question containing formula in stem AND a richDoc table with $x^2+y^2=1$ AND legacy q.tables with image + $a^2+b^2=c^2$
       const kvBefore = await page.evaluate(async (pngUri) => {
-        const {documentPlain} = await import('/rich-document.js');
+        const {documentPlain} = await import('/assets/ui/rich-document.js');
         const res = await fetch('/api/kv?key=state');
         const kv = await res.json();
         const st = structuredClone(kv.value);
@@ -1149,7 +1149,7 @@ async function main() {
 
       // Ensure contextual assistant bar switches away from selected-question on clear or exam state change
       const ctxModes = await page.evaluate(async () => {
-        const mod = await import('/reference.js');
+        const mod = await import('/assets/ui/reference.js');
         const emptyRes = mod.buildContextualAssistantSuggestions({subject: 'Toán', grade: '9', questions: [], docs: [], assistantSources: []});
         const srcRes = mod.buildContextualAssistantSuggestions({
           subject: 'Toán',

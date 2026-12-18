@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import {documentPages, selectedDocumentPages, sourcePageLabel} from '../assistant-sources.js';
+import {documentPages, selectedDocumentPages, sourcePageLabel} from '../assets/ui/assistant-sources.js';
 
 test('documentPages xử lý an toàn doc null/undefined hoặc chỉ có text', () => {
   assert.deepEqual(documentPages(null), [{number: 1, text: ''}]);

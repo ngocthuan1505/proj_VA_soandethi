@@ -1,11 +1,11 @@
 import {readFile} from 'node:fs/promises';
 import {extendedMathNodes,needsExtendedMath} from './math-word.mjs';
-import {renderRichDocument,documentPlain} from './rich-document.js';
+import {renderRichDocument,documentPlain} from './assets/ui/rich-document.js';
 import './assets/katex/contrib/mhchem.mjs';
-import {richTextHTML,mathParts} from './math-content.js';
-import {renderFigure} from './geometry.js';
+import {richTextHTML,mathParts} from './assets/ui/math-content.js';
+import {renderFigure} from './assets/ui/geometry.js';
 import {dependency,chromePath} from './runtime.mjs';
-import {exportHTML,esc,usesTable,isApproved} from './core.js';
+import {exportHTML,esc,usesTable,isApproved} from './assets/ui/core.js';
 import {pathToFileURL} from 'node:url';
 import {fileURLToPath} from 'node:url';
 const root=fileURLToPath(new URL('.',import.meta.url));

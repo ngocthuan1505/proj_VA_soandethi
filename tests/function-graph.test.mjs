@@ -12,8 +12,8 @@ import {
   buildGraph3DSpec,
   buildChartSpec,
   getSubjectQuickTemplates,
-} from '../function-graph.js';
-import { renderFigure, solveFigure, verifyGeometryStatement } from '../geometry.js';
+} from '../assets/ui/function-graph.js';
+import { renderFigure, solveFigure, verifyGeometryStatement } from '../assets/ui/geometry.js';
 
 const { chromium } = dependency('playwright-core');
 

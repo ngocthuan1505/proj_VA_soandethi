@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {canonicalMathLatex} from '../math-notation.js';
-import {richTextHTML,explanationMathText} from '../math-content.js';
+import {canonicalMathLatex} from '../assets/ui/math-notation.js';
+import {richTextHTML,explanationMathText} from '../assets/ui/math-content.js';
 
 test('limit conditions render below the operator even in inline math',()=>{
  for(const command of ['lim','limsup','liminf']){

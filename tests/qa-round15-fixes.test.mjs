@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {dependency, chromePath} from '../runtime.mjs';
-import {blank} from '../core.js';
-import {richPlain, textToRich} from '../editor.js';
+import {blank} from '../assets/ui/core.js';
+import {richPlain, textToRich} from '../assets/ui/editor.js';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 
 test('Round 15 Unit: textToRich nhận diện bảng Markdown pipe nghiêm ngặt và giữ an toàn giá trị tuyệt đối', () => {

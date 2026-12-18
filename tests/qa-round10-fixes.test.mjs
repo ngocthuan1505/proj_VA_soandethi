@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {dependency, chromePath} from '../runtime.mjs';
-import {approveQuestion, blank, validateMatrixRows} from '../core.js';
+import {approveQuestion, blank, validateMatrixRows} from '../assets/ui/core.js';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 
 test('Round 10 Unit: validateMatrixRows thống nhất ngưỡng 0,05 đ/câu không còn nhắc ít nhất 0,25', () => {

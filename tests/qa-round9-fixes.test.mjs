@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {dependency, chromePath} from '../runtime.mjs';
-import {essaySample} from '../reference.js';
+import {essaySample} from '../assets/ui/reference.js';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 
 test('Round 9 Chrome + FastAPI: nút Điều chỉnh barem & dấu phẩy 1,75 điểm, font Times New Roman ở .version-text, Ctrl+H tách dòng kết quả & mục lục dùng (đ)', async () => {

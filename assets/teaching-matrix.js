@@ -1,8 +1,8 @@
-import {formatDeleteConfirmation} from '../delete-confirm.js';
-import {bindInlineTitles} from '../inline-title.js';
-import { randomUUID } from '../uuid.js';
-import { esc, clone, LEVELS, validateMatrixRows } from '../core.js';
-import { workspaceHeaders } from '../storage.js';
+import {formatDeleteConfirmation} from '../assets/ui/delete-confirm.js';
+import {bindInlineTitles} from '../assets/ui/inline-title.js';
+import { randomUUID } from '../assets/ui/uuid.js';
+import { esc, clone, LEVELS, validateMatrixRows } from '../assets/ui/core.js';
+import { workspaceHeaders } from '../assets/ui/storage.js';
 import { balanceParts, allocateLevels } from './matrix-allocation.js';
 
 const normalizeType = raw => ({ mcq: 'mcq', multiple_choice: 'mcq', truefalse: 'truefalse', true_false: 'truefalse', short: 'short', short_answer: 'short', essay: 'essay' }[String(raw || 'mcq').trim().toLowerCase()] || 'mcq');

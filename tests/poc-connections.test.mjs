@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {connectionSettings,connectionFormData,refreshPocConnections,renderRoleRoutingTableHTML} from '../connections.js';
+import {connectionSettings,connectionFormData,refreshPocConnections,renderRoleRoutingTableHTML} from '../assets/ui/connections.js';
 
 test('PoC only shows supported connections and never embeds a saved key',()=>{
  const html=connectionSettings({localPoC:true,ollama:{model:'qwen2.5:3b'},gemini:{hasKey:true,key:'secret-must-not-render',freeTierConfirmed:true},routes:{generate:'gemini'}});

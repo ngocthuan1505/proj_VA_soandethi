@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {dependency, chromePath} from '../runtime.mjs';
-import {approveQuestion, blank} from '../core.js';
-import {documentPlain} from '../rich-document.js';
+import {approveQuestion, blank} from '../assets/ui/core.js';
+import {documentPlain} from '../assets/ui/rich-document.js';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 
 test('Round 11 Chrome + FastAPI: giãn dòng giữ căn giữa nhiều đoạn + bảng, Priority+ 390px đủ nhãn & glyph, Xuất đề không cắt Sở/Phòng & báo rõ gói ZIP chỉ xuất MCQ', async () => {

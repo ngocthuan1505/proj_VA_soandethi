@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {canonicalMathLatex} from '../math-notation.js';
-import {explanationMathText} from '../math-content.js';
-import {renderMarkdownKatexHTML, dualSolutionGridHTML, rubricHTML} from '../reference.js';
+import {canonicalMathLatex} from '../assets/ui/math-notation.js';
+import {explanationMathText} from '../assets/ui/math-content.js';
+import {renderMarkdownKatexHTML, dualSolutionGridHTML, rubricHTML} from '../assets/ui/reference.js';
 import {mkdtemp} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';

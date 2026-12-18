@@ -108,7 +108,7 @@ async function verifyBatchAudio(template){
   assert.equal(await tab.locator('.header-title').inputValue(),incoming.title);
   await tab.locator('[data-save-warning]').waitFor({state:'visible'});
   const imported=await tab.evaluate(async examId=>{
-   const {get}=await import('/storage.js');
+   const {get}=await import('/assets/ui/storage.js');
    const {exams}=await get('state');
    return exams.find(item=>item.id===examId);
   },incoming.id);

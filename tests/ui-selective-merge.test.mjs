@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {dependency,chromePath} from '../runtime.mjs';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
-import {blank,sample} from '../core.js';
+import {blank,sample} from '../assets/ui/core.js';
 
 test('Gộp UI chọn lọc: header gọn, mục lục, footer và menu giữ chức năng ở các kích thước',async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'mach-selective-ui-'));

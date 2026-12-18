@@ -8,8 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {dependency, chromePath} from '../runtime.mjs';
-import {hasValidAudioMagicBytes} from '../reference.js';
-import {mergeExamChanges} from '../storage.js';
+import {hasValidAudioMagicBytes} from '../assets/ui/reference.js';
+import {mergeExamChanges} from '../assets/ui/storage.js';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -104,7 +104,7 @@ test('Round 5 unit: giữ ngân sách !important và quy tắc CSS cho toast 409
   assert.ok(total < 30, `Tổng !important phải < 30 (hiện ${total})`);
   assert.equal(countImp('assets/notebook.css'), 0);
   assert.equal(countImp('assets/dark-surfaces.css'), 0);
-  assert.equal(countImp('home.js'), 0);
+  assert.equal(countImp('assets/ui/home.js'), 0);
   assert.equal((fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').match(/usability\.css/g) || []).length, 0);
 
   const layoutCss = fs.readFileSync(path.join(ROOT, 'assets/layout.css'), 'utf8');

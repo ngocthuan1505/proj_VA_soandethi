@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {chromium} from 'playwright-core';
-import {blank,uid} from '../core.js';
+import {blank,uid} from '../assets/ui/core.js';
 
 const live=process.argv.includes('--live');
 const base=process.env.POC_URL||(live?'http://127.0.0.1:4184':'http://127.0.0.1:4183');

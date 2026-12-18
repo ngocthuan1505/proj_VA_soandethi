@@ -1,6 +1,6 @@
 import {openWorkspaceNotebook} from './open-workspace-notebook.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import {mkdtemp} from 'node:fs/promises';import os from 'node:os';import path from 'node:path';
-import {blank} from '../core.js';import {dependency,chromePath} from '../runtime.mjs';import {startQaFixtureServer} from './qa-workspace-server.mjs';
+import {blank} from '../assets/ui/core.js';import {dependency,chromePath} from '../runtime.mjs';import {startQaFixtureServer} from './qa-workspace-server.mjs';
 test('Mở SGK lấy trang cache backend, điều hướng đủ số trang và không tạo OCR riêng',async()=>{
  const dir=await mkdtemp(path.join(os.tmpdir(),'cached-sgk-'));const {base,stop}=await startQaFixtureServer(dir,{extraEnv:{MACH_TEAM_DATA_DIR:path.join(dir,'team')}});let browser;
  try{browser=await dependency('playwright-core').chromium.launch({headless:true,executablePath:chromePath()});const page=await browser.newPage({viewport:{width:1600,height:1000}});let ocr=0;

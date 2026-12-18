@@ -16,8 +16,8 @@ import {
  selectedSourceSnapshot,
  sourceGroupOf,
  sourceRoleBadgeInfo,
-} from '../notebook-panel.js';
-import {noteContentFromText} from '../note-editor.js';
+} from '../assets/ui/notebook-panel.js';
+import {noteContentFromText} from '../assets/ui/note-editor.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 

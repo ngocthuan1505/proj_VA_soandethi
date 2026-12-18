@@ -4,9 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {dependency, chromePath} from '../runtime.mjs';
-import {blank} from '../core.js';
-import {menuIcon} from '../menu-icons.js';
-import {renderAnalyticsModalHTML} from '../vip-tools.js';
+import {blank} from '../assets/ui/core.js';
+import {menuIcon} from '../assets/ui/menu-icons.js';
+import {renderAnalyticsModalHTML} from '../assets/ui/vip-tools.js';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 
 test('Round 17 Unit: menuIcon toggle-left dùng sidebar không fallback more; renderAnalyticsModalHTML chỉ dựng 1 thanh SVG nhận thức và không lặp cảnh báo đã tách khối', () => {

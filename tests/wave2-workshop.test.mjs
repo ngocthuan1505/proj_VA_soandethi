@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import {exportHTML} from '../core.js';
-import {questionCitationHTML} from '../citation-popover.js';
+import {exportHTML} from '../assets/ui/core.js';
+import {questionCitationHTML} from '../assets/ui/citation-popover.js';
 import {
  createProposalTelemetryState,
  reduceProposalSseState,
  renderLiveTelemetryHTML,
-} from '../matrix-synthesis.js';
+} from '../assets/ui/matrix-synthesis.js';
 
 test('Wave 2: SSE batch_done cap nhat previewQuestions tang dan va render live feed', () => {
  let state = createProposalTelemetryState({totalSlots: 8, totalBatches: 2});

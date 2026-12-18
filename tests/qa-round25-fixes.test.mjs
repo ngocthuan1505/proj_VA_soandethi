@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {dependency, chromePath} from '../runtime.mjs';
-import {blank} from '../core.js';
-import {buildBankPayload, renderQuestionBankItemsHTML} from '../vip-tools.js';
+import {blank} from '../assets/ui/core.js';
+import {buildBankPayload, renderQuestionBankItemsHTML} from '../assets/ui/vip-tools.js';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 
 function createMemoryStorageEnv(initialFetch) {
@@ -76,7 +76,7 @@ test('Round 25 Unit: storage.hasRemoteState phân biệt trạng thái rỗng vs
     return {ok: true, status: 200, json: async () => ({revision: 1})};
   });
   try {
-    const db = await import('../storage.js?r25=' + crypto.randomUUID());
+    const db = await import('../assets/ui/storage.js?r25=' + crypto.randomUUID());
     assert.equal(db.hasRemoteState(), false);
 
     await db.get('state');
