@@ -1,29 +1,27 @@
-# Đọc repo Soạn đề thi trong 5 phút
+# Đọc mã nguồn ExaMaker trong 5 phút
 
-Bản tóm tắt 06/11/2026 cho người mới. **Chỉ cần đọc file này trước**, mở demo rồi chọn việc; chưa cần đọc hết backlog/hồ sơ. Đây là bản đồ repo, không phải tuyên bố mọi tính năng đã nghiệm thu.
+[Chạy ứng dụng](README.md#chạy-từ-mã-nguồn) · [Tra cứu tài liệu](docs/README.md) · [Quy trình đóng góp](CONTRIBUTING.md)
 
-## 1. Nhóm đang xây cái gì?
+## 1. Theo một đề từ lúc soạn đến lúc in
 
-Soạn đề thi là trợ lý soạn đề cho giáo viên: tạo/mở đề, soạn trực tiếp, chèn công thức không cần nhớ LaTeX, dùng nguồn tài liệu, hỏi/sửa bằng AI có xem trước và xác nhận, lưu và xuất Word/PDF bản học sinh/giáo viên.
+Mở một đề nháp. Chọn nguồn, lập ma trận, chỉnh một câu rồi so sánh các mã đề. Ghi lại định danh câu trước khi trộn để kiểm tra cả vị trí mới và đáp án tương ứng. Đối chiếu bản học sinh và bản giáo viên trước khi phát hành.
 
-**Bản tích hợp 13 chạy FastAPI.** Python xử lý các luồng đã kiểm ở bản 13. JavaScript phục vụ editor và giao diện. [Bảng nghiệm thu](docs/testing/NGHIEM_THU_BAN_13.md) ghi phạm vi kiểm và việc còn thiếu.
+## 2. Đọc phần xử lý Python
 
-## 2. Hiện có gì, còn thiếu gì?
+Các tệp dưới đây nằm trong [backend/src/mach_backend](backend/src/mach_backend/).
 
-| Phần | Demo kế thừa đã có | Việc nhóm cần làm tiếp |
-|---|---|---|
-| Soạn đề | Editor, rich text, công thức trực quan, bảng/hình, undo/reload, kho đề | Rà UX, giữ định dạng/ID/version khi nối Python |
-| Đa môn | 485 mục trong 19 nhóm môn, lọc lớp gợi ý 1–12; mẫu Văn/Anh/Sinh… | Rà chuyên môn/giới hạn; không coi thư viện là đủ mọi bộ sách |
-| Trợ lý | Làm rõ yêu cầu, sinh từng bài, chat, chọn vùng, diff/confirm, hủy/retry | Port orchestration/validation/job Python, kiểm scope/stale/lỗi và đánh giá AI thật |
-| Dữ liệu/tài khoản | SQLite, revision conflict, kho riêng, session, share/revoke | Chốt schema/repository/auth/API Python, migration/restore không mất dữ liệu |
-| Tài liệu | DOCX/PDF/PPTX/ảnh, OCR, nguồn theo trang, Word OMML/PDF/HTML | Port document service, kiểm file/quyền/trích dẫn và bản in thực |
-| Hồ sơ môn | Proposal/baseline, Decomposition–Pattern và Abstraction đã có; task/gates/test plan đã chuẩn bị | Kế thừa thiết kế, bổ sung khảo sát/PoC/thuật toán/đánh giá có bằng chứng |
+| Câu hỏi | Đọc ở đâu |
+|---|---|
+| Trình duyệt gửi yêu cầu tới đâu? | [local_workspace.py](backend/src/mach_backend/local_workspace.py) |
+| Phiên bản đề được lưu thế nào? | [workspace_store.py](backend/src/mach_backend/workspace_store.py) |
+| Lọc trang tài liệu và truy xuất đoạn trích ra sao? | [hybrid_retrieval.py](backend/src/mach_backend/hybrid_retrieval.py) |
+| Hệ thống xử lý lô sinh dở và chuyển kênh AI thế nào? | [matrix_agent.py](backend/src/mach_backend/matrix_agent.py) và [ai_router.py](backend/src/mach_backend/ai_router.py) |
+| Hoán vị nào giữ nguyên khóa chấm? | [exam_shuffle.py](backend/src/mach_backend/exam_shuffle.py) |
+| Vì sao đường dẫn phòng thi cũ chuyển về trang chủ? | [retired_features.py](backend/src/mach_backend/retired_features.py) |
 
-Baseline ngày 05/11: 98 test Node, 80 bước UI fixture trong 7 bộ và 2 pytest nền đạt. Kế hoạch nhóm có 14 test. Đó **không phải** bằng chứng model thật đúng mọi môn, hosting 24/7 hoặc sản phẩm Python hoàn chỉnh. [Chi tiết chức năng/giới hạn](docs/product/DEMO_DA_CO.md).
+## 3. Phân biệt bản hiện hành và các bản thử
 
-## 3. Mở app để hiểu trước khi đọc code
-
-Tải gói [bản thử 13](https://github.com/ngocthuan1505/proj_VA_soandethi/releases/tag/ban-thu-13) rồi mở `BAT_DAU.md` trong gói, hoặc chạy source theo [hướng dẫn bản Python](HUONG_DAN_TEST_NHOM.md). Windows có `CHAY_THU_NHOM.cmd`. Nếu đã có npm và uv, lệnh `npm start` ở thư mục gốc sẽ mở FastAPI tại `http://127.0.0.1:4182/`.
+Bản hiện hành sử dụng FastAPI. Phòng thi và chiến dịch đã ngừng phục vụ. Các API cũ trả HTTP 410. [Bản thử 13](docs/testing/NGHIEM_THU_BAN_13.md) và [ứng viên 48/49](docs/testing/NGHIEM_THU_UNG_VIEN_48.md) là mốc đối chiếu lịch sử.
 
 Thử tạo đề → sửa chữ → chèn phân số/hệ → undo → reload → xuất file. Giữ Terminal chạy và nhấn Ctrl+C để dừng. Editor và thư viện mẫu không cần AI/GreenNode. AI thật cần kết nối được phép.
 
@@ -49,7 +47,7 @@ Cần đối chiếu baseline? Chạy `npm ci`, `npm run start:legacy` rồi m�
 | `docs/course`, `docs/reports`, `docs/context` | Yêu cầu môn/hồ sơ đã có, báo cáo, bản bàn giao lý thuyết–thực hành |
 | `server-kit/`, `ops/greennode/`, `deploy/` | Worker/runbook/triển khai tham khảo; **chỉ Thuận thao tác GreenNode** |
 
-Luồng bản 13 là **UI/editor → FastAPI → kho đề, AI/job và tài liệu Python**. Luồng Node dùng để đối chiếu baseline.
+Luồng hiện hành là **UI/editor → FastAPI → kho đề, AI/job và tài liệu Python**. Luồng Node dùng để đối chiếu baseline.
 
 ## 5. Mỗi người bắt đầu từ đâu?
 
@@ -64,10 +62,6 @@ Chỉ chốt nhóm 3 UI/5 backend, **chưa gán cứng người vào chuyên mô
 
 **Chỉ đọc tiếp khi cần:** [chạy/test đầy đủ](docs/team/CHAY_VA_TEST_DEMO.md), [task kỹ thuật](docs/team/BACKLOG.md), [hồ sơ môn đã có](docs/course/HO_SO_DA_CO.md), [kế hoạch Python](docs/architecture/PYTHON_MIGRATION.md). Không cần đọc 30 issue hoặc mọi slide ngay buổi đầu.
 
-## 6. Nếu muốn nhờ AI giải thích repo
 
-Giữ repo Private, nhận lời mời đúng account. Nếu công cụ AI của bạn có tích hợp GitHub riêng tư, chỉ kết nối theo quyền bạn có; không phải công cụ nào cũng đọc được link Private. Cách đơn giản: đưa **chính file tóm tắt này** và file source/test cụ thể cần hỏi vào AI, không cần mở public toàn repo.
-
-Prompt gợi ý: “Đọc bản tóm tắt này, giải thích phần demo đang có và phần Python còn phải làm; hỏi tôi muốn nghiên cứu mảng nào. Khi tôi chọn, chỉ đọc source/test liên quan, phân biệt thiết kế với code đã chạy, đề xuất một bước nhỏ và test để bắt đầu.”
 
 Không tải `.env`, `.data`, `.runtime`, khóa API, tài liệu giáo viên, model hoặc toàn lịch sử chat lên công cụ ngoài. Không suy repo có key thật chỉ từ việc có adapter AI; repo vẫn phải giữ Private theo quy định nhóm.

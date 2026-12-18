@@ -74,3 +74,18 @@ env/
 *~
 
 .codex/
+
+
+# Tệp phụ khi biên dịch báo cáo LaTeX
+*.aux
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.toc
+*.lof
+*.lot
+*.xdv
+*.run.xml
+*.bcf
+*.blg
+/bao-cao/build/
