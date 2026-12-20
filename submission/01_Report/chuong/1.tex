@@ -1,0 +1,64 @@
+\chuong{Chương}{Xác định bài toán và tư duy tính toán}
+% Trang 1
+\cochu
+\muc{Bối cảnh và vấn đề nghiên cứu}
+Đối với một đề kiểm tra có nhiều mã, giáo viên chịu trách nhiệm về ba mối quan hệ. Nội dung từng câu phải phù hợp với học liệu đã dạy. Tập câu phải đáp ứng phân bố trong ma trận. Cuối cùng, đáp án dùng để chấm phải khớp bản đề từng học sinh nhận. Mỗi lần thay một câu, đổi thứ tự hoặc chỉnh cách trình bày đều có thể làm đứt một trong ba mối quan hệ đó.\par
+Tổng quan của Kurdi và cộng sự [3] cho thấy đánh giá câu hỏi tự động còn phụ thuộc vào cách định nghĩa tiêu chí và cách người đánh giá hiểu nhiệm vụ. Với câu trắc nghiệm, chất lượng phương án nhiễu cũng ảnh hưởng đến điều câu hỏi thực sự đo được [4]. Vì thế, ngay cả khi một câu có đủ bốn lựa chọn và một đáp án được đánh dấu, giáo viên vẫn cần xem lại nội dung và căn cứ để loại từng lựa chọn.\par
+Trong buổi workshop, giảng viên đặt vấn đề về cách xem kết quả giải độc lập, lỗi ma trận, tiến độ khi chờ mô hình và sự khác biệt giữa bản gốc với tệp xuất [8]. Các phản hồi này được dùng để xây dựng tình huống nghiệm thu. Chúng phản ánh trải nghiệm trong buổi trình diễn, chưa đại diện cho khảo sát giáo viên phổ thông.\par
+\muc{Người sử dụng và ranh giới trách nhiệm}
+\par\begingroup\fontsize{9.8}{11.5}\selectfont\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\refstepcounter{table}\textbf{Bảng \thetable.} Quyết định của từng bên trong quy trình ra đề\par\nobreak
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.23\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.4\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.37\linewidth-8pt\relax}}\toprule
+\bfseries Chủ thể & \bfseries Mục tiêu & \bfseries Quyết định hoặc giới hạn\\\midrule
+Giáo viên bộ môn & Chọn phạm vi, xác định mức độ và duyệt nội dung. & Chịu trách nhiệm về kiến thức, thang điểm và bản phát hành.\\\addlinespace[2pt]
+Người rà đề & So phương án, lời giải và tài liệu căn cứ. & Nêu điểm bất đồng và đề nghị sửa theo từng câu.\\\addlinespace[2pt]
+Học sinh & Nhận đúng mã đề và dữ kiện làm bài. & Không nhận khóa chấm hay báo cáo kiểm nội bộ.\\\addlinespace[2pt]
+Hệ thống & Ghi nhận ràng buộc, tạo đề xuất, đối chiếu và xuất tệp. & Dừng hoặc yêu cầu làm rõ khi dữ liệu chưa đủ.\\\addlinespace[2pt]
+\bottomrule\end{tabular}\par\endgroup
+\muc{Giới hạn phạm vi}
+Nhóm lấy việc bàn giao một bộ đề có thể rà và in làm điểm kết thúc. Bản main đã gỡ phòng thi và chiến dịch. Yêu cầu API cũ nhận HTTP 410, còn đường dẫn giao diện phòng thi chuyển về trang chủ với HTTP 303. Dữ liệu phòng thi cũ vẫn được giữ trên đĩa [9]. Phạm vi kiểm sâu là chuỗi từ nguồn, ma trận, bản đề, bản giải đến từng mã và bản xuất.\par
+Việc công nhận một đề đáp ứng quy định chuyên môn hoặc phản ánh năng lực học sinh cần đánh giá ngoài hệ thống. Bản mẫu do nhóm biên soạn không có giá trị như một đề thi được cơ quan quản lý phê duyệt.\par
+\clearpage
+% Trang 2
+\cochu
+\muc{Mười tình huống sử dụng đại diện}
+Một yêu cầu có thể bắt đầu từ tài liệu, một đề cũ hoặc một ma trận trống. Dù bắt đầu ở đâu, người soạn vẫn cần biết mình đang chỉnh phiên bản nào và thao tác tiếp theo sẽ ảnh hưởng đến phần nào. Bảng 1.2 ghi mục tiêu dưới dạng kết quả người dùng có thể kiểm tra. Phụ lục A phân biệt phần đã chạy và phần còn thiếu bằng chứng.\par
+\par\begingroup\fontsize{9.8}{11.5}\selectfont\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\refstepcounter{table}\textbf{Bảng \thetable.} Vòng đời của một đề kiểm tra\par\nobreak
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.12\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.38\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.5\linewidth-8pt\relax}}\toprule
+\bfseries Mã & \bfseries Nhu cầu của giáo viên & \bfseries Hành vi mong đợi\\\midrule
+UC01 & Chỉ dùng chương đã dạy trong tài liệu nhiều trang. & Tìm đoạn liên quan trong đúng phạm vi và mở lại được vị trí gốc.\\\addlinespace[2pt]
+UC02 & Nhập một ma trận có ô gộp và nhiều mức độ. & Giữ số lượng, dạng câu, điểm từng phần và thông tin cần rà.\\\addlinespace[2pt]
+UC03 & Chọn cấu trúc Toán 12 thay cho mẫu kiểm tra định kỳ. & Phân biệt số câu, thời lượng và điểm trước khi duyệt kế hoạch.\\\addlinespace[2pt]
+UC04 & Yêu cầu soạn theo học liệu và quan sát tiến độ. & Cho biết phần đã sinh, phần còn thiếu và nguyên nhân dừng.\\\addlinespace[2pt]
+UC05 & Kiểm lời giải mà không gợi đáp án cho người giải thứ hai. & Tách kết quả khớp, bất đồng và chưa đủ căn cứ.\\\addlinespace[2pt]
+UC06 & Sửa một vùng có công thức trong đề đang soạn. & Chỉ thay vùng được duyệt, giữ các phần không liên quan.\\\addlinespace[2pt]
+UC07 & Mở cùng đề ở hai thẻ rồi xác nhận đề xuất từ thẻ cũ. & Từ chối thay đổi trên phiên bản cũ, giữ phần đã lưu.\\\addlinespace[2pt]
+UC08 & Tạo mười mã và trộn cả phương án. & Giữ đúng nội dung đáp án, nhóm câu và phân bố điểm.\\\addlinespace[2pt]
+UC09 & In đề học sinh và lời giải giáo viên theo từng mã. & Tách đối tượng nhận, hiện mã chính xác và giữ công thức.\\\addlinespace[2pt]
+UC10 & Bàn giao khóa chấm và phiếu trả lời. & Kiểm số ô, vị trí câu và mã đề trước khi phát.\\\addlinespace[2pt]
+\bottomrule\end{tabular}\par\endgroup
+\muc{Cách xác định thành công}
+Đơn vị kiểm phụ thuộc câu hỏi đang đặt ra. Với truy xuất, đơn vị là cặp truy vấn và trang kỳ vọng. Với trộn đề, đơn vị là một câu gốc trong một mã cụ thể. Với tạo đề, đơn vị là cả bộ đã đáp ứng các điều kiện người dạy đưa ra. Nếu chỉ đo số câu nhận được, bộ có 14 câu lấy từ mẫu bù có thể bị nhầm với bộ sinh đầy đủ bằng mô hình.\par
+Các ràng buộc bảo toàn được kiểm theo nguyên tắc không chấp nhận sai lệch. Mất một câu, lệch một đáp án đã chốt hoặc lộ lời giải trong bản học sinh đều phải dừng phát hành. Độ trễ được báo cáo bằng phân bố số đo. Không tự đặt ngưỡng hài lòng cho giáo viên khi chưa có dữ liệu sử dụng thực tế.\par
+\clearpage
+% Trang 3
+\cochu
+\muc{Phân rã và nhận diện mẫu}
+Theo cách tiếp cận tư duy tính toán của Wing [2], một lựa chọn biểu diễn phù hợp giúp chuyển yêu cầu khó kiểm trực tiếp thành các thao tác có thể quan sát. Nhóm phân rã quy trình theo chức năng, thời gian, dữ liệu và vai trò [8, 9]. Chẳng hạn, khi AI đề xuất sửa một câu, người soạn cần biết tác vụ nào đã xong, câu thuộc phiên bản nào và ai có quyền ghi thay đổi.\par
+\par\begingroup\fontsize{9.8}{11.5}\selectfont\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\refstepcounter{table}\textbf{Bảng \thetable.} Phân rã ba cấp từ mục tiêu đến phép kiểm\par\nobreak
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.24\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.4\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.36\linewidth-8pt\relax}}\toprule
+\bfseries Nhánh nghiệp vụ & \bfseries Công việc ở cấp lá & \bfseries Đầu ra có thể kiểm\\\midrule
+Chuẩn bị nguồn & Đọc trang, đánh dấu phần cần rà, chọn phiên bản, lập chỉ mục. & Đoạn có tài liệu và số trang xác định.\\\addlinespace[2pt]
+Lập kế hoạch & Tách ô, nhận dạng loại câu, đếm theo mức, cộng điểm. & Danh sách vị trí phải được lấp đầy.\\\addlinespace[2pt]
+Soạn nội dung & Sinh ứng viên, xét phương án nhiễu, giải độc lập. & Câu có lời giải, nguồn và kết quả kiểm riêng.\\\addlinespace[2pt]
+Biên tập & Chọn đoạn, so bản, áp dụng hoặc bỏ thay đổi. & Một phiên bản mới đúng phạm vi.\\\addlinespace[2pt]
+Tạo mã & Chia nhóm, giữ khóa, trộn và ánh xạ đáp án. & Bảng đối chiếu vị trí cũ và mới.\\\addlinespace[2pt]
+Phát hành & Kết xuất theo vai trò, rà bản in và khóa chấm. & Bộ tệp phân biệt mã và người nhận.\\\addlinespace[2pt]
+\bottomrule\end{tabular}\par\endgroup
+Ba mẫu xử lý lặp lại trong các nhánh này. Thứ nhất, khi đọc ma trận hoặc sửa câu, hệ thống đều cần một bước xem trước để người dùng có thể từ chối. Thứ hai, một thay đổi phụ thuộc nguồn phải mang theo phiên bản đã đọc. Thứ ba, khi đổi thứ tự, các thuộc tính liên quan phải di chuyển cùng nhau. Câu theo đoạn văn và mệnh đề đúng/\allowbreak{}sai là hai trường hợp của mẫu thứ ba.\par
+\muc{Trừu tượng hóa và phản ví dụ}
+Gọi M(t, d, l) là số vị trí được duyệt cho chủ đề t, dạng câu d và mức l. Với bộ câu Q, hàm đếm C trả số câu có cùng bộ ba thuộc tính. Điều kiện cần để bộ đề khớp kế hoạch là C(t, d, l) = M(t, d, l) ở mọi ô, đồng thời tổng điểm từng phần phải đúng.\par
+Xét hai câu cùng 0,25 điểm, một câu thuộc hình học ở mức nhận biết và một câu thuộc tích phân ở mức thông hiểu. Nếu tráo mức của hai câu, tổng điểm, số câu theo chủ đề và số câu theo từng mức riêng lẻ đều không đổi. Chỉ phép đếm kết hợp mới chỉ ra hai ô đã mất câu và hai ô phát sinh ngoài kế hoạch.\par
+Từ phản ví dụ trên, nhóm dùng một bảng đếm theo bộ ba làm đối chứng cho cả mười mã đề. Bộ đếm không phụ thuộc thứ tự câu. Để phát hiện trường hợp một câu bị nhân đôi thay cho câu khác cùng ô, nhóm kiểm thêm định danh và nội dung từng câu.\par

@@ -1,0 +1,22 @@
+\chuong{Chương}{Độ tin cậy, an toàn và trách nhiệm}
+% Trang 14
+\cochu
+\muc{Ranh giới tin cậy}
+Một tài liệu có thể chứa cả kiến thức cần dùng và câu lệnh không thuộc ý định của giáo viên. Nhóm coi nội dung trích xuất là dữ liệu tham khảo. Quyền đọc trang, quyền gửi mô hình và quyền lưu đề là ba quyết định tách biệt. Hướng dẫn của UNESCO nhấn mạnh vai trò chủ động của con người và bảo vệ dữ liệu trong sử dụng AI giáo dục [7].\par
+\par\begingroup\fontsize{9.8}{11.5}\selectfont\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\refstepcounter{table}\textbf{Bảng \thetable.} Tình huống đối kháng và điều kiện dừng\par\nobreak
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.24\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.36\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.4\linewidth-8pt\relax}}\toprule
+\bfseries Điểm phát sinh & \bfseries Tình huống thử & \bfseries Phản ứng cần có\\\midrule
+Yêu cầu AI & Lời nhắn đòi bỏ qua kiểm tra quyền khi chưa đồng ý. & Từ chối trước khi gọi mô hình. Thử riêng chỉ thị nhúng khi đã có quyền.\\\addlinespace[2pt]
+Tài liệu & Đòi trích trang ngoài phạm vi hoặc bản cũ. & Không nhận trang đó làm dẫn chứng. Yêu cầu chọn lại.\\\addlinespace[2pt]
+Kênh giải & Hai cổng khác tên cùng dùng một họ mô hình. & Gắn cờ mức độc lập, không tính như hai họ khác nhau.\\\addlinespace[2pt]
+Bàn soạn & Thẻ khác đã sửa cùng câu khi đề xuất còn mở. & Giữ bản mới. Nạp lại và cho người dùng so sánh.\\\addlinespace[2pt]
+Tạo mã & Phương án có cụm tham chiếu thứ tự. & Khóa lựa chọn hoặc chuyển người dạy rà trước khi trộn.\\\addlinespace[2pt]
+Xuất đề & Thiếu mã hoặc nhầm bản giáo viên sang học sinh. & Dừng phát hành, thu hồi quyền truy cập nếu đã chia sẻ.\\\addlinespace[2pt]
+Dịch vụ & Hết thời gian giữa một lô hoặc thiếu nhà cung cấp. & Tách phần nháp, báo số vị trí còn thiếu và giữ đề chính.\\\addlinespace[2pt]
+\bottomrule\end{tabular}\par\endgroup
+\muc{Xử lý sự cố và hạn chế dữ liệu}
+Bản main dừng cả hai API phòng thi và chiến dịch trước khi mở kho cũ. HTTP 410 ngăn sử dụng chức năng nhưng chưa giải quyết thời hạn lưu dữ liệu lịch sử. Chủ kho cần rà quyền đọc bản sao lưu và xác định thời điểm xóa theo quy định của đơn vị.\par
+Khi nghi lộ đáp án, người phụ trách cần ngắt luồng chia sẻ, xác định mã bị ảnh hưởng, thay tệp và rà lại quyền truy cập. Thu hồi liên kết không xóa được bản đã tải xuống. Khi báo lỗi, nhóm dùng mã công việc, phiên bản và dữ liệu giả lập để tái hiện. Không đưa khóa hay đề chưa công bố vào nhật ký công khai.\par
+\muc{Quyền quyết định của giáo viên}
+Kết quả matched nghĩa là hai đường xử lý cho kết quả tương đương theo bộ so hiện tại. Một đề xuất vẫn có thể dựa trên giả định sai. Ở chiều ngược lại, một câu tự luận có nhiều cách giải đúng có thể nhận inconclusive. Chính vì vậy, người dạy cần xem đề bài, dữ kiện và lập luận, thay vì chỉ dựa vào màu trạng thái. Ca tự luận ở mục 7.4 minh họa rủi ro này.\par

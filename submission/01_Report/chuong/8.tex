@@ -1,0 +1,20 @@
+\chuong{Chương}{Kết luận, giới hạn và bài học}
+% Trang 18
+\cochu
+\muc{Trả lời các câu hỏi nghiên cứu}
+Về phạm vi học liệu, tổ hợp chủ sở hữu, tài liệu, phiên bản và trang cho phép loại một nguồn không được phép ngay cả khi chứa đúng từ khóa. Kết quả 12 truy vấn cho thấy phép tìm từ vựng hoạt động với các cặp có dấu và không dấu đã chuẩn bị. Chưa có bằng chứng tương đương cho nguồn OCR nhiễu hoặc các yêu cầu diễn đạt gián tiếp.\par
+Về phân công giữa thuật toán và mô hình, bài học quan trọng nhất là đo kết quả đầu ra theo đúng nguồn tạo ra nó. Một hệ thống có thể hiển thị đủ số câu nhờ thêm dữ liệu mẫu dù mô hình bị gián đoạn. Khi đó, số câu trên màn hình che mất một sự cố mà giáo viên cần biết. Vì vậy, trạng thái lô, nguồn câu và kết quả giải độc lập phải được trình bày riêng.\par
+Về khả năng bảo toàn, bộ đối chứng đã kiểm được từng ID, phân bố, câu trả lời và barem qua mười mã. Kết quả đó không chứng minh đề gốc đúng kiến thức. Câu 23 là phản ví dụ cụ thể cho việc dùng tính nhất quán thay cho chất lượng sư phạm.\par
+\muc{Sai số dự báo số trang}
+Ở mốc 08d1c7d, với đề 25 câu có lời giải chi tiết, nhóm so bộ ước tính trước khi in với tệp PDF thật. Ca này có 14 câu lựa chọn, 4 câu đúng/\allowbreak{}sai, 4 câu ngắn và 3 câu tự luận. Đây là bộ kiểm định dạng riêng, không dùng chung mẫu số với đề 23 câu.\par
+\par\begingroup\fontsize{9.8}{11.5}\selectfont\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\refstepcounter{table}\textbf{Bảng \thetable.} Số trang dự kiến và thực tế trên cùng đề 25 câu\par\nobreak
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.35\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.3\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.35\linewidth-8pt\relax}}\toprule
+\bfseries Cấu hình & \bfseries Học sinh, dự kiến $\to$ thật & \bfseries Giáo viên, dự kiến $\to$ thật\\\midrule
+A4 thông thường & 5 $\to$ 4 & 12 $\to$ 11\\\addlinespace[2pt]
+A4 mẫu THPT & 4 $\to$ 3 & 11 $\to$ 10\\\addlinespace[2pt]
+A5 thông thường & 9 $\to$ 9 & 23 $\to$ 25\\\addlinespace[2pt]
+\bottomrule\end{tabular}\par\endgroup
+Sai số tuyệt đối trung bình trên sáu phép so là một trang. Sai lệch lớn nhất là hai trang trên bản giáo viên A5. Khi cần quyết định số tờ in, nên mở PDF đã tạo thay vì dùng số dự báo để đặt in ngay.\par
+\muc{Hướng phát triển}
+Ưu tiên tiếp theo là đánh giá mù trên câu chưa từng dùng để thiết kế bộ kiểm. Hai giáo viên chấm độc lập tính đúng, căn cứ, độ rõ và mức nhận thức. Sau đó đối chiếu riêng các câu máy bỏ sót và các cảnh báo nhầm. Để đo công sức, cần đổi thứ tự thực hiện giữa quy trình thủ công và dùng trợ lý, tính cả thời gian sửa và ghi nhận các ca không hoàn thành. Nhóm chưa có dữ liệu ghép cặp này.\par

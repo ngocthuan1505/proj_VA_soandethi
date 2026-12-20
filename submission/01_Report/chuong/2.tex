@@ -1,0 +1,33 @@
+\chuong{Chương}{Kiến trúc hệ thống và điều phối}
+% Trang 4
+\cochu
+\muc{Ngữ cảnh và ranh giới dữ liệu}
+ExaMaker chạy giao diện trên trình duyệt. Máy chủ Python nhận yêu cầu, điều phối thao tác và quản lý dữ liệu. Khi tạo bản in tại máy, đề đi qua bộ kết xuất. Khi cần trợ giúp ngôn ngữ, đường đi của dữ liệu phụ thuộc cấu hình nhà cung cấp và quyền sử dụng học liệu. Hai đường đi cần được phân biệt khi giải thích quyền riêng tư cho người dùng.\par
+\anh{0.91}{kien-truc.pdf}{Trao đổi giữa người soạn, kho, chỉ mục và dịch vụ mô hình.}
+\muc{Thành phần và trách nhiệm}
+\anh{0.92}{thanh-phan.pdf}{Các phụ thuộc chính trong phiên làm việc cục bộ.}
+Trình duyệt giữ trạng thái hiển thị và lựa chọn của người soạn. Điểm vào local\_\allowbreak{}workspace.create\_\allowbreak{}app lắp các tuyến FastAPI với kho dữ liệu và bộ xử lý. SQLite giữ dữ liệu qua các phiên. Bộ truy xuất trả về đoạn học liệu. Bộ định tuyến chọn kênh thực hiện tác vụ AI. Bộ trộn và bộ xuất có thể chạy mà không cần mô hình [9].\par
+Cách chia này cho phép kiểm riêng quy tắc bằng một tiến trình Python, sau đó đưa cùng dữ liệu qua API và so tệp kết quả. Sự thành công của một yêu cầu HTTP mới chỉ xác nhận giao tiếp. Độ đúng của nội dung được kiểm ở các bước sau.\par
+\clearpage
+% Trang 5
+\cochu
+\muc{Phân tuyến theo loại công việc}
+Một yêu cầu “đổi thứ tự câu và giữ lời giải” có kết quả xác định từ dữ liệu cũ. Nếu chuyển toàn bộ yêu cầu qua mô hình, hệ thống phải kiểm lại cả những câu đáng lẽ không thay đổi. Ngược lại, yêu cầu “viết phương án nhiễu phản ánh lỗi quên thay cận dưới” đòi hỏi hiểu nội dung. Bộ điều phối vì thế phân biệt phép biến đổi cấu trúc với tạo nội dung mới.\par
+\par\begingroup\fontsize{9.8}{11.5}\selectfont\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\refstepcounter{table}\textbf{Bảng \thetable.} Mười một loại tác vụ trong ai\_\allowbreak{}router.py [9]\par\nobreak
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.18\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.36\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.46\linewidth-8pt\relax}}\toprule
+\bfseries Mã & \bfseries Nhiệm vụ & \bfseries Kết quả cần đối chiếu\\\midrule
+M01, M02 & Đọc ảnh và lập chỉ mục nguồn. & Vị trí nguồn, ký hiệu chưa chắc chắn và quyền sử dụng.\\\addlinespace[2pt]
+M03 & Lập khung cho bộ câu hỏi. & Môn, lớp, dạng, chủ đề và số vị trí so với ma trận.\\\addlinespace[2pt]
+M04, M05 & Sinh câu thường và câu khó. & Định dạng, dữ kiện và sự phù hợp với yêu cầu từng ô.\\\addlinespace[2pt]
+M06 & Giải độc lập. & So kết quả giải với khóa của bản đang xét.\\\addlinespace[2pt]
+M07, M08 & Kiểm phương án nhiễu, trùng lặp và phạm vi. & Cảnh báo lựa chọn cùng đúng, lặp ý hoặc vượt nguồn.\\\addlinespace[2pt]
+M09, M10 & Sửa có mục tiêu và sửa theo vùng. & Đối chiếu phần thay đổi với lỗi và vùng được phép sửa.\\\addlinespace[2pt]
+M11 & Trao đổi linh hoạt với giáo viên. & Làm rõ yêu cầu trước khi chuyển sang thao tác có tác động.\\\addlinespace[2pt]
+\bottomrule\end{tabular}\par\endgroup
+Đây là tập tác vụ mà bộ định tuyến nhận biết. Một lượt soạn có thể chỉ dùng một số tác vụ. Ví dụ, khi người dạy tự nhập câu và yêu cầu kiểm đáp án, không cần sinh lại kế hoạch hay đọc ảnh.\par
+\muc{Giải độc lập và chuyển kênh khi lỗi}
+Bộ định tuyến xét họ mô hình thực sự đứng sau từng kênh. Hai địa chỉ dịch vụ khác nhau vẫn có thể gọi cùng một mô hình. Với M06, khi biết họ của bộ sinh và có kênh phù hợp, mã ưu tiên bộ giải khác họ. Nếu phải dùng cùng họ thì kết quả cần được nhận diện đúng mức độc lập. Việc tách kênh không loại bỏ khả năng hai mô hình cùng mắc một sai lầm [5].\par
+Khi giáo viên chọn tài liệu trống, yêu cầu bị từ chối với mã missing\_\allowbreak{}source. Đổi kênh không giải quyết được lỗi thiếu nguồn. Với kênh gián đoạn, bộ định tuyến tăng thời gian chờ thử lại từ 60, 120, 240, 480 đến tối đa 900 giây. Sau một lần hồi phục thành công, mức chờ ban đầu trở về 60 giây [10].\par
+\muc{Tiến độ và trạng thái kết thúc}
+Khi hết thời gian sau khi kiểm được 6/\allowbreak{}10 câu, dịch vụ trả early\_\allowbreak{}stopped, chuyển sáu câu đã kiểm vào partialQuestions và đặt saved bằng false. Giao diện giữ công thức, không có nút lưu lô dở. Nếu chưa kiểm được câu nào, dịch vụ báo lỗi. Nhờ vậy người dạy biết chính xác còn thiếu bốn vị trí và bản chính chưa bị thay thế [10].\par

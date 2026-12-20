@@ -1,0 +1,44 @@
+\chuong{Chương}{Mô hình dữ liệu và truy xuất học liệu}
+% Trang 6
+\cochu
+\muc{Giữ quan hệ giữa các phiên bản}
+Một câu đổi từ vị trí 6 thành vị trí 2 vẫn là cùng một câu. Ngược lại, một câu giữ vị trí 6 nhưng đã đổi dữ kiện có thể cần giải lại. Thiết kế phải tách định danh nội dung, phiên bản chỉnh sửa và số hiển thị. Hình 3.1 biểu diễn các quan hệ nghiệp vụ cần theo dõi qua một lần nhân bản đề.\par
+\anh{0.93}{du-lieu.pdf}{Mô hình logic dùng để truy vết câu. Các ô không tương ứng một-một với bảng SQL.}
+\par\begingroup\fontsize{9.8}{11.5}\selectfont\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\refstepcounter{table}\textbf{Bảng \thetable.} Trường dữ liệu ảnh hưởng trực tiếp đến độ đúng\par\nobreak
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.25\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.35\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.4\linewidth-8pt\relax}}\toprule
+\bfseries Đối tượng & \bfseries Biểu diễn & \bfseries Điều kiện cần giữ\\\midrule
+Đề & id, revision, subject, grade, minutes & Đúng bản gốc, đúng môn và thời lượng.\\\addlinespace[2pt]
+Ô ma trận & topic, type, targets, points & Số câu theo từng mức và đơn vị điểm rõ ràng.\\\addlinespace[2pt]
+Câu & id, v, stem, options, rubric & Nội dung và thang điểm cùng phiên bản.\\\addlinespace[2pt]
+Nguồn & docId, version, pageNumber, chunkIndex & Đoạn thuộc tài liệu và trang được phép dùng.\\\addlinespace[2pt]
+Phương án & answer, answers, truthValues & Phân biệt một đáp án, nhiều đáp án và đúng/\allowbreak{}sai theo từng ý.\\\addlinespace[2pt]
+Bản trộn & code, questionId, originalNumber, questionNumber & Có thể quay lại câu gốc từ mã và vị trí mới.\\\addlinespace[2pt]
+\bottomrule\end{tabular}\par\endgroup
+\muc{Nguồn và quyền trích dẫn}
+Danh mục bài học giúp tìm đúng phạm vi dạy. Trang học liệu mới cung cấp đoạn văn để đối chiếu một khẳng định cụ thể. Khi giáo viên chọn một số trang, bộ đọc phải lọc theo cả tài liệu, phiên bản và trang. Nếu thay tài liệu mà giữ cùng tên tệp, dẫn chiếu cũ không còn đủ căn cứ.\par
+Trong phép đo chương 7, nhóm dùng sáu đoạn tự viết về Toán, một tài liệu gây nhiễu của chủ sở hữu khác và một yêu cầu phiên bản cũ. Tách riêng nguồn kiểm thử tránh đưa học liệu riêng của giáo viên vào gói nộp.\par
+\clearpage
+% Trang 7
+\cochu
+\muc{Lập chỉ mục và xếp hạng}
+Trong hybrid\_\allowbreak{}retrieval.py, văn bản được xử lý theo trang. Kích thước đoạn mặc định là 420 ký tự, hai đoạn kế tiếp chồng lấp 80 ký tự và điểm cắt ưu tiên khoảng trắng. Khi cụm “vectơ pháp tuyến” rơi sát ranh giới, vùng chồng lấp giúp giữ cụm từ trong một đoạn. Đổi lại, một truy vấn có thể nhận hai đoạn gần giống nhau.\par
+Sau khi giới hạn phạm vi, bộ tìm kiếm dùng SQLite FTS5 nếu có hoặc tính BM25 bằng Python. Ngoài điểm từ khóa, mã còn xét tỷ lệ từ truy vấn xuất hiện trong đoạn, khớp cụm và mức tương đồng giữa các nhóm ba ký tự. Cách kết hợp hỗ trợ truy vấn tiếng Việt có khác biệt về dấu và cách viết [9].\par
+\par\begingroup\setlength{\fboxsep}{7pt}\colorbox{nen}{\begin{minipage}{\dimexpr\linewidth-14pt\relax}\fontsize{10.4}{12}\selectfont\setlength{\parskip}{0pt}
+\textbf{Thuật toán 1\enspace \enspace Tìm k đoạn trong đúng phạm vi}\par
+\hspace*{0.0em}A $\leftarrow$ lọc theo chủ sở hữu, tài liệu, phiên bản và trang\par
+\hspace*{0.0em}V $\leftarrow$ các biến thể đã chuẩn hóa của truy vấn\par
+\hspace*{0.0em}với mỗi đoạn trong A:\par
+\hspace*{1.6em}tính điểm BM25, độ phủ từ, khớp cụm và trigram\par
+\hspace*{1.6em}loại đoạn thiếu cả bằng chứng từ vựng lẫn ngữ nghĩa\par
+\hspace*{1.6em}kết hợp các điểm theo tín hiệu khả dụng\par
+\hspace*{0.0em}sắp giảm theo điểm, ưu tiên khớp dấu khi hòa\par
+\hspace*{0.0em}trả tối đa k đoạn kèm định danh và vị trí gốc\par
+\end{minipage}}\par\endgroup
+\muc{Diễn giải hàm điểm}
+Gọi B là BM25 đã chuẩn hóa, O là tỷ lệ phủ từ, P là chỉ báo khớp cụm và T là tương đồng ba ký tự sau ngưỡng. Thành phần từ vựng trước các điều chỉnh được tính theo biểu thức sau.\par
+\[L=\min\bigl(1,\,0{,}45B+0{,}35O+0{,}20\max(P,T)\bigr).\]
+Khi có vectơ phù hợp, hệ thống phối hợp 0,55L với 0,45 lần điểm ngữ nghĩa. Ngưỡng cosin phụ thuộc việc đã có tín hiệu từ vựng hay chưa. Nếu không có vectơ, mã dùng L rồi xét tiếp thông tin khớp dấu. Thí nghiệm mới không gọi mô hình nhúng nên kết quả chỉ đánh giá đường tìm kiếm từ vựng.\par
+\muc{Ví dụ và chi phí}
+Với “nguyên hàm”, trang 2 đứng đầu nhưng trang 6 nói về thể tích khối tròn xoay cũng xuất hiện trong ba kết quả đầu vì cùng nhắc đến tích phân. Người dạy có thể mở trang 2 để xác nhận nội dung. Thứ hạng cao không tự động biến một đoạn liên quan thành bằng chứng cho mọi kết luận.\par
+Với n đoạn đã qua lọc và độ dài mỗi đoạn bị chặn, việc tính điểm cho một số cố định biến thể truy vấn tăng theo n. Bước sắp xếp toàn bộ danh sách ứng viên tốn O(n log n). Nhận định này chưa tính thời gian tạo chỉ mục hay chi phí mô hình nhúng ngoài tiến trình.\par

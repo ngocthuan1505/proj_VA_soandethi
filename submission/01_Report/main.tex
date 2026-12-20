@@ -1,0 +1,54 @@
+% !TeX program = xelatex
+\documentclass[12pt,a4paper]{article}
+\usepackage{fontspec,amsmath,graphicx,booktabs,array,xcolor,fancyhdr}
+\usepackage[left=24mm,right=20mm,top=23mm,bottom=22mm,headheight=16pt]{geometry}
+\IfFontExistsTF{Times New Roman}{\setmainfont{Times New Roman}}{\setmainfont{TeX Gyre Termes}}
+\definecolor{muc}{HTML}{16396F}
+\definecolor{nen}{HTML}{EEF4FA}
+\usepackage[unicode,colorlinks,linkcolor=muc,urlcolor=muc,pdftitle={ExaMaker – Trợ lý ảo hỗ trợ giáo viên soạn đề thi}]{hyperref}
+\renewcommand{\contentsname}{Mục lục}
+\renewcommand{\figurename}{Hình}
+\renewcommand{\tablename}{Bảng}
+\counterwithin{figure}{section}
+\counterwithin{table}{section}
+\newcommand{\cochu}{\fontsize{11.8}{15.25}\selectfont}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\setlength{\emergencystretch}{3em}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\small\color{muc}\textbf{ExaMaker}\quad Trợ lý ảo hỗ trợ giáo viên soạn đề thi}
+\fancyhead[R]{\small CSC10014}
+\fancyfoot[C]{\small\thepage}
+\setcounter{tocdepth}{2}
+\makeatletter
+\renewcommand*\l@section[2]{\addvspace{2pt}\noindent{\bfseries #1\hfill #2}\par}
+\makeatother
+\newcommand{\tieude}[1]{\par\addvspace{7pt}{\color{muc}\bfseries\fontsize{13}{15}\selectfont #1\par}\nopagebreak}
+\newcommand{\muc}[1]{\refstepcounter{subsection}\addcontentsline{toc}{subsection}{\protect\numberline{\thesubsection}#1}\tieude{\thesubsection\quad #1}}
+\newcommand{\chuong}[2]{\clearpage\refstepcounter{section}\addcontentsline{toc}{section}{#1\ \thesection.\space #2}{\color{muc}\bfseries #1 \thesection\par\fontsize{20}{23}\selectfont #2\par}\cochu}
+\newcommand{\tua}[1]{\clearpage\phantomsection\addcontentsline{toc}{section}{#1}{\LARGE\bfseries\color{muc}#1\par}\cochu}
+\newcommand{\anh}[3]{\par\noindent\begin{minipage}{\linewidth}\centering
+\includegraphics[width=#1\linewidth]{hinh/#2}\par
+\refstepcounter{figure}\small\itshape Hình \thefigure.\enspace #3\end{minipage}\par}
+\begin{document}
+\hypersetup{pageanchor=false}
+\input{bia}
+\clearpage\hypersetup{pageanchor=true}\pagenumbering{roman}
+\input{chuong/tomtat}
+\clearpage
+\begingroup\setlength{\parskip}{0pt}\fontsize{10.3}{11.8}\selectfont\tableofcontents\endgroup
+\clearpage\pagenumbering{arabic}
+\input{chuong/1}
+\input{chuong/2}
+\input{chuong/3}
+\input{chuong/4}
+\input{chuong/5}
+\input{chuong/6}
+\input{chuong/7}
+\input{chuong/8}
+\appendix
+\input{chuong/A}
+\input{chuong/B}
+\input{chuong/C}
+\input{chuong/tailieu}
+\end{document}

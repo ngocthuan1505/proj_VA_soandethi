@@ -1,0 +1,12 @@
+\tua{Tóm tắt}
+% Trang 0
+\cochu
+Một giáo viên có thể phát đúng 23 câu cho mọi học sinh và vẫn chấm sai nếu bảng đáp án thuộc một thứ tự khác. Trong đề Toán 12 được dùng cho đồ án, câu tích phân ban đầu ở vị trí 6, đáp án C. Ở mã 101, câu này chuyển đến vị trí 2 và đáp án chuyển thành B. Cả hai đều chỉ giá trị 6. Để phát hiện một lỗi như vậy, phần mềm phải lưu được mối liên hệ giữa câu gốc, thứ tự phương án và từng bản in.\par
+ExaMaker hỗ trợ giáo viên chuẩn bị học liệu, lập ma trận, soạn và rà câu hỏi, tạo mã đề và xuất tài liệu theo người nhận. Nhóm đặt ba câu hỏi nghiên cứu. Làm thế nào để giới hạn nội dung được dùng làm căn cứ? Khi nào cần nhờ mô hình ngôn ngữ và khi nào có thể kiểm bằng quy tắc? Sau các phép biến đổi, bằng chứng nào cho thấy đề, đáp án và lời giải còn thống nhất?\par
+Nhóm tổ chức hệ thống quanh một đề có định danh và phiên bản. FastAPI điều phối các thao tác trên kho dữ liệu, truy xuất đoạn học liệu và chuyển tác vụ ngôn ngữ đến mô hình phù hợp. Bộ sinh đề đưa ra ứng viên. Bộ giải độc lập cung cấp thêm một căn cứ cho giáo viên. Các phép kiểm số lượng, phạm vi, quyền ghi và thứ tự phương án do mã Python thực hiện.\par
+\tieude{Kết quả chính}
+Trên mẫu Toán 12 mở rộng của ứng dụng, nhóm tạo mười mã từ 101 đến 110. Trong 230 lượt câu, 192 lượt đổi vị trí. Trong 120 lượt trắc nghiệm nhiều lựa chọn, 92 lượt đổi chữ cái đáp án. Cả 120 lượt đều giữ nội dung phương án đúng theo khóa gốc. Phép đối chiếu bảy ca hồi quy trên hai phiên bản cho kết quả khớp nhãn tăng từ 2 lên 7. Tập truy vấn gồm sáu nội dung có dấu và sáu biến thể không dấu đều trả đúng trang ở hạng đầu trong kho thử.\par
+Một phát hiện khi rà lời giải cho thấy giới hạn của các số liệu này. Câu tự luận cuối yêu cầu tìm giá trị lớn nhất của một khoảng cách không bị chặn trên. Phép trộn bảo toàn câu gốc nên cũng truyền nguyên lỗi sang các mã. Báo cáo trình bày phép chứng minh, cách hiệu đính và việc xuất lại đề. Đây là căn cứ để tách kiểm tra tính nhất quán của dữ liệu khỏi thẩm định kiến thức.\par
+\tieude{Phạm vi bằng chứng}
+Các phép đo mới dùng bản tích hợp 0d33bf6 ngày 18/\allowbreak{}12/\allowbreak{}2026. Kết quả gọi mô hình thật được trích riêng từ biên bản kỹ thuật của nhóm. Chưa có phép đo ghép cặp đủ căn cứ để kết luận giáo viên tiết kiệm bao nhiêu thời gian.\par
+{\small\itshape Từ khóa — Tư duy tính toán, ma trận đề, truy xuất học liệu, kiểm tra độc lập, hoán vị phương án, đánh giá phần mềm giáo dục.}\par

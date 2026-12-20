@@ -1,0 +1,76 @@
+\chuong{Chương}{Thực nghiệm và phân tích kết quả}
+% Trang 15
+\cochu
+\muc{Thiết kế phép đo}
+Mốc kiểm là main 0d33bf6 ngày 18/12/2026. Nhóm chạy lại truy xuất, trộn đề, xuất tệp và bảy ca hồi quy trên Windows với Python 3.12.16, FastAPI 0.162.0 và uv.lock. Kết quả CI toàn kho ở Phụ lục C. Các phép đo mô hình, OMR và phân trang 25 câu giữ nguyên phiên bản đã ghi nhận.\par
+\par\begingroup\fontsize{9.8}{11.5}\selectfont\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\refstepcounter{table}\textbf{Bảng \thetable.} Đơn vị quan sát và cách xác định nhãn\par\nobreak
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.24\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.37\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.39\linewidth-8pt\relax}}\toprule
+\bfseries Phép thử & \bfseries Đầu vào & \bfseries Tiêu chí đối chiếu\\\midrule
+Truy xuất & 6 trang tự viết, 12 truy vấn, một nguồn gây nhiễu. & Trang kỳ vọng ở hạng 1, không lẫn tài liệu của người khác.\\\addlinespace[2pt]
+Trộn đề & 23 câu, 10 mã, seed cố định CSC10014-Toan12. & Tập ID, ma trận, điểm, phương án đúng và barem được bảo toàn.\\\addlinespace[2pt]
+Hồi quy & 7 trường hợp trước và sau thay đổi ở 9ac9bcb. & Giá trị quan sát trùng nhãn trong diff.py.\\\addlinespace[2pt]
+Phân trang & 25 câu, 3 cấu hình, 2 vai trò. & Sai lệch giữa số trang dự kiến và PDF đã tạo.\\\addlinespace[2pt]
+\bottomrule\end{tabular}\par\endgroup
+\muc{Truy xuất nguồn tiếng Việt}
+Mỗi chủ đề có một truy vấn có dấu và một biến thể không dấu. Kho SQLite trong bộ nhớ chứa phiên bản 3 của tài liệu Toán. Một tài liệu ở tài khoản khác chứa chính các từ khóa cần tìm. Tập cho phép có cả hai ID để kiểm việc lọc theo chủ sở hữu. Một yêu cầu riêng chỉ chấp nhận phiên bản 2 đã cũ.\par
+\par\begingroup\fontsize{9.8}{11.5}\selectfont\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\refstepcounter{table}\textbf{Bảng \thetable.} Số trang trả về theo thứ hạng, tối đa ba kết quả\par\nobreak
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.42\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.14\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.22\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.22\linewidth-8pt\relax}}\toprule
+\bfseries Truy vấn & \bfseries Nhãn & \bfseries Có dấu & \bfseries Bỏ dấu\\\midrule
+Khoảng đồng biến & 1 & 1, 5, 4 & 1, 5, 4\\\addlinespace[2pt]
+Nguyên hàm & 2 & 2, 6, 1 & 2, 6, 1\\\addlinespace[2pt]
+Vectơ pháp tuyến & 3 & 3 & 3\\\addlinespace[2pt]
+Xác suất có điều kiện & 4 & 4, 1, 2 & 4\\\addlinespace[2pt]
+Khoảng biến thiên & 5 & 5, 1, 4 & 5, 1, 4\\\addlinespace[2pt]
+Thể tích khối tròn xoay & 6 & 6, 2 & 6, 2\\\addlinespace[2pt]
+\bottomrule\end{tabular}\par\endgroup
+Tỷ lệ đúng ở hạng đầu là 12/\allowbreak{}12. Phiên bản cũ trả tập rỗng, không có đoạn ngoài chủ sở hữu trong các kết quả đã kiểm. Hai dạng truy vấn về xác suất khác nhau ở các hạng sau. Vì sáu cặp dùng lại cùng ý định và từ khóa gần văn bản gốc, chưa thể suy rộng sang truy vấn diễn đạt lại hoàn toàn.\par
+\clearpage
+% Trang 16
+\cochu
+\muc{Tính nhất quán của mười mã đề}
+Với seed cố định và cùng đề gốc, mười mã cho mười thứ tự câu khác nhau. Có 192/\allowbreak{}230 lượt câu đổi vị trí (83,48\%) và 92/\allowbreak{}120 lượt nhiều lựa chọn đổi nhãn đáp án (76,67\%). Đây là mức độ biến đổi quan sát được. Một phép trộn có thể đổi rất nhiều vị trí mà vẫn làm sai khóa chấm, nên nhóm kiểm thêm các điều kiện ở Bảng 7.3.\par
+\par\begingroup\fontsize{9.8}{11.5}\selectfont\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\refstepcounter{table}\textbf{Bảng \thetable.} Kiểm theo định danh, không so chữ cái đơn lẻ\par\nobreak
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.33\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.46\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.21\linewidth-8pt\relax}}\toprule
+\bfseries Phạm vi & \bfseries Đại lượng kiểm tra & \bfseries Kết quả\\\midrule
+Mã 101–110 & Đủ ID, đúng phân bố, tổng 10 điểm. & 10/\allowbreak{}10\\\addlinespace[2pt]
+Câu nhiều lựa chọn & Cùng tập phương án và cùng nội dung đúng. & 120/\allowbreak{}120\\\addlinespace[2pt]
+Câu đúng/\allowbreak{}sai & Giữ cặp mệnh đề và giá trị chân lý. & 40/\allowbreak{}40\\\addlinespace[2pt]
+Câu trả lời ngắn & Giữ chuỗi kết quả theo ID. & 60/\allowbreak{}60\\\addlinespace[2pt]
+Tự luận & Giữ từng mục và điểm trong barem. & 10/\allowbreak{}10\\\addlinespace[2pt]
+\bottomrule\end{tabular}\par\endgroup
+\muc{Lỗi nội dung mà phép trộn không thể phát hiện}
+Câu 23 của mẫu gốc cho hàm số $f(x)=x^3-3mx^2+3(m^2-1)x$ và yêu cầu tìm m thực để khoảng cách từ O đến đường thẳng qua hai điểm cực trị A, B lớn nhất. Hướng dẫn gốc viết tung độ gốc của AB là $2m^3-2m$. Nhóm kiểm lại bằng phép tịnh tiến t = x $-$ m.\par
+\begin{align*}
+ f(m+t)&=t^3-3t+m^3-3m, & f'(m+t)&=3(t^2-1),\\
+ t&=\pm1\ \Rightarrow\ t^3=t, & y&=-2x+m^3-m,\\
+ AB&:\ 2x+y-m^3+m=0, & d(O,AB)&=\frac{|m^3-m|}{\sqrt{5}}.
+\end{align*}
+Với m = 2, hai điểm cực trị là (1, 4) và (3, 0). Chúng cùng thuộc đường $y=-2x+6$. Đường $y=-2x+12$ trong lời giải cũ không đi qua hai điểm đó. Khi m tiến đến dương vô cực, khoảng cách tăng không giới hạn. Vì vậy, bài toán ban đầu không có giá trị lớn nhất.\par
+Bản hiệu đính giữ nguyên hàm số và thay ý b bằng câu hỏi về sự tồn tại của giá trị lớn nhất, yêu cầu giải thích. Nhóm cập nhật lời giải và barem, tăng phiên bản và kiểm phương trình tại hai hoành độ cực trị cho 41 giá trị nguyên của m từ $-$20 đến 20. Phép thế số hỗ trợ phát hiện sai sót, còn chứng minh trên áp dụng cho mọi m thực.\par
+Sau khi xuất lại, kết quả ánh xạ vẫn giữ nguyên. Điều đó cho thấy lợi ích của việc tách lỗi kiến thức ở nguồn khỏi lỗi truyền dữ liệu trong quá trình tạo mã.\par
+\clearpage
+% Trang 17
+\cochu
+\muc{Hiệu năng, hồi quy và kết quả AI thật}
+Với mỗi số mã, nhóm chạy làm nóng một lần, sau đó đo 30 lần gọi shuffle\_\allowbreak{}exam\_\allowbreak{}variants bằng đồng hồ đơn điệu của Python. Biểu đồ dùng bản gốc để có thể chạy lại độc lập với bước hiệu đính. Phân vị 95\% lấy quan sát thứ 29 sau khi sắp tăng. Thời gian không gồm mạng, gọi mô hình hay kết xuất tệp.\par
+\anh{0.89}{hieu-nang.pdf}{Thời gian trộn đề Toán 12 theo số lượng mã.}
+Phân vị 95\% ở 2, 5, 10 mã lần lượt là 5,616, 14,009 và 33,336 ms. Lần chạy lại sau sửa cho trung vị 5,064, 11,861 và 22,678 ms. Hai lượt không cô lập được tải nền nên chênh lệch này không phải bằng chứng rằng sửa câu 23 làm hệ thống nhanh hơn.\par
+\par\begingroup\fontsize{9.8}{11.5}\selectfont\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\refstepcounter{table}\textbf{Bảng \thetable.} Chạy cùng script ở bản trước, bản vá và bản tích hợp\par\nobreak
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.35\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.23\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.21\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.21\linewidth-8pt\relax}}\toprule
+\bfseries Ca kiểm & \bfseries f3ce889 & \bfseries 9ac9bcb & \bfseries 0d33bf6\\\midrule
+Một lựa chọn & 0 & 0 & 0\\\addlinespace[2pt]
+Tập chỉ số đúng & 0 & (0, 2) & (0, 2)\\\addlinespace[2pt]
+Nhãn nhiều lựa chọn & A & A, C & A, C\\\addlinespace[2pt]
+Đúng/\allowbreak{}sai ba ý & AIError & Đ, S, Đ & Đ, S, Đ\\\addlinespace[2pt]
+Tên tệp cho “Đề 1” & e\_\allowbreak{}1 & De\_\allowbreak{}1 & De\_\allowbreak{}1\\\addlinespace[2pt]
+Khóa “Cả (A) và (B)” & Không & Có & Có\\\addlinespace[2pt]
+Không khóa tam giác ABC & Đạt & Đạt & Đạt\\\addlinespace[2pt]
+Số ca khớp nhãn & 2/\allowbreak{}7 & 7/\allowbreak{}7 & 7/\allowbreak{}7\\\addlinespace[2pt]
+\bottomrule\end{tabular}\par\endgroup
+\muc{Khi một lượt sinh đủ câu vẫn chưa đủ bằng chứng}
+Biên bản BE07 ghi một lượt Toán lớp 5 mất 240,30 giây, trong đó AGY chỉ sinh 8 câu và 14 câu được lấy từ mẫu. Sau khi bỏ cơ chế bù, lượt 131,84 giây trả 8 câu nháp và báo thiếu 14 vị trí. Một lượt khác ghi nhận 22/\allowbreak{}22 câu từ AGY trong 240,47 giây, câu đầu ở giây 114,30. Phép thử kết nối riêng với DeepSeek trả 401 và lượt giải M06 chưa thành công nên không thể coi cả 22 câu đã được giải độc lập [11].\par
+Biên bản BE06 có đối chứng riêng theo hai chiều giữa Gemini và DeepSeek, gồm trường hợp sửa khóa đúng thành sai để xem bộ giải có phát hiện bất đồng [12]. Đây là thí nghiệm riêng. Báo cáo không dùng nó để bù bằng chứng còn thiếu của BE07.\par

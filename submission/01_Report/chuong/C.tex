@@ -1,0 +1,28 @@
+\chuong{Phụ lục}{Kiểm thử tích hợp trên GitHub}
+\cochu
+\tieude{Kết quả của phiên bản được bàn giao}
+Ngày 18/12/2026, cả hai công việc trong \href{https://github.com/ngocthuan1505/proj_VA_soandethi/actions/runs/50326956162}{lượt chạy 50326956162} đều kết thúc với lỗi. Bảng dưới tách các ca bị bỏ qua khỏi số đạt. Hai bộ kiểm có phạm vi và đơn vị khác nhau nên không cộng thành một tỷ lệ chung.\par
+\begin{center}
+\small\renewcommand{\arraystretch}{1.18}
+\begin{tabular}{lrrrr}
+\toprule
+\textbf{Bộ kiểm trên main 0d33bf6} & \textbf{Tổng} & \textbf{Đạt} & \textbf{Lỗi} & \textbf{Bỏ qua}\\\midrule
+Python, pytest & 2.304 & 2.288 & 1 & 15\\
+JavaScript và trình duyệt & 761 & 746 & 10 & 5\\\bottomrule
+\end{tabular}
+\end{center}
+\tieude{Phân biệt lỗi đã tồn tại và lỗi phát sinh}
+Đối chiếu tên tệp và tên ca với \href{https://github.com/ngocthuan1505/proj_VA_soandethi/actions/runs/50114824412}{lượt chạy 50114824412} ở e5615ca cho thấy lỗi Python và chín ca JavaScript đã xuất hiện trước khi chuyển mã giao diện. Một ca mới không nạp được mô-đun sao chép PDF. Việc trùng tên ca qua hai lần chạy chưa chứng minh nguyên nhân giống nhau.\par
+\begingroup\small\renewcommand{\arraystretch}{1.13}
+\begin{tabular}{@{}p{.26\linewidth}p{.065\linewidth}p{.61\linewidth}@{}}
+\toprule
+\textbf{Nhóm lỗi} & \textbf{Số} & \textbf{Quan sát và hướng xử lý}\\\midrule
+Thông báo bất đồng & 1 & API từ chối đúng nhưng không nêu rõ hai lựa chọn. Xác nhận nội dung giáo viên cần thấy trước khi sửa.\\\addlinespace
+Xuất và phiếu OMR & 2 & Hết giờ khi tìm nút xuất. Cần thử lại đường đi từ thanh công cụ tới hộp thoại xuất.\\\addlinespace
+Soạn và hiển thị & 5 & Có thêm lệnh gợi ý, chữ tìm kiếm bị cắt, vị trí thẻ thùng rác và hai ca bố cục chưa khớp tiêu chí.\\\addlinespace
+Ghi chú và học liệu & 2 & Thao tác đóng ghi chú bị cản và trạng thái đọc sách nền khác kỳ vọng. Kiểm tra theo từng sự kiện.\\\addlinespace
+Máy chủ thử PDF & 1 & Danh sách đường dẫn cho phép trong bài kiểm vẫn dùng tên ở gốc. Thử bản sửa bên dưới.\\\bottomrule
+\end{tabular}\par\endgroup
+\tieude{Một lần tái hiện và kiểm tra lại}
+Máy chủ HTTP trong bài kiểm chỉ nhận \texttt{/source-pdf-preview.js}, trong khi trình duyệt yêu cầu \texttt{/assets/ui/source-pdf-preview.js}. Nhóm sửa đúng đường dẫn trong danh sách cho phép, giữ nguyên các phép kiểm chọn vùng, sao chép và dán ảnh. Chạy lại bằng Chrome trên Windows đạt 2/2 ca của tệp này.\par
+Bản vá kèm theo nằm ngoài main. Kết quả cục bộ chỉ xác nhận giả thuyết về đường dẫn. Trước khi nghiệm thu, cần rà các lỗi còn lại và chạy lại cả hai công việc CI trên cùng một commit.\par
