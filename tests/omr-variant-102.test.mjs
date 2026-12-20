@@ -138,7 +138,8 @@ test('E2E Chrome + FastAPI: OMR Mã đề 102 (40+4+6) khớp hình học HS/GV 
     await page.locator('.paper-scroll .paper .question').first().waitFor();
 
     // Vào hộp thoại Xuất -> mở #export-variants -> chọn tất cả -> trộn phương án -> chọn Mã đề 102
-    await page.locator('.header-actions [data-action="export"]').click();
+    await page.locator('header.top [data-menu="file"]').click();
+  await page.locator('.document-menu [data-action="export"]').click();
     await page.locator('#dialog[open] #export-variants').waitFor({state: 'visible'});
     await page.locator('#export-variants > summary').click();
     await page.locator('#export-variants [data-action="variant-select-all"]').click();

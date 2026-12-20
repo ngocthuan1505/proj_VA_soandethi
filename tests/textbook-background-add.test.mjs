@@ -7,10 +7,10 @@ test('Chọn sách đóng picker trước khi đọc xong, cập nhật nguồn 
  try{
   const exam=blank('Toán');await fetch(server.base+'/api/kv',{method:'PUT',headers:{Origin:server.base,'Content-Type':'application/json'},body:JSON.stringify({key:'state',value:{current:exam.id,exams:[exam],prefs:[]}})});
   browser=await dependency('playwright-core').chromium.launch({headless:true,executablePath:chromePath()});const page=await browser.newPage({viewport:{width:1440,height:900}});
-  let requested=false;await page.route('**/api/notebook/textbook/index',async route=>{requested=true;await pending;await route.fulfill({json:{title:'Sách đọc nền kiểm thử',totalPages:2,libraryReady:true,fileUrl:'/assets/textbooks/test.pdf',chunks:[{page:1,text:'Nội dung đọc nền kiểm thử'}]}});});
+  const started=page.waitForRequest(r=>r.url().endsWith('/api/notebook/textbook/index'),{timeout:10000});await page.route('**/api/notebook/textbook/index',async route=>{await pending;await route.fulfill({json:{title:'Sách đọc nền kiểm thử',totalPages:2,libraryReady:true,fileUrl:'/assets/textbooks/test.pdf',chunks:[{page:1,text:'Nội dung đọc nền kiểm thử'}]}});});
   await page.goto(server.base+'/#workspace');await page.locator('.notebook-actions [data-action=import-notebook-source]').evaluate(e=>e.click());await page.locator('[data-source-picker=book]').click();await page.locator('.textbook-card').first().waitFor();
   const card=page.locator('.textbook-card').filter({has:page.locator('.textbook-pdf-detail')}).first();await card.locator('[data-textbook-select]').click();await page.locator('[data-textbook-add]').click();
-  await page.waitForFunction(()=>!document.querySelector('#dialog').open);assert.equal(new URL(page.url()).hash,'#workspace');await page.waitForTimeout(100);assert.equal(requested,true);
+  await page.waitForFunction(()=>!document.querySelector('#dialog').open);assert.equal(new URL(page.url()).hash,'#workspace');assert.equal((await started).method(),'POST');
   await page.locator('.paper').waitFor();assert.equal(await page.locator('dialog[open]').count(),0);
   release();await page.waitForFunction(()=>document.querySelector('.notebook-panel')?.textContent.includes('Sách đọc nền kiểm thử')||document.body.textContent.includes('Sách đọc nền kiểm thử'));
   assert.equal(await page.locator('dialog[open]').count(),0);

@@ -1228,10 +1228,30 @@ def install_scoped_patch(
                         )
                         for i, r in enumerate(answers.reviews)
                     ):
+                        detail = ""
+                        for i, review in enumerate(answers.reviews):
+                            if i >= len(questions) or review.ordinal != i:
+                                break
+                            draft_answer = questions[i].get("answer")
+                            if (
+                                isinstance(review, AnswerReview)
+                                and not review.uncertain
+                                and normalize_question_type(questions[i].get("type")) == "mcq"
+                                and isinstance(draft_answer, int)
+                                and isinstance(review.answer, int)
+                                and 0 <= draft_answer < 26
+                                and 0 <= review.answer < 26
+                                and review.answer != draft_answer
+                            ):
+                                detail = (
+                                    f" Câu {i + 1}: bản nháp chọn {chr(65 + draft_answer)}, "
+                                    f"lượt giải lại chọn {chr(65 + review.answer)}."
+                                )
+                                break
                         raise AIError(
                             "answer_disagreement",
                             "Lượt giải độc lập chưa khớp hoặc phương án chưa có duy nhất "
-                            "một đáp án. Chưa sửa đề.",
+                            f"một đáp án.{detail} Chưa sửa đề.",
                         )
                     explanations = await ask(
                         "scoped_patch_explanation",

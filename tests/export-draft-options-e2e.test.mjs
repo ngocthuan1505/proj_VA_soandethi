@@ -1,3 +1,4 @@
+import {openExportWithPreflight} from './export-controls.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
@@ -171,14 +172,13 @@ test('Đợt 3 & Đợt 5 E2E Chrome + FastAPI: Tuỳ chọn xuất, giữ qua b
   await fs.writeFile(corruptWebpPath,Buffer.from('RIFF\x14\x00\x00\x00WEBPVP8 \x08\x00\x00\x00broken!!'));
 
   // 2. Mở modal Xuất, kiểm tra Preflight Đợt 5 & data-choice-group
-  await page.locator('[data-action="export"]:visible').first().click();
-  await page.waitForFunction(
-   ()=>document.getElementById('export-preflight-panel')?.dataset?.preflightLoaded==='true',
-   null,
-   {timeout:15_000},
-  );
-  const preflightText=await page.locator('#export-preflight-panel').innerText();
-  assert.match(preflightText,/Ước tính sơ bộ .*?:\s*~\d+ trang \(chưa phải số trang in thực tế\)/);
+  // Giao diện ẩn bảng kiểm, kiểm dữ liệu ước tính trực tiếp từ FastAPI.
+  const report = await openExportWithPreflight(page);
+  const estimate = report.pageBreakAlignment;
+  assert.ok(estimate.paperLabel);
+  const pages = estimate.estimatedPageCount ?? estimate.estimatedA4PageCount;
+  assert.ok(Number.isInteger(pages) && pages > 0, JSON.stringify(estimate));
+  assert.equal(await page.locator('#export-preflight-panel').getAttribute('aria-hidden'), 'true');
 
   const choiceGroups=await page.locator('#export-variants input[data-choice-group]').evaluateAll(
    els=>els.map(el=>el.dataset.choiceGroup),
@@ -337,7 +337,8 @@ test('Đợt 3 & Đợt 5 E2E Chrome + FastAPI: Tuỳ chọn xuất, giữ qua b
   assert.match(q2SolHtml,/<em>[\s\S]*lũy thừa[\s\S]*<\/em>/);
   assert.ok(!q2SolHtml.includes('**Tính nhanh:**'),'UI GV không được lộ ** thô');
   await page.locator('#q-q-d3-2 select[data-q-field="answer"]').selectOption('0');
-  await page.locator('[data-action="export"]:visible').first().click();
+  await page.locator('header.top [data-menu="file"]').click();
+  await page.locator('.document-menu [data-action="export"]').click();
   await page.waitForFunction(
    ()=>document.getElementById('export-preflight-panel')?.dataset?.preflightLoaded==='true',
    null,
@@ -362,12 +363,14 @@ test('Đợt 3 & Đợt 5 E2E Chrome + FastAPI: Tuỳ chọn xuất, giữ qua b
   await page.waitForFunction(()=>!document.getElementById('dialog')?.open);
 
   // 7. Kiểm tra #layout-form (từ menu format) và #doc-fontsize: mặc định showPageNumbers bật, chặn fontSize sai (abc, 5, 99), chặn WebP hỏng, chuyển WebP hợp lệ sang PNG & xuất Word/PDF
+  const originalSize = await page.locator('#doc-fontsize').inputValue();
+  assert.ok(Number(originalSize) >= 10 && Number(originalSize) <= 22);
   await page.locator('#doc-fontsize').evaluate(el=>{
    el.value='99';
    el.dispatchEvent(new Event('change',{bubbles:true}));
   });
   await page.waitForTimeout(150);
-  assert.equal(await page.locator('#doc-fontsize').inputValue(),'15','Toolbar #doc-fontsize sai phải tự hoàn về giá trị cũ');
+  assert.equal(await page.locator('#doc-fontsize').inputValue(),originalSize,'Toolbar #doc-fontsize sai phải tự hoàn về giá trị cũ');
   assert.deepEqual(consoleErrors,[],'#doc-fontsize không hợp lệ không được gây console.error');
 
   await page.locator('.menubar [data-menu="file"]').click();
@@ -377,7 +380,10 @@ test('Đợt 3 & Đợt 5 E2E Chrome + FastAPI: Tuỳ chọn xuất, giữ qua b
   assert.equal(await page.locator('#layout-form input[name="showPageNumbers"]').isChecked(),true);
 
   for(const badSize of ['abc','5','99']){
-   await page.locator('#layout-form input[name="fontSize"]').fill(badSize);
+   const sizeInput = page.locator('#layout-form input[name="fontSize"]');
+   await sizeInput.clear();
+   await sizeInput.pressSequentially(badSize);
+   assert.equal(await sizeInput.evaluate(input => input.validity.valid), false);
    await page.locator('#layout-form button[type="submit"]').click();
    await page.waitForTimeout(150);
    assert.equal(await page.evaluate(()=>document.getElementById('dialog')?.open),true,`Cỡ chữ "${badSize}" phải bị giữ lại trong dialog`);
@@ -408,7 +414,8 @@ test('Đợt 3 & Đợt 5 E2E Chrome + FastAPI: Tuỳ chọn xuất, giữ qua b
   assert.match(savedExam.layout.watermarkImage||'',/^data:image\/png;base64,/);
 
   // Xuất Word & PDF thành công với watermark đã chuyển từ WebP
-  await page.locator('[data-action="export"]:visible').first().click();
+  await page.locator('header.top [data-menu="file"]').click();
+  await page.locator('.document-menu [data-action="export"]').click();
   await page.locator('#dialog [data-action="export-file"][data-teacher="true"][data-format="docx"]').click();
   const wmDocxLink=page.locator('#dialog .saved-export-link');
   await wmDocxLink.waitFor({state:'visible',timeout:60_000});
