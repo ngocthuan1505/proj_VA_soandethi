@@ -27,9 +27,33 @@
 \newcommand{\muc}[1]{\refstepcounter{subsection}\addcontentsline{toc}{subsection}{\protect\numberline{\thesubsection}#1}\tieude{\thesubsection\quad #1}}
 \newcommand{\chuong}[2]{\clearpage\refstepcounter{section}\addcontentsline{toc}{section}{#1\ \thesection.\space #2}{\color{muc}\bfseries #1 \thesection\par\fontsize{20}{23}\selectfont #2\par}\cochu}
 \newcommand{\tua}[1]{\clearpage\phantomsection\addcontentsline{toc}{section}{#1}{\LARGE\bfseries\color{muc}#1\par}\cochu}
-\newcommand{\anh}[3]{\par\noindent\begin{minipage}{\linewidth}\centering
-\includegraphics[width=#1\linewidth]{hinh/#2}\par
-\refstepcounter{figure}\small\itshape Hình \thefigure.\enspace #3\end{minipage}\par}
+\newcommand{\anh}[4][]{\par\noindent\begin{minipage}{\linewidth}\centering
+\includegraphics[width=#2\linewidth]{hinh/#3}\par
+\refstepcounter{figure}\if\relax\detokenize{#1}\relax\else\label{#1}\fi
+\small\itshape Hình \thefigure.\enspace #4\end{minipage}\par}
+
+% Khung giả mã thống nhất: số bước, thụt cấp lồng nhau, tiêu đề và từ khóa.
+\DeclareMathSizes{11}{11}{8}{6}
+\newsavebox{\hopthuattoan}
+\newcounter{buocthuattoan}
+\newenvironment{thuattoan}[2]{%
+  \par\addvspace{5pt}\begingroup
+  \setlength{\fboxsep}{8pt}\setcounter{buocthuattoan}{0}%
+  \begin{lrbox}{\hopthuattoan}%
+  \begin{minipage}{\dimexpr\linewidth-2\fboxsep\relax}%
+    \fontsize{11}{13.5}\selectfont\setlength{\parskip}{0pt}%
+    {\color{muc}\bfseries Thuật toán #1\quad #2\par}%
+    \vspace{3pt}{\color{muc!45}\hrule height 0.4pt}\vspace{3pt}%
+}{%
+  \end{minipage}\end{lrbox}%
+  \noindent\colorbox{nen}{\usebox{\hopthuattoan}}\par\endgroup\addvspace{3pt}%
+}
+\newcommand{\buoc}[2]{%
+  \par\stepcounter{buocthuattoan}%
+  \hangindent=\dimexpr2em+#1\relax\hangafter=1%
+  \noindent\makebox[2em][l]{\color{muc!85}\scriptsize\arabic{buocthuattoan}}%
+  \hspace*{#1}#2\par
+}
 \begin{document}
 \hypersetup{pageanchor=false}
 \input{bia}

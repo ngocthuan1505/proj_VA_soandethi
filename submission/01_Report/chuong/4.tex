@@ -4,72 +4,75 @@
 \muc{Khôi phục cấu trúc từ ma trận}
 Một bảng ma trận có thể đếm theo câu, theo ý đúng/\allowbreak{}sai hoặc theo điểm. Ba đại lượng này có đơn vị khác nhau. Nếu cộng số ý như số câu, bộ lập kế hoạch sẽ yêu cầu nhiều vị trí hơn số giáo viên cần. Bộ kiểm BE09 của nhóm có trường hợp 34 đơn vị đếm được quy về 22 câu. Một ca khác kiểm việc lưu và mở lại 108 ô kèm thông tin mức từng ý [10].\par
 Trong phép đối chiếu của báo cáo, đầu vào đã được chuẩn hóa thành các hàng có chủ đề, loại câu, số lượng theo mức và điểm. Thuật toán 2 là bộ kiểm độc lập dùng cho thí nghiệm, giúp phát hiện lỗi do một bước xử lý về sau làm thay đổi phân bố.\par
-\par\begingroup\setlength{\fboxsep}{7pt}\colorbox{nen}{\begin{minipage}{\dimexpr\linewidth-14pt\relax}\fontsize{10.4}{12}\selectfont\setlength{\parskip}{0pt}
-\textbf{Thuật toán 2\enspace \enspace Kiểm tra một mã đề so với kế hoạch}\par
-\hspace*{0.0em}M $\leftarrow$ bảng đếm kỳ vọng từ các hàng ma trận\par
-\hspace*{0.0em}S $\leftarrow$ tập rỗng, C $\leftarrow$ bảng đếm rỗng, tổng $\leftarrow$ 0\par
-\hspace*{0.0em}với từng câu q ở mã mới:\par
-\hspace*{1.6em}từ chối nếu id đã gặp hoặc không có trong bản gốc\par
-\hspace*{1.6em}thêm id vào S, tăng C[chủ đề, dạng, mức] thêm 1\par
-\hspace*{1.6em}so đề bài, loại, điểm với câu có cùng id\par
-\hspace*{1.6em}tổng $\leftarrow$ tổng + điểm của q\par
-\hspace*{0.0em}đạt khi C = M, S đủ id và tổng bằng điểm mục tiêu\par
-\end{minipage}}\par\endgroup
+\begin{thuattoan}{2}{Kiểm tra một mã đề so với kế hoạch}
+\buoc{0em}{$M\leftarrow$ bảng đếm kỳ vọng từ các hàng ma trận}
+\buoc{0em}{$S\leftarrow\emptyset$, $C\leftarrow$ bảng đếm rỗng, $p\leftarrow 0$}
+\buoc{0em}{\textbf{Với mỗi} câu $q$ ở mã mới:}
+\buoc{1.4em}{\textbf{Nếu} ID đã gặp hoặc không có trong bản gốc: từ chối}
+\buoc{1.4em}{Thêm ID vào $S$ và tăng $C$ theo chủ đề, dạng và mức}
+\buoc{1.4em}{\textbf{Nếu} đề bài, loại hoặc điểm khác câu gốc: từ chối}
+\buoc{1.4em}{$p\leftarrow p+\text{điểm của }q$}
+\buoc{0em}{\textbf{Đạt} khi $C=M$, $S$ đủ ID và $p$ bằng điểm mục tiêu}
+\end{thuattoan}
 \muc{Đơn vị điểm và giới hạn của phép cộng}
 Trường pointsQ4 của dữ liệu cũ đếm số phần tư điểm. Với dữ liệu có bước điểm khác, hợp đồng ExamSlot cho phép nhận points. Hàm points\_\allowbreak{}p100 quy đổi phần tư bằng phép nhân 25 hoặc nhân giá trị thập phân với 100 và kiểm sai số làm tròn. Khi cả hai trường cùng có mặt, hàm đối chiếu hai cách biểu diễn [9].\par
 Bộ Toán dùng ba giá trị 0,25, 1 và 1,5. Các số này biểu diễn chính xác trong hệ nhị phân nên script đối chứng có thể so tổng trực tiếp. Không nên áp dụng cách so số thực đó cho mọi đề. Với dữ liệu như 0,1, cách phù hợp hơn là dùng đơn vị nguyên đã chuẩn hóa.\par
 \muc{Chi phí kiểm}
-Nếu có n câu và m ô khác rỗng, việc lập bảng đếm và tra định danh bằng bảng băm tốn thời gian kỳ vọng O(n + m). Bộ nhớ phụ O(n + m) giữ định danh và số đếm. Chỉ giữ tổng điểm sẽ tiết kiệm bộ nhớ nhưng không chỉ ra được câu nào bị thay thế.\par
+Nếu có $n$ câu và $m$ ô khác rỗng, việc lập bảng đếm và tra định danh bằng bảng băm tốn thời gian kỳ vọng $O(n+m)$. Bộ nhớ phụ $O(n+m)$ giữ định danh và số đếm. Chỉ giữ tổng điểm sẽ tiết kiệm bộ nhớ nhưng không chỉ ra được câu nào bị thay thế.\par
 \clearpage
 % Trang 9
 \cochu
 \muc{Trộn câu theo đơn vị có ràng buộc}
 Nếu đề có đoạn đọc chung cho ba câu, việc tráo từng câu độc lập có thể làm mất quan hệ với đoạn văn. Tương tự, lựa chọn “Cả (A) và (B) đều đúng” phụ thuộc vị trí các lựa chọn khác. Hai trường hợp này lần lượt yêu cầu khóa theo nhóm và khóa theo phương án. Khóa toàn bộ đề sẽ tránh lỗi nhưng làm giảm số hoán vị hữu ích.\par
 Trong exam\_\allowbreak{}shuffle.py, chương trình chia đề theo phần hoặc mức độ. Các câu dùng chung ngữ liệu tạo thành đơn vị di chuyển. Khi không có khóa, chương trình áp dụng Fisher–Yates lên danh sách đơn vị. Khi có khóa và các đơn vị tự do cùng kích thước, chỉ các chỗ trống được thay. Nếu kích thước khác nhau, mã trộn theo từng đoạn giữa các đơn vị đã khóa.\par
-\par\begingroup\setlength{\fboxsep}{7pt}\colorbox{nen}{\begin{minipage}{\dimexpr\linewidth-14pt\relax}\fontsize{10.4}{12}\selectfont\setlength{\parskip}{0pt}
-\textbf{Thuật toán 3\enspace \enspace Tạo mã đề có thể tái lập}\par
-\hspace*{0.0em}kiểm tra danh sách mã và phân hoạch câu theo cấu hình\par
-\hspace*{0.0em}với mỗi mã k:\par
-\hspace*{1.6em}với lần thử a từ 0 đến 15:\par
-\hspace*{3.2em}tạo bộ sinh số từ seed, thứ tự mã, mã k và a\par
-\hspace*{3.2em}trộn các đơn vị được phép di chuyển trong từng phần\par
-\hspace*{3.2em}với mỗi câu mới, lập ánh xạ về id và vị trí gốc\par
-\hspace*{3.2em}hoán vị phương án và chuyển khóa theo cùng ánh xạ\par
-\hspace*{3.2em}tính chữ ký từ thứ tự câu và hoán vị lựa chọn\par
-\hspace*{3.2em}nếu chữ ký chưa gặp thì ghi nhận và dừng thử\par
-\hspace*{1.6em}giữ bản ứng viên cuối, cập nhật phạm vi đoạn đọc\par
-\hspace*{0.0em}lập bảng đáp án theo thứ tự hiển thị của từng mã\par
-\end{minipage}}\par\endgroup
-Hạn mức 16 lượt là một cách chặn vòng lặp khi số mã yêu cầu vượt số hoán vị khả dụng. Trong phiên bản kiểm, sau vòng lặp chương trình vẫn thêm ứng viên cuối. Vì vậy, mã in khác nhau không bảo đảm nội dung có thứ tự khác nhau. Bộ đo kiểm riêng số thứ tự duy nhất. Với một đề khóa toàn bộ, người soạn cần được cảnh báo nếu yêu cầu nhiều mã phân biệt.\par
+\begin{thuattoan}{3}{Tạo mã đề có thể tái lập}
+\buoc{0em}{Kiểm tra danh sách mã và phân hoạch câu theo cấu hình}
+\buoc{0em}{\textbf{Với mỗi} mã $k$:}
+\buoc{1.4em}{\textbf{Với} lần thử $a=0,\ldots,15$:}
+\buoc{2.8em}{Tạo bộ sinh số từ seed, thứ tự mã, $k$ và $a$}
+\buoc{2.8em}{Trộn các đơn vị được phép di chuyển trong từng phần}
+\buoc{2.8em}{\textbf{Với mỗi} câu ở vị trí mới:}
+\buoc{4.2em}{Lập ánh xạ tới ID và vị trí gốc}
+\buoc{4.2em}{Hoán vị phương án và chuyển khóa theo ánh xạ}
+\buoc{2.8em}{Cập nhật phạm vi đoạn đọc, tạo bản ứng viên}
+\buoc{2.8em}{Tính chữ ký từ thứ tự câu và hoán vị lựa chọn}
+\buoc{2.8em}{\textbf{Nếu} chữ ký chưa gặp: ghi nhận và thoát vòng thử}
+\buoc{1.4em}{Thêm bản ứng viên cuối vào danh sách mã}
+\buoc{0em}{\textbf{Trả về} các mã và bảng đáp án theo thứ tự hiển thị}
+\end{thuattoan}
+Hạn mức 16 lượt là một cách chặn vòng lặp khi số mã yêu cầu vượt số hoán vị khả dụng. Nếu cả 16 lần đều trùng chữ ký đã có, chương trình vẫn thêm ứng viên cuối vào danh sách mã. Vì vậy, mã in khác nhau không bảo đảm nội dung có thứ tự khác nhau. Bộ đo kiểm riêng số thứ tự duy nhất. Với một đề khóa toàn bộ, người soạn cần được cảnh báo nếu yêu cầu nhiều mã phân biệt.\par
 \muc{Tại sao phải chuyển cả đáp án?}
-Gọi π(j) là chỉ số cũ của phương án đang ở vị trí mới j. Nếu đáp án gốc là a, vị trí cần tô là j thỏa π(j) = a. Dùng trực tiếp π(a) sẽ sai đối với nhiều hoán vị. Với câu nhiều đáp án, áp dụng phép tìm ngược cho từng phần tử trong tập đúng. Với đúng/\allowbreak{}sai, mỗi giá trị phải đi cùng mệnh đề gốc.\par
-Với k mã, n câu và tổng cộng u phương án, một lượt trộn có chi phí xấp xỉ O(k(n + u)) khi kích thước nội dung từng câu bị chặn. Sao chép tài liệu giàu định dạng và thử lại chữ ký làm tăng thời gian thực tế. Kết xuất PDF là một bước riêng, không nằm trong phép đo tốc độ trộn.\par
+Gọi $\pi(j)$ là chỉ số cũ của phương án đang ở vị trí mới $j$. Nếu đáp án gốc là $a$, vị trí cần tô là $j$ thỏa $\pi(j)=a$. Dùng trực tiếp $\pi(a)$ sẽ sai đối với nhiều hoán vị. Với câu nhiều đáp án, áp dụng phép tìm ngược cho từng phần tử trong tập đúng. Với đúng/\allowbreak{}sai, mỗi giá trị phải đi cùng mệnh đề gốc.\par
+Với $k$ mã, $n$ câu và tổng cộng $u$ phương án, một lượt trộn có chi phí xấp xỉ $O(k(n+u))$ khi kích thước nội dung từng câu bị chặn. Sao chép tài liệu giàu định dạng và thử lại chữ ký làm tăng thời gian thực tế. Kết xuất PDF là một bước riêng, không nằm trong phép đo tốc độ trộn.\par
 \clearpage
 % Trang 10
 \cochu
 \muc{Kiểm tra độc lập, sửa có giới hạn và xác nhận}
-Một câu do mô hình tạo thường đã có đáp án và lời giải. Nếu đưa nguyên văn cả hai cho bộ kiểm, phản hồi sau có thể bị dẫn dắt bởi kết quả trước. Nhóm tách nhiệm vụ giải khỏi nhiệm vụ đối chiếu. Mức độc lập được đánh giá thêm qua họ mô hình và dữ liệu đã gửi. Nghiên cứu về khả năng tự hiệu chỉnh của mô hình cho thấy cần xét cụ thể nguồn phản hồi và điều kiện đánh giá [5].\par
-\par\begingroup\setlength{\fboxsep}{7pt}\colorbox{nen}{\begin{minipage}{\dimexpr\linewidth-14pt\relax}\fontsize{10.4}{12}\selectfont\setlength{\parskip}{0pt}
-\textbf{Thuật toán 4\enspace \enspace Đối chiếu một ứng viên, dạng rút gọn}\par
-\hspace*{0.0em}giữ định danh, phiên bản câu và nguồn được phép dùng\par
-\hspace*{0.0em}chuyển đề bài và dữ kiện cho bộ giải độc lập\par
-\hspace*{0.0em}nếu câu không thể so tự động hoặc chưa đủ căn cứ:\par
-\hspace*{1.6em}ghi inconclusive, chuyển người dạy rà\par
-\hspace*{0.0em}nếu có kết quả:\par
-\hspace*{1.6em}chuẩn hóa theo dạng câu, giữ cấu trúc có ý nghĩa\par
-\hspace*{1.6em}ghi matched nếu tương đương, ngược lại ghi mismatch\par
-\hspace*{0.0em}gắn báo cáo vào đúng ứng viên đã kiểm\par
-\hspace*{0.0em}khi ứng viên thay đổi, yêu cầu đối chiếu lại\par
-\end{minipage}}\par\endgroup
+Một câu do mô hình tạo thường đã có đáp án và lời giải. Nếu đưa nguyên văn cả hai cho bộ kiểm, phản hồi sau có thể bị dẫn dắt bởi kết quả trước. Nhóm tách nhiệm vụ giải khỏi nhiệm vụ đối chiếu. Mức độc lập được đánh giá thêm qua họ mô hình và dữ liệu đã gửi. Nghiên cứu về khả năng tự hiệu chỉnh của mô hình cho thấy cần xét cụ thể nguồn phản hồi và điều kiện đánh giá [5]. Luồng đối chiếu được tóm tắt ở Hình~\ref{fig:giai-doc-lap}.\par
+\anh[fig:giai-doc-lap]{0.98}{02-sinh-va-giai-doc-lap.pdf}{Luồng sinh ứng viên, giải độc lập và phân loại kết quả đối chiếu.}
+\clearpage
+\cochu
+\begin{thuattoan}{4}{Đối chiếu một ứng viên (rút gọn)}
+\buoc{0em}{Giữ ID, phiên bản câu và nguồn được phép dùng}
+\buoc{0em}{Gửi đề bài, phương án nếu có và nguồn cho bộ giải M06}
+\buoc{0em}{Giữ riêng đáp án ứng viên tại bộ đối chiếu}
+\buoc{0em}{\textbf{Nếu} chưa đủ căn cứ hoặc chưa thể so tự động:}
+\buoc{1.4em}{Ghi \texttt{inconclusive}}
+\buoc{0em}{\textbf{Ngược lại}:}
+\buoc{1.4em}{Chuẩn hóa đáp án theo dạng câu}
+\buoc{1.4em}{Ghi \texttt{matched} nếu tương đương, ngược lại ghi \texttt{mismatch}}
+\buoc{0em}{Gắn báo cáo với đúng ứng viên và chuyển giáo viên rà soát}
+\buoc{0em}{\textbf{Nếu} ứng viên thay đổi: yêu cầu đối chiếu lại}
+\end{thuattoan}
 Với trả lời ngắn, hai biểu thức khác hình thức có thể cùng giá trị. Ngược lại, tách nhầm dấu chấm phẩy trong tọa độ hay bỏ dấu giá trị tuyệt đối có thể biến một mảnh đáp án thành kết quả được chấp nhận. Bộ BE02 có ca kiểm riêng cho số, phần trăm, LaTeX, tọa độ và khoảng. Với tự luận, một kết quả chưa xác định được cần được chuyển cho giáo viên [10].\par
-\par\begingroup\setlength{\fboxsep}{7pt}\colorbox{nen}{\begin{minipage}{\dimexpr\linewidth-14pt\relax}\fontsize{10.4}{12}\selectfont\setlength{\parskip}{0pt}
-\textbf{Thuật toán 5\enspace \enspace Duyệt thay đổi trên đề nhiều phiên bản}\par
-\hspace*{0.0em}đọc lại phiên bản hiện có của đề và phạm vi được phép sửa\par
-\hspace*{0.0em}nếu đề hoặc vùng nguồn đã đổi: giữ bản hiện tại, yêu cầu rà lại\par
-\hspace*{0.0em}nếu thiếu xác nhận bắt buộc: trả lỗi, không ghi\par
-\hspace*{0.0em}nếu đề xuất đã bị bỏ hoặc vượt vùng chọn: từ chối\par
-\hspace*{0.0em}nếu hợp lệ: áp dụng thay đổi, lưu và trả phiên bản mới\par
-\end{minipage}}\par\endgroup
+\begin{thuattoan}{5}{Duyệt thay đổi trên đề nhiều phiên bản}
+\buoc{0em}{Đọc lại phiên bản đề, nguồn và phạm vi được phép sửa}
+\buoc{0em}{\textbf{Nếu} đề, nguồn hoặc vùng chọn đã đổi: từ chối, yêu cầu rà lại}
+\buoc{0em}{\textbf{Nếu} thiếu quyền hoặc xác nhận: từ chối ghi}
+\buoc{0em}{\textbf{Nếu} đề xuất đã bị bỏ hoặc vượt vùng chọn: từ chối}
+\buoc{0em}{\textbf{Nếu} hợp lệ: áp dụng thay đổi, tăng phiên bản và lưu}
+\buoc{0em}{Đặt bản sửa về trạng thái cần kiểm tra lại}
+\end{thuattoan}
 \muc{Lựa chọn công nghệ}
 Python quản lý hợp đồng dữ liệu, bộ kiểm và phép trộn. FastAPI tách yêu cầu ngắn khỏi tác vụ cần theo dõi. SQLite phù hợp với phép thử dùng kho tạm và phiên bản cục bộ. JavaScript xử lý vùng chọn, công thức và xem trước trên trình duyệt. Cách phân công này giúp nhóm kiểm một thay đổi bằng dữ liệu nhỏ trước khi thử lại qua giao diện và bộ xuất.\par
 \muc{Từ phản hồi workshop đến năm đợt tích hợp}

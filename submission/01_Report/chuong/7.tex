@@ -42,21 +42,24 @@ Câu trả lời ngắn & Giữ chuỗi kết quả theo ID. & 60/\allowbreak{}6
 Tự luận & Giữ từng mục và điểm trong barem. & 10/\allowbreak{}10\\\addlinespace[2pt]
 \bottomrule\end{tabular}\par\endgroup
 \muc{Lỗi nội dung mà phép trộn không thể phát hiện}
-Câu 23 của mẫu gốc cho hàm số $f(x)=x^3-3mx^2+3(m^2-1)x$ và yêu cầu tìm m thực để khoảng cách từ O đến đường thẳng qua hai điểm cực trị A, B lớn nhất. Hướng dẫn gốc viết tung độ gốc của AB là $2m^3-2m$. Nhóm kiểm lại bằng phép tịnh tiến t = x $-$ m.\par
+Câu 23 của mẫu gốc cho hàm số $f(x)=x^3-3mx^2+3(m^2-1)x$ và yêu cầu tìm $m$ thực để khoảng cách từ $O$ đến đường thẳng qua hai điểm cực trị $A$, $B$ lớn nhất. Hướng dẫn gốc viết tung độ gốc của $AB$ là $2m^3-2m$. Nhóm kiểm lại bằng phép tịnh tiến $t=x-m$.\par
 \begin{align*}
  f(m+t)&=t^3-3t+m^3-3m, & f'(m+t)&=3(t^2-1),\\
  t&=\pm1\ \Rightarrow\ t^3=t, & y&=-2x+m^3-m,\\
  AB&:\ 2x+y-m^3+m=0, & d(O,AB)&=\frac{|m^3-m|}{\sqrt{5}}.
 \end{align*}
-Với m = 2, hai điểm cực trị là (1, 4) và (3, 0). Chúng cùng thuộc đường $y=-2x+6$. Đường $y=-2x+12$ trong lời giải cũ không đi qua hai điểm đó. Khi m tiến đến dương vô cực, khoảng cách tăng không giới hạn. Vì vậy, bài toán ban đầu không có giá trị lớn nhất.\par
-Bản hiệu đính giữ nguyên hàm số và thay ý b bằng câu hỏi về sự tồn tại của giá trị lớn nhất, yêu cầu giải thích. Nhóm cập nhật lời giải và barem, tăng phiên bản và kiểm phương trình tại hai hoành độ cực trị cho 41 giá trị nguyên của m từ $-$20 đến 20. Phép thế số hỗ trợ phát hiện sai sót, còn chứng minh trên áp dụng cho mọi m thực.\par
-Sau khi xuất lại, kết quả ánh xạ vẫn giữ nguyên. Điều đó cho thấy lợi ích của việc tách lỗi kiến thức ở nguồn khỏi lỗi truyền dữ liệu trong quá trình tạo mã.\par
+Với $m=2$, hai điểm cực trị là $(1,4)$ và $(3,0)$. Chúng cùng thuộc đường $y=-2x+6$. Đường $y=-2x+12$ trong lời giải cũ không đi qua hai điểm đó. Khi $m\to+\infty$, khoảng cách tăng không giới hạn. Vì vậy, bài toán ban đầu không có giá trị lớn nhất.\par
+\clearpage
+\cochu
+Bản hiệu đính giữ nguyên hàm số và thay ý b bằng câu hỏi về sự tồn tại của giá trị lớn nhất, yêu cầu giải thích. Nhóm cập nhật lời giải và barem, tăng phiên bản và kiểm phương trình tại hai hoành độ cực trị cho 41 giá trị nguyên của $m$ từ $-20$ đến $20$. Phép thế số hỗ trợ phát hiện sai sót, còn chứng minh trên áp dụng cho mọi m thực.\par
+Sau khi xuất lại, kết quả ánh xạ vẫn giữ nguyên. Điều đó cho thấy lợi ích của việc tách lỗi kiến thức ở nguồn khỏi lỗi truyền dữ liệu trong quá trình tạo mã. Hình~\ref{fig:duyet-hieu-dinh} minh họa bước đối chiếu và xác nhận đề xuất sửa theo phiên bản.\par
+\anh[fig:duyet-hieu-dinh]{0.98}{04-doi-chieu-xac-nhan-ban-sua.pdf}{Minh họa quy trình hiệu đính công thức câu 23. Bản sửa đã lưu cần được kiểm tra lại.}
 \clearpage
 % Trang 17
 \cochu
 \muc{Hiệu năng, hồi quy và kết quả AI thật}
 Với mỗi số mã, nhóm chạy làm nóng một lần, sau đó đo 30 lần gọi shuffle\_\allowbreak{}exam\_\allowbreak{}variants bằng đồng hồ đơn điệu của Python. Biểu đồ dùng bản gốc để có thể chạy lại độc lập với bước hiệu đính. Phân vị 95\% lấy quan sát thứ 29 sau khi sắp tăng. Thời gian không gồm mạng, gọi mô hình hay kết xuất tệp.\par
-\anh{0.89}{hieu-nang.pdf}{Thời gian trộn đề Toán 12 theo số lượng mã.}
+\anh{0.89}{hieu-nang.pdf}{Trung vị thời gian trộn đề Toán 12 trước hiệu đính, theo số lượng mã.}
 Phân vị 95\% ở 2, 5, 10 mã lần lượt là 5,616, 14,009 và 33,336 ms. Lần chạy lại sau sửa cho trung vị 5,064, 11,861 và 22,678 ms. Hai lượt không cô lập được tải nền nên chênh lệch này không phải bằng chứng rằng sửa câu 23 làm hệ thống nhanh hơn.\par
 \par\begingroup\fontsize{9.8}{11.5}\selectfont\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
 \refstepcounter{table}\textbf{Bảng \thetable.} Chạy cùng script ở bản trước, bản vá và bản tích hợp\par\nobreak

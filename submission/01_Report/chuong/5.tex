@@ -23,14 +23,14 @@ Mẫu có mười hàng ma trận. Tổng số câu theo bốn chỉ số mức 
 \muc{Soạn, xem đáp án và truy ngược một phép trộn}
 \anh{0.85}{soan4.png}{Bàn soạn Toán 12 với công thức, mẫu đầu đề và khung trợ lý.}
 Trên bàn soạn, giáo viên có thể chuyển giữa đề và lời giải. Khi trộn, giao diện gửi bản đề và cấu hình tới POST /\allowbreak{}api/\allowbreak{}variants/\allowbreak{}shuffle. Phản hồi chứa danh sách variants và bảng answerKeyMatrix. Đầu ra sau đó được đưa đến POST /\allowbreak{}api/\allowbreak{}variants/\allowbreak{}export-pack với định dạng và lựa chọn bản giáo viên.\par
-\anh{0.78}{trinh-tu.pdf}{Hai yêu cầu trong ca kiểm tích hợp, từ cấu hình đến gói tải về.}
-Trong mã 101, câu tích phân từ 0 đến 2 của 2x + 1 chuyển từ vị trí 6 sang 2. Nguyên hàm là x$^{2}$ + x nên giá trị bằng 6. Ở đề gốc, thứ tự phương án là 4, 5, 6, 8. Bản in mã 101 sắp thành 5, 6, 8, 4. Do đó đáp án mới là B. Nếu chỉ so chữ cái với khóa cũ C, một bản trộn đúng lại bị báo lỗi.\par
+Trong mã 101, câu $\displaystyle\int_{0}^{2}(2x+1)\,dx$ chuyển từ vị trí 6 sang 2. Nguyên hàm là $x^{2}+x$ nên giá trị bằng 6. Ở đề gốc, thứ tự phương án là 4, 5, 6, 8. Bản in mã 101 sắp thành 5, 6, 8, 4. Do đó đáp án mới là B. Nếu chỉ so chữ cái với khóa cũ C, một bản trộn đúng lại bị báo lỗi. Hình~\ref{fig:anh-xa-tron} trình bày ánh xạ này.\par
+\anh[fig:anh-xa-tron]{0.91}{01-anh-xa-truoc-sau-tron.pdf}{Ánh xạ câu 6 thành câu 2 (mã 101). Mỗi hàng nối cùng một giá trị. Hai ô cuối ghi thứ tự in.}
 \clearpage
-% Trang 13
 \cochu
+\anh{0.78}{trinh-tu.pdf}{Luồng trộn mã 101–110 và xuất gói đề theo vai trò. Ca PDF dùng mã 101, 102.}
 \muc{Kiểm chứng bản xuất theo người nhận}
-\anh{0.96}{copies.png}{Cùng mã 101, trích trang đầu của bản học sinh (trái) và bản giáo viên (phải).}
-Trên bản giáo viên, dòng chuyển nhãn cho biết cách đọc các ký hiệu trong lời giải gốc sau khi đảo phương án. Chẳng hạn, với câu tích phân, chữ C cũ chỉ phương án B mới. Bản học sinh chỉ cần thấy đề bài và các lựa chọn. Hai bản cùng mã phải có cùng thứ tự câu dù số trang có thể khác nhau.\par
+\anh[fig:ban-xuat]{0.92}{copies.png}{Cùng mã 101, trích trang đầu của bản học sinh (trái) và bản giáo viên (phải).}
+Hình~\ref{fig:ban-xuat} cho thấy dòng chuyển nhãn dưới câu 1 của bản giáo viên. Với câu tích phân, Hình~\ref{fig:anh-xa-tron} cho biết chữ C cũ chỉ phương án B mới. Bản học sinh chỉ cần thấy đề bài và các lựa chọn. Hai bản cùng mã phải có cùng thứ tự câu dù số trang có thể khác nhau.\par
 \par\begingroup\fontsize{9.8}{11.5}\selectfont\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
 \refstepcounter{table}\textbf{Bảng \thetable.} Hiện vật lấy từ gói trả về qua FastAPI\par\nobreak
 \begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.25\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.2\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.2\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.35\linewidth-8pt\relax}}\toprule

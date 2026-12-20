@@ -23,22 +23,26 @@ Trong phép đo chương 7, nhóm dùng sáu đoạn tự viết về Toán, m�
 \cochu
 \muc{Lập chỉ mục và xếp hạng}
 Trong hybrid\_\allowbreak{}retrieval.py, văn bản được xử lý theo trang. Kích thước đoạn mặc định là 420 ký tự, hai đoạn kế tiếp chồng lấp 80 ký tự và điểm cắt ưu tiên khoảng trắng. Khi cụm “vectơ pháp tuyến” rơi sát ranh giới, vùng chồng lấp giúp giữ cụm từ trong một đoạn. Đổi lại, một truy vấn có thể nhận hai đoạn gần giống nhau.\par
-Sau khi giới hạn phạm vi, bộ tìm kiếm dùng SQLite FTS5 nếu có hoặc tính BM25 bằng Python. Ngoài điểm từ khóa, mã còn xét tỷ lệ từ truy vấn xuất hiện trong đoạn, khớp cụm và mức tương đồng giữa các nhóm ba ký tự. Cách kết hợp hỗ trợ truy vấn tiếng Việt có khác biệt về dấu và cách viết [9].\par
-\par\begingroup\setlength{\fboxsep}{7pt}\colorbox{nen}{\begin{minipage}{\dimexpr\linewidth-14pt\relax}\fontsize{10.4}{12}\selectfont\setlength{\parskip}{0pt}
-\textbf{Thuật toán 1\enspace \enspace Tìm k đoạn trong đúng phạm vi}\par
-\hspace*{0.0em}A $\leftarrow$ lọc theo chủ sở hữu, tài liệu, phiên bản và trang\par
-\hspace*{0.0em}V $\leftarrow$ các biến thể đã chuẩn hóa của truy vấn\par
-\hspace*{0.0em}với mỗi đoạn trong A:\par
-\hspace*{1.6em}tính điểm BM25, độ phủ từ, khớp cụm và trigram\par
-\hspace*{1.6em}loại đoạn thiếu cả bằng chứng từ vựng lẫn ngữ nghĩa\par
-\hspace*{1.6em}kết hợp các điểm theo tín hiệu khả dụng\par
-\hspace*{0.0em}sắp giảm theo điểm, ưu tiên khớp dấu khi hòa\par
-\hspace*{0.0em}trả tối đa k đoạn kèm định danh và vị trí gốc\par
-\end{minipage}}\par\endgroup
+Sau khi giới hạn phạm vi, bộ tìm kiếm tính BM25 bằng Python và dùng điểm SQLite FTS5 khi có đủ tín hiệu. Ngoài điểm từ khóa, mã còn xét tỷ lệ từ truy vấn xuất hiện trong đoạn, khớp cụm và mức tương đồng giữa các nhóm ba ký tự. Cách kết hợp hỗ trợ truy vấn tiếng Việt có khác biệt về dấu và cách viết [9]. Hình~\ref{fig:truy-xuat-hoc-lieu} mô tả đường đi từ lập chỉ mục đến trả đoạn nguồn.\par
+\anh[fig:truy-xuat-hoc-lieu]{0.99}{03-truy-xuat-hoc-lieu.pdf}{Luồng tạo chỉ mục, lọc phạm vi và xếp hạng học liệu.}
+\clearpage
+\cochu
+\begin{thuattoan}{1}{Tìm $k$ đoạn trong đúng phạm vi}
+\buoc{0em}{$A\leftarrow$ các đoạn đúng chủ sở hữu, tài liệu, phiên bản và trang}
+\buoc{0em}{$V\leftarrow$ các biến thể truy vấn đã chuẩn hóa}
+\buoc{0em}{\textbf{Với mỗi} đoạn trong $A$:}
+\buoc{1.4em}{Tính BM25, độ phủ từ, khớp cụm và trigram}
+\buoc{1.4em}{\textbf{Nếu} có vectơ phù hợp: kết hợp điểm ngữ nghĩa}
+\buoc{1.4em}{\textbf{Nếu} thiếu cả căn cứ từ vựng lẫn ngữ nghĩa: bỏ đoạn}
+\buoc{1.4em}{Điều chỉnh điểm theo mức khớp dấu}
+\buoc{1.4em}{\textbf{Nếu} điểm dưới ngưỡng: bỏ đoạn}
+\buoc{0em}{Sắp xếp theo điểm giảm dần, ưu tiên khớp dấu khi hòa}
+\buoc{0em}{\textbf{Trả về} tối đa $k$ đoạn kèm định danh và vị trí gốc}
+\end{thuattoan}
 \muc{Diễn giải hàm điểm}
-Gọi B là BM25 đã chuẩn hóa, O là tỷ lệ phủ từ, P là chỉ báo khớp cụm và T là tương đồng ba ký tự sau ngưỡng. Thành phần từ vựng trước các điều chỉnh được tính theo biểu thức sau.\par
+Gọi $B$ là BM25 đã chuẩn hóa, $O$ là tỷ lệ phủ từ, $P$ là chỉ báo khớp cụm và $T$ là tương đồng ba ký tự sau ngưỡng. Thành phần từ vựng trước các điều chỉnh được tính theo biểu thức sau.\par
 \[L=\min\bigl(1,\,0{,}45B+0{,}35O+0{,}20\max(P,T)\bigr).\]
-Khi có vectơ phù hợp, hệ thống phối hợp 0,55L với 0,45 lần điểm ngữ nghĩa. Ngưỡng cosin phụ thuộc việc đã có tín hiệu từ vựng hay chưa. Nếu không có vectơ, mã dùng L rồi xét tiếp thông tin khớp dấu. Thí nghiệm mới không gọi mô hình nhúng nên kết quả chỉ đánh giá đường tìm kiếm từ vựng.\par
+Khi có vectơ phù hợp, hệ thống phối hợp $0{,}55L$ với $0{,}45$ lần điểm ngữ nghĩa. Ngưỡng cosin phụ thuộc việc đã có tín hiệu từ vựng hay chưa. Nếu không có vectơ, mã dùng $L$ rồi xét tiếp thông tin khớp dấu. Thí nghiệm mới không gọi mô hình nhúng nên kết quả chỉ đánh giá đường tìm kiếm từ vựng.\par
 \muc{Ví dụ và chi phí}
 Với “nguyên hàm”, trang 2 đứng đầu nhưng trang 6 nói về thể tích khối tròn xoay cũng xuất hiện trong ba kết quả đầu vì cùng nhắc đến tích phân. Người dạy có thể mở trang 2 để xác nhận nội dung. Thứ hạng cao không tự động biến một đoạn liên quan thành bằng chứng cho mọi kết luận.\par
-Với n đoạn đã qua lọc và độ dài mỗi đoạn bị chặn, việc tính điểm cho một số cố định biến thể truy vấn tăng theo n. Bước sắp xếp toàn bộ danh sách ứng viên tốn O(n log n). Nhận định này chưa tính thời gian tạo chỉ mục hay chi phí mô hình nhúng ngoài tiến trình.\par
+Với $n$ đoạn đã qua lọc và độ dài mỗi đoạn bị chặn, việc tính điểm cho một số cố định biến thể truy vấn tăng theo $n$. Bước sắp xếp toàn bộ danh sách ứng viên tốn $O(n\log n)$. Nhận định này chưa tính thời gian tạo chỉ mục hay chi phí mô hình nhúng ngoài tiến trình.\par
