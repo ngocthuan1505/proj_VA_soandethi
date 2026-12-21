@@ -8,7 +8,7 @@ RUN apt-get update \
 
 WORKDIR /app
 ENV UV_PYTHON_DOWNLOADS=never UV_LINK_MODE=copy \
-    PYTHONUNBUFFERED=1 MACH_DATA_DIR=/var/lib/soande/local MACH_TEAM_DATA_DIR=/var/lib/soande/team BROWSER_PATH=/usr/bin/chromium
+    PYTHONUNBUFFERED=1 MACH_DATA_DIR=/var/lib/soande/local MACH_TEAM_DATA_DIR=/var/lib/soande/team MACH_TEXTBOOK_LIBRARY_DIR=/var/lib/soande/textbook-library BROWSER_PATH=/usr/bin/chromium
 COPY backend/pyproject.toml backend/uv.lock ./backend/
 RUN uv sync --project backend --frozen --no-dev --no-install-project
 

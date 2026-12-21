@@ -40,7 +40,7 @@ print(json.dumps({
  "text": "\\n".join((p.extract_text() or "") for p in reader.pages)
 }, ensure_ascii=False))
 `;
- const res=spawnSync(python,['-c',script,pdfPath],{cwd:root,encoding:'utf8',windowsHide:true});
+ const res=spawnSync(python,['-X','utf8','-c',script,pdfPath],{cwd:root,encoding:'utf8',windowsHide:true});
  assert.equal(res.status,0,`pypdf đọc PDF thất bại: ${res.stderr||res.stdout}`);
  return JSON.parse(res.stdout.trim());
 }
@@ -272,12 +272,12 @@ test('Đợt 4 E2E Chrome + FastAPI: Dẫn hướng lời giải, giữ nháp kh
   await page.goto(`${base}/?view=workspace`,{waitUntil:'domcontentloaded'});
   await page.locator('.paper .question').first().waitFor({state:'visible',timeout:15_000});
 
-  // 1. Bật chế độ Giáo viên, kiểm .q-more-actions-menu giữ đúng 3 action và mở Dẫn hướng qua consent
+  // 1. Bật chế độ Giáo viên, kiểm .q-more-actions-menu giữ đủ bốn thao tác và mở Dẫn hướng qua consent
   await page.locator('.ux-view-tabs [data-action="view-teacher"]').click();
   const moreActions=await page.locator('#q-q-g1 .q-more-actions-menu [data-action]').evaluateAll(
    els=>els.map(el=>el.dataset.action),
   );
-  assert.deepEqual(moreActions,['q-equivalent','q-change-level','q-generate-solution']);
+  assert.deepEqual(moreActions,['q-equivalent','q-change-level','q-generate-solution','q-guided-solution']);
 
   await page.locator('#q-q-g1 [data-action="q-guided-solution"]:visible').first().click();
   await page.locator('#matrix-action-consent-check').waitFor({state:'visible',timeout:10_000});
@@ -370,6 +370,10 @@ test('Đợt 4 E2E Chrome + FastAPI: Dẫn hướng lời giải, giữ nháp kh
   const kvBeforeOtherTab=await fetch(`${base}/api/kv?key=state`).then(r=>r.json());
   const bumpedState=structuredClone(kvBeforeOtherTab.value);
   bumpedState.exams[0].revision=(bumpedState.exams[0].revision||1)+1;
+  // Phạm vi lời giải chỉ khóa câu và học liệu liên quan. Đổi tiêu đề riêng vẫn hợp lệ.
+  const concurrentQuestion=bumpedState.exams[0].questions.find(q=>q.id==='q-g1');
+  concurrentQuestion.v=(concurrentQuestion.v||1)+1;
+  concurrentQuestion.explanation='Lời giải đã sửa ở thẻ khác';
   bumpedState.exams[0].title='Đề Toán Đợt 4 (tab khác vừa cập nhật)';
   const putBump=await fetch(`${base}/api/kv`,{
    method:'PUT',
@@ -444,11 +448,15 @@ test('Đợt 4 E2E Chrome + FastAPI: Dẫn hướng lời giải, giữ nháp kh
   assert.ok(stepsPaneText.includes('Bước 2 (đã duyệt): Chia hai vế cho')&&stepsPaneText.includes('thu được'));
 
   // 9. Xuất PDF Giáo viên thật & kiểm tra pypdf thấy đủ các bước lời giải vừa duyệt
-  await page.locator('[data-action="export"]:visible').first().click();
+  await page.locator('header.top [data-menu="file"]').click();
+  await page.locator('.document-menu [data-action="export"]').click();
   await page.locator('#export-print-disclosure summary').click();
   await page.locator('#export-solution-mode').selectOption('both');
   await page.locator('#dialog [data-action="export-file"][data-teacher="true"][data-format="pdf"]').click();
   const pdfLink=page.locator('#dialog .saved-export-link');
+  const consent=page.locator('#dialog [data-action="export-file"][data-confirmed="true"]');
+  await pdfLink.or(consent).first().waitFor({state:'visible',timeout:60_000});
+  if(await consent.isVisible()) await consent.click();
   await pdfLink.waitFor({state:'visible',timeout:60_000});
   const [download]=await Promise.all([
    page.waitForEvent('download',{timeout:30_000}),
