@@ -1,0 +1,754 @@
+{
+  "id": "79e5e7ab-c857-4c3c-9e0e-2faff78bbe6c",
+  "templateId": "ws-toan-12-bgd2025",
+  "title": "Đề thực nghiệm Toán 12 – Bốn phần",
+  "subject": "Toán",
+  "grade": "12",
+  "minutes": 90,
+  "school": "TRƯỜNG THPT · BẢN WORKSHOP 2026",
+  "department": "",
+  "workflowStatus": "draft",
+  "instructions": "Đề gồm 4 phần: Phần I (12 câu TNKQ nhiều lựa chọn), Phần II (4 câu Đúng/Sai a–d), Phần III (6 câu Trả lời ngắn) và Phần IV (1 câu Tự luận mở rộng). Tổng 10,0 điểm.",
+  "sample": true,
+  "fullExam": false,
+  "questions": [
+    {
+      "type": "mcq",
+      "stem": "Cho hàm số $y = x^3 - 3x + 2$. Hàm số đồng biến trên khoảng nào sau đây?",
+      "options": [
+        "$(-1; 1)$",
+        "$(-\\infty; -1)$",
+        "$(0; 2)$",
+        "$(-2; 0)$"
+      ],
+      "answer": 1,
+      "answerKnown": true,
+      "answerText": "",
+      "truthValues": [],
+      "points": 0.25,
+      "topic": "Hàm số & Đạo hàm",
+      "level": 0,
+      "explanation": "$y' = 3x^2 - 3 > 0 \\Leftrightarrow x < -1$ hoặc $x > 1$.",
+      "rubric": [],
+      "id": "a84b1b22-c159-4cf7-8fa5-4a9cf0603019",
+      "v": 1,
+      "check": null,
+      "source": {
+        "docId": "2f54636a-acc2-4125-99fd-c8f0f241df78",
+        "location": "Khung đề minh họa Toán 12 · Cấu trúc BGD 2025"
+      }
+    },
+    {
+      "type": "mcq",
+      "stem": "Đường tiệm cận ngang của đồ thị hàm số $y = \\frac{2x - 1}{x + 3}$ là đường thẳng nào?",
+      "options": [
+        "$y = 2$",
+        "$y = -3$",
+        "$x = -3$",
+        "$y = \\frac{1}{3}$"
+      ],
+      "answer": 0,
+      "answerKnown": true,
+      "answerText": "",
+      "truthValues": [],
+      "points": 0.25,
+      "topic": "Hàm số & Đạo hàm",
+      "level": 0,
+      "explanation": "$\\lim_{x \\to \\pm\\infty} \\frac{2x - 1}{x + 3} = 2$ nên tiệm cận ngang là $y = 2$.",
+      "rubric": [],
+      "id": "66d94c81-3d2d-46b6-8a82-3fa84f0da2c8",
+      "v": 1,
+      "check": null,
+      "source": {
+        "docId": "2f54636a-acc2-4125-99fd-c8f0f241df78",
+        "location": "Khung đề minh họa Toán 12 · Cấu trúc BGD 2025"
+      }
+    },
+    {
+      "type": "mcq",
+      "stem": "Giá trị lớn nhất của hàm số $f(x) = -x^2 + 4x + 1$ trên đoạn $[0; 3]$ bằng bao nhiêu?",
+      "options": [
+        "$1$",
+        "$4$",
+        "$5$",
+        "$6$"
+      ],
+      "answer": 2,
+      "answerKnown": true,
+      "answerText": "",
+      "truthValues": [],
+      "points": 0.25,
+      "topic": "Hàm số & Đạo hàm",
+      "level": 1,
+      "explanation": "$f'(x) = -2x + 4 = 0 \\Leftrightarrow x = 2 \\in [0;3]$; $f(0)=1, f(2)=5, f(3)=4 \\Rightarrow \\max = 5$.",
+      "rubric": [],
+      "id": "51d18c84-0d39-430f-9ad1-470e6d5a6ceb",
+      "v": 1,
+      "check": null,
+      "source": {
+        "docId": "2f54636a-acc2-4125-99fd-c8f0f241df78",
+        "location": "Khung đề minh họa Toán 12 · Cấu trúc BGD 2025"
+      }
+    },
+    {
+      "type": "mcq",
+      "stem": "Đồ thị hàm số $y = \\frac{x^2 + x + 1}{x - 1}$ có đường tiệm cận xiên là đường thẳng nào?",
+      "options": [
+        "$y = x + 2$",
+        "$y = x + 1$",
+        "$y = x - 2$",
+        "$y = 2x + 1$"
+      ],
+      "answer": 0,
+      "answerKnown": true,
+      "answerText": "",
+      "truthValues": [],
+      "points": 0.25,
+      "topic": "Hàm số & Đạo hàm",
+      "level": 1,
+      "explanation": "Chia đa thức: $y = x + 2 + \\frac{3}{x - 1}$, suy ra tiệm cận xiên $y = x + 2$.",
+      "rubric": [],
+      "id": "672de4b2-9c1a-4897-93bd-5a346f18108c",
+      "v": 1,
+      "check": null,
+      "source": {
+        "docId": "2f54636a-acc2-4125-99fd-c8f0f241df78",
+        "location": "Khung đề minh họa Toán 12 · Cấu trúc BGD 2025"
+      }
+    },
+    {
+      "type": "mcq",
+      "stem": "Họ tất cả các nguyên hàm của hàm số $f(x) = 3x^2 + \\cos x$ là:",
+      "options": [
+        "$x^3 + \\sin x + C$",
+        "$x^3 - \\sin x + C$",
+        "$6x - \\sin x + C$",
+        "$3x^3 + \\sin x + C$"
+      ],
+      "answer": 0,
+      "answerKnown": true,
+      "answerText": "",
+      "truthValues": [],
+      "points": 0.25,
+      "topic": "Nguyên hàm & Tích phân",
+      "level": 0,
+      "explanation": "$\\int (3x^2 + \\cos x)\\,dx = x^3 + \\sin x + C$.",
+      "rubric": [],
+      "id": "1ef41af1-2900-435d-a6d7-f5148bca2e30",
+      "v": 1,
+      "check": null,
+      "source": {
+        "docId": "2f54636a-acc2-4125-99fd-c8f0f241df78",
+        "location": "Khung đề minh họa Toán 12 · Cấu trúc BGD 2025"
+      }
+    },
+    {
+      "type": "mcq",
+      "stem": "Tính tích phân $I = \\int_0^2 (2x + 1)\\,dx$.",
+      "options": [
+        "$4$",
+        "$5$",
+        "$6$",
+        "$8$"
+      ],
+      "answer": 2,
+      "answerKnown": true,
+      "answerText": "",
+      "truthValues": [],
+      "points": 0.25,
+      "topic": "Nguyên hàm & Tích phân",
+      "level": 1,
+      "explanation": "$I = \\left.(x^2 + x)\\right|_0^2 = 4 + 2 = 6$.",
+      "rubric": [],
+      "id": "25e10ced-f2cc-428c-a5d9-ec8b310569f1",
+      "v": 1,
+      "check": null,
+      "source": {
+        "docId": "2f54636a-acc2-4125-99fd-c8f0f241df78",
+        "location": "Khung đề minh họa Toán 12 · Cấu trúc BGD 2025"
+      }
+    },
+    {
+      "type": "mcq",
+      "stem": "Diện tích hình phẳng giới hạn bởi đồ thị hàm số $y = x^2$, trục hoành và hai đường thẳng $x = 0, x = 3$ bằng:",
+      "options": [
+        "$3$",
+        "$6$",
+        "$9$",
+        "$27$"
+      ],
+      "answer": 2,
+      "answerKnown": true,
+      "answerText": "",
+      "truthValues": [],
+      "points": 0.25,
+      "topic": "Nguyên hàm & Tích phân",
+      "level": 1,
+      "explanation": "$S = \\int_0^3 x^2\\,dx = \\left.\\frac{x^3}{3}\\right|_0^3 = 9$.",
+      "rubric": [],
+      "id": "d5ad31c8-b02c-4bda-a23b-7de831692d15",
+      "v": 1,
+      "check": null,
+      "source": {
+        "docId": "2f54636a-acc2-4125-99fd-c8f0f241df78",
+        "location": "Khung đề minh họa Toán 12 · Cấu trúc BGD 2025"
+      }
+    },
+    {
+      "type": "mcq",
+      "stem": "Trong không gian $Oxyz$, cho hai điểm $A(1; -2; 3)$ và $B(3; 0; 1)$. Tọa độ vectơ $\\overrightarrow{AB}$ là:",
+      "options": [
+        "$(2; 2; -2)$",
+        "$(4; -2; 4)$",
+        "$(-2; -2; 2)$",
+        "$(2; -2; -2)$"
+      ],
+      "answer": 0,
+      "answerKnown": true,
+      "answerText": "",
+      "truthValues": [],
+      "points": 0.25,
+      "topic": "Hình học Oxyz",
+      "level": 0,
+      "explanation": "$\\overrightarrow{AB} = (3-1; 0-(-2); 1-3) = (2; 2; -2)$.",
+      "rubric": [],
+      "id": "6a97bce8-93c8-4d45-9964-67d758969e63",
+      "v": 1,
+      "check": null,
+      "source": {
+        "docId": "2f54636a-acc2-4125-99fd-c8f0f241df78",
+        "location": "Khung đề minh họa Toán 12 · Cấu trúc BGD 2025"
+      }
+    },
+    {
+      "type": "mcq",
+      "stem": "Trong không gian $Oxyz$, một vectơ pháp tuyến của mặt phẳng $(P): 2x - y + 3z - 5 = 0$ là:",
+      "options": [
+        "$\\vec{n} = (2; -1; 3)$",
+        "$\\vec{n} = (2; 1; 3)$",
+        "$\\vec{n} = (2; -1; -5)$",
+        "$\\vec{n} = (-1; 3; -5)$"
+      ],
+      "answer": 0,
+      "answerKnown": true,
+      "answerText": "",
+      "truthValues": [],
+      "points": 0.25,
+      "topic": "Hình học Oxyz",
+      "level": 0,
+      "explanation": "Hệ số trước $x, y, z$ lần lượt là $(2; -1; 3)$.",
+      "rubric": [],
+      "id": "a18ef378-341f-4e03-a194-fa6c165a6d20",
+      "v": 1,
+      "check": null,
+      "source": {
+        "docId": "2f54636a-acc2-4125-99fd-c8f0f241df78",
+        "location": "Khung đề minh họa Toán 12 · Cấu trúc BGD 2025"
+      }
+    },
+    {
+      "type": "mcq",
+      "stem": "Trong không gian $Oxyz$, mặt cầu $(S): (x - 1)^2 + (y + 2)^2 + z^2 = 9$ có tâm $I$ và bán kính $R$ là:",
+      "options": [
+        "$I(1; -2; 0), R = 3$",
+        "$I(-1; 2; 0), R = 3$",
+        "$I(1; -2; 0), R = 9$",
+        "$I(1; 2; 0), R = 3$"
+      ],
+      "answer": 0,
+      "answerKnown": true,
+      "answerText": "",
+      "truthValues": [],
+      "points": 0.25,
+      "topic": "Hình học Oxyz",
+      "level": 1,
+      "explanation": "Tâm $I(1; -2; 0)$ và bán kính $R = \\sqrt{9} = 3$.",
+      "rubric": [],
+      "id": "fab4cdb7-64fd-4934-85a0-88f63f8a6867",
+      "v": 1,
+      "check": null,
+      "source": {
+        "docId": "2f54636a-acc2-4125-99fd-c8f0f241df78",
+        "location": "Khung đề minh họa Toán 12 · Cấu trúc BGD 2025"
+      }
+    },
+    {
+      "type": "mcq",
+      "stem": "Khoảng biến thiên của mẫu số liệu ghép nhóm có nhóm đầu $[10; 20)$ và nhóm cuối $[50; 60)$ bằng:",
+      "options": [
+        "$40$",
+        "$50$",
+        "$60$",
+        "$10$"
+      ],
+      "answer": 1,
+      "answerKnown": true,
+      "answerText": "",
+      "truthValues": [],
+      "points": 0.25,
+      "topic": "Thống kê & Xác suất",
+      "level": 0,
+      "explanation": "Khoảng biến thiên $R = u_{k+1} - u_1 = 60 - 10 = 50$.",
+      "rubric": [],
+      "id": "09cd25fa-bb17-4f76-b2cf-43dcc414cdd3",
+      "v": 1,
+      "check": null,
+      "source": {
+        "docId": "2f54636a-acc2-4125-99fd-c8f0f241df78",
+        "location": "Khung đề minh họa Toán 12 · Cấu trúc BGD 2025"
+      }
+    },
+    {
+      "type": "mcq",
+      "stem": "Cho hai biến cố $A, B$ với $P(B) = 0{,}5$ và $P(A \\cap B) = 0{,}2$. Xác suất có điều kiện $P(A \\mid B)$ bằng:",
+      "options": [
+        "$0{,}1$",
+        "$0{,}25$",
+        "$0{,}4$",
+        "$0{,}7$"
+      ],
+      "answer": 2,
+      "answerKnown": true,
+      "answerText": "",
+      "truthValues": [],
+      "points": 0.25,
+      "topic": "Thống kê & Xác suất",
+      "level": 1,
+      "explanation": "$P(A \\mid B) = \\frac{P(A \\cap B)}{P(B)} = \\frac{0{,}2}{0{,}5} = 0{,}4$.",
+      "rubric": [],
+      "id": "7455e3dc-dd25-45f8-acf2-1b78fe35dcde",
+      "v": 1,
+      "check": null,
+      "source": {
+        "docId": "2f54636a-acc2-4125-99fd-c8f0f241df78",
+        "location": "Khung đề minh họa Toán 12 · Cấu trúc BGD 2025"
+      }
+    },
+    {
+      "type": "truefalse",
+      "stem": "Cho hàm số $f(x) = x^3 - 3x^2 + 2$. Xét tính đúng/sai của các mệnh đề sau:",
+      "options": [
+        "a) Đạo hàm của hàm số là $f'(x) = 3x^2 - 6x$.",
+        "b) Hàm số đạt cực đại tại $x = 0$ với $f(0) = 2$.",
+        "c) Hàm số đồng biến trên khoảng $(0; 2)$.",
+        "d) Tiếp tuyến của đồ thị tại điểm $M(1; 0)$ có hệ số góc bằng $-3$."
+      ],
+      "answer": null,
+      "answerKnown": true,
+      "answerText": "",
+      "truthValues": [
+        true,
+        true,
+        false,
+        true
+      ],
+      "points": 1,
+      "topic": "Hàm số & Đạo hàm",
+      "level": 1,
+      "explanation": "a) Đúng ($f'(x)=3x^2-6x$). b) Đúng ($f'(x)$ đổi dấu $+$ sang $-$ qua $0$). c) Sai (nghịch biến trên $(0;2)$). d) Đúng ($f'(1)=-3$).",
+      "rubric": [],
+      "id": "ecd7c361-b25f-477c-9ab7-ee5ff4aed3ae",
+      "v": 1,
+      "check": null,
+      "source": {
+        "docId": "2f54636a-acc2-4125-99fd-c8f0f241df78",
+        "location": "Khung đề minh họa Toán 12 · Cấu trúc BGD 2025"
+      }
+    },
+    {
+      "type": "truefalse",
+      "stem": "Một chất điểm chuyển động thẳng với vận tốc $v(t) = 3t^2 - 6t + 5$ (m/s), trong đó $t \\ge 0$ tính bằng giây. Xét các khẳng định sau:",
+      "options": [
+        "a) Vận tốc ban đầu tại $t = 0$ là $5\\text{ m/s}$.",
+        "b) Gia tốc của chất điểm tại thời điểm $t$ là $a(t) = 6t - 6\\text{ (m/s}^2\\text{)}$.",
+        "c) Quãng đường đi được trong $2$ giây đầu tiên là $6\\text{ m}$.",
+        "d) Chất điểm đạt vận tốc nhỏ nhất bằng $2\\text{ m/s}$ tại $t = 1\\text{ s}$."
+      ],
+      "answer": null,
+      "answerKnown": true,
+      "answerText": "",
+      "truthValues": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "points": 1,
+      "topic": "Nguyên hàm & Tích phân",
+      "level": 2,
+      "explanation": "a) $v(0)=5$ Đúng. b) $a(t)=v'(t)=6t-6$ Đúng. c) $v(t)=3(t-1)^2+2>0$, $s=\\int_0^2(3t^2-6t+5)dt=[t^3-3t^2+5t]_0^2=8-12+10=6$ Đúng. d) $\\min v = v(1) = 2$ Đúng.",
+      "rubric": [],
+      "id": "157d7b5d-4bad-4751-b441-f304eccc6801",
+      "v": 1,
+      "check": null,
+      "source": {
+        "docId": "2f54636a-acc2-4125-99fd-c8f0f241df78",
+        "location": "Khung đề minh họa Toán 12 · Cấu trúc BGD 2025"
+      }
+    },
+    {
+      "type": "truefalse",
+      "stem": "Trong không gian $Oxyz$, cho mặt phẳng $(P): x + 2y - 2z + 3 = 0$ và điểm $M(1; 0; 2)$. Xét các khẳng định sau:",
+      "options": [
+        "a) Vectơ $\\vec{n} = (1; 2; -2)$ là một vectơ pháp tuyến của $(P)$.",
+        "b) Điểm $M$ thuộc mặt phẳng $(P)$.",
+        "c) Khoảng cách từ $M$ đến $(P)$ bằng $0$.",
+        "d) Đường thẳng đi qua $M$ và vuông góc với $(P)$ có vectơ chỉ phương $\\vec{u} = (1; 2; -2)$."
+      ],
+      "answer": null,
+      "answerKnown": true,
+      "answerText": "",
+      "truthValues": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "points": 1,
+      "topic": "Hình học Oxyz",
+      "level": 2,
+      "explanation": "Thay $M(1;0;2)$ vào $(P)$: $1 + 0 - 4 + 3 = 0$, nên $M \\in (P)$ và $d(M,(P))=0$. Cả 4 ý đều Đúng.",
+      "rubric": [],
+      "id": "0318f468-18b6-42cc-a48f-34a15896af40",
+      "v": 1,
+      "check": null,
+      "source": {
+        "docId": "2f54636a-acc2-4125-99fd-c8f0f241df78",
+        "location": "Khung đề minh họa Toán 12 · Cấu trúc BGD 2025"
+      }
+    },
+    {
+      "type": "truefalse",
+      "stem": "Một xưởng có hai dây chuyền I và II sản xuất lần lượt $60\\%$ và $40\\%$ tổng số sản phẩm. Tỉ lệ sản phẩm đạt chuẩn của dây chuyền I là $95\\%$, của dây chuyền II là $90\\%$. Chọn ngẫu nhiên 1 sản phẩm từ kho:",
+      "options": [
+        "a) Xác suất sản phẩm do dây chuyền I sản xuất là $0{,}6$.",
+        "b) Xác suất sản phẩm đạt chuẩn biết nó thuộc dây chuyền II là $0{,}9$.",
+        "c) Xác suất sản phẩm được chọn đạt chuẩn là $0{,}93$.",
+        "d) Biết sản phẩm đạt chuẩn, xác suất để nó thuộc dây chuyền I lớn hơn $0{,}65$."
+      ],
+      "answer": null,
+      "answerKnown": true,
+      "answerText": "",
+      "truthValues": [
+        true,
+        true,
+        true,
+        false
+      ],
+      "points": 1,
+      "topic": "Thống kê & Xác suất",
+      "level": 1,
+      "explanation": "c) $P(C)=0{,}6\\cdot 0{,}95+0{,}4\\cdot 0{,}90=0{,}57+0{,}36=0{,}93$ Đúng. d) $P(I\\mid C)=0{,}57/0{,}93 \\approx 0{,}613 < 0{,}65$ nên Sai.",
+      "rubric": [],
+      "id": "7f9661ef-fe02-4337-acb3-11cbe71b7880",
+      "v": 1,
+      "check": null,
+      "source": {
+        "docId": "2f54636a-acc2-4125-99fd-c8f0f241df78",
+        "location": "Khung đề minh họa Toán 12 · Cấu trúc BGD 2025"
+      }
+    },
+    {
+      "type": "short",
+      "stem": "Tìm giá trị nhỏ nhất của hàm số $y = x + \\frac{4}{x}$ trên khoảng $(0; +\\infty)$.",
+      "options": [],
+      "answer": null,
+      "answerKnown": true,
+      "answerText": "4",
+      "truthValues": [],
+      "points": 0.25,
+      "topic": "Ứng dụng thực tiễn Toán 12",
+      "level": 1,
+      "explanation": "Theo bất đẳng thức AM–GM: $x + \\frac{4}{x} \\ge 2\\sqrt{4} = 4$, dấu bằng tại $x = 2$.",
+      "rubric": [],
+      "id": "86c274ad-2e20-408b-ac26-d779b4105517",
+      "v": 1,
+      "check": null,
+      "source": {
+        "docId": "2f54636a-acc2-4125-99fd-c8f0f241df78",
+        "location": "Khung đề minh họa Toán 12 · Cấu trúc BGD 2025"
+      }
+    },
+    {
+      "type": "short",
+      "stem": "Tính tích phân $\\int_1^3 (2x - 1)\\,dx$.",
+      "options": [],
+      "answer": null,
+      "answerKnown": true,
+      "answerText": "6",
+      "truthValues": [],
+      "points": 0.25,
+      "topic": "Ứng dụng thực tiễn Toán 12",
+      "level": 1,
+      "explanation": "$[x^2 - x]_1^3 = (9-3) - (1-1) = 6$.",
+      "rubric": [],
+      "id": "bfeac847-886b-4386-a6e6-afa4121c6910",
+      "v": 1,
+      "check": null,
+      "source": {
+        "docId": "2f54636a-acc2-4125-99fd-c8f0f241df78",
+        "location": "Khung đề minh họa Toán 12 · Cấu trúc BGD 2025"
+      }
+    },
+    {
+      "type": "short",
+      "stem": "Trong không gian $Oxyz$, tính khoảng cách từ điểm $A(2; -1; 2)$ đến gốc tọa độ $O$.",
+      "options": [],
+      "answer": null,
+      "answerKnown": true,
+      "answerText": "3",
+      "truthValues": [],
+      "points": 0.25,
+      "topic": "Ứng dụng thực tiễn Toán 12",
+      "level": 2,
+      "explanation": "$OA = \\sqrt{2^2 + (-1)^2 + 2^2} = \\sqrt{9} = 3$.",
+      "rubric": [],
+      "id": "269c6921-84a6-4e4c-9ad1-03f4529b2321",
+      "v": 1,
+      "check": null,
+      "source": {
+        "docId": "2f54636a-acc2-4125-99fd-c8f0f241df78",
+        "location": "Khung đề minh họa Toán 12 · Cấu trúc BGD 2025"
+      }
+    },
+    {
+      "type": "short",
+      "stem": "Một hộp có $5$ bi đỏ và $3$ bi xanh. Lấy ngẫu nhiên lần lượt $2$ bi không hoàn lại. Tính xác suất để cả $2$ bi đều màu đỏ (viết dạng phân số tối giản).",
+      "options": [],
+      "answer": null,
+      "answerKnown": true,
+      "answerText": "5/14",
+      "truthValues": [],
+      "points": 0.25,
+      "topic": "Ứng dụng thực tiễn Toán 12",
+      "level": 2,
+      "explanation": "$P = \\frac{5}{8} \\cdot \\frac{4}{7} = \\frac{20}{56} = \\frac{5}{14}$.",
+      "rubric": [],
+      "id": "b2633d8d-85a2-410a-8bf2-bf5beeb1b7b9",
+      "v": 1,
+      "check": null,
+      "source": {
+        "docId": "2f54636a-acc2-4125-99fd-c8f0f241df78",
+        "location": "Khung đề minh họa Toán 12 · Cấu trúc BGD 2025"
+      }
+    },
+    {
+      "type": "short",
+      "stem": "Tính thể tích khối tròn xoay tạo thành khi quay hình phẳng giới hạn bởi $y = \\sqrt{x}$, $y = 0$, $x = 0$, $x = 4$ quanh trục $Ox$ theo đơn vị $\\pi$ (chỉ nhập hệ số trước $\\pi$).",
+      "options": [],
+      "answer": null,
+      "answerKnown": true,
+      "answerText": "8",
+      "truthValues": [],
+      "points": 0.25,
+      "topic": "Ứng dụng thực tiễn Toán 12",
+      "level": 2,
+      "explanation": "$V = \\pi \\int_0^4 x\\,dx = \\pi \\cdot \\left.\\frac{x^2}{2}\\right|_0^4 = 8\\pi$. Hệ số là $8$.",
+      "rubric": [],
+      "id": "7e768368-d7fd-42a3-b964-d908106561b6",
+      "v": 1,
+      "check": null,
+      "source": {
+        "docId": "2f54636a-acc2-4125-99fd-c8f0f241df78",
+        "location": "Khung đề minh họa Toán 12 · Cấu trúc BGD 2025"
+      }
+    },
+    {
+      "type": "short",
+      "stem": "Một bể chứa hình hộp chữ nhật không nắp có đáy là hình vuông cạnh $x$ (m) và thể tích $32\\text{ m}^3$. Tìm $x$ để diện tích toàn phần cần xây là nhỏ nhất.",
+      "options": [],
+      "answer": null,
+      "answerKnown": true,
+      "answerText": "4",
+      "truthValues": [],
+      "points": 0.25,
+      "topic": "Ứng dụng thực tiễn Toán 12",
+      "level": 3,
+      "explanation": "Chiều cao $h = 32/x^2$. Diện tích $S(x) = x^2 + 4xh = x^2 + \\frac{128}{x}$. $S'(x) = 2x - \\frac{128}{x^2} = 0 \\Leftrightarrow x^3 = 64 \\Leftrightarrow x = 4$.",
+      "rubric": [],
+      "id": "d53d7c35-68e4-40d5-a3e9-147e37329329",
+      "v": 1,
+      "check": null,
+      "source": {
+        "docId": "2f54636a-acc2-4125-99fd-c8f0f241df78",
+        "location": "Khung đề minh họa Toán 12 · Cấu trúc BGD 2025"
+      }
+    },
+    {
+      "type": "essay",
+      "stem": "Cho hàm số $y = x^3 - 3mx^2 + 3(m^2 - 1)x$.\na) Khảo sát sự biến thiên và tìm cực trị của hàm số khi $m = 1$.\nb) Gọi $A,B$ là hai điểm cực trị của đồ thị. Khi $m$ thay đổi trên $\\mathbb{R}$, khoảng cách từ $O$ đến đường thẳng $AB$ có giá trị lớn nhất không? Giải thích.",
+      "options": [],
+      "answer": null,
+      "answerKnown": false,
+      "answerText": "",
+      "truthValues": [],
+      "points": 1.5,
+      "topic": "Tối ưu hóa & Biện luận tham số",
+      "level": 3,
+      "explanation": "a) Khi $m=1$, $y=x^3-3x^2$ và $y'=3x(x-2)$. Hàm số đồng biến trên $(-\\infty,0)$ và $(2,+\\infty)$, nghịch biến trên $(0,2)$. Cực đại tại $(0,0)$ và cực tiểu tại $(2,-4)$.\nb) Đặt $t=x-m$, ta có $y=t^3-3t+m^3-3m$. Đạo hàm $3(t^2-1)$ đổi dấu tại $t=-1$ và $t=1$. Ở hai điểm này, $t^3=t$, nên $y=-2x+m^3-m$. Do đó $AB:2x+y-m^3+m=0$. Khoảng cách $d(O,AB)=|m^3-m|/\\sqrt{5}$ tăng không giới hạn khi $m$ tiến đến dương vô cực. Vậy khoảng cách không có giá trị lớn nhất.",
+      "rubric": [
+        {
+          "text": "Xét đúng dấu đạo hàm, khoảng đơn điệu và hai cực trị khi $m=1$.",
+          "points": 0.5
+        },
+        {
+          "text": "Chứng minh hàm số luôn có hai điểm cực trị $x_1 = m-1, x_2 = m+1$ với mọi $m \\in \\mathbb{R}$",
+          "points": 0.5
+        },
+        {
+          "text": "Lập đúng phương trình đường thẳng qua hai cực trị, tính khoảng cách và chứng minh không có giá trị lớn nhất.",
+          "points": 0.5
+        }
+      ],
+      "id": "77f8deb3-7b83-4385-ba55-d28ff7545e3e",
+      "v": 2,
+      "check": null,
+      "source": {
+        "docId": "2f54636a-acc2-4125-99fd-c8f0f241df78",
+        "location": "Khung đề minh họa Toán 12 · Cấu trúc BGD 2025"
+      }
+    }
+  ],
+  "docs": [
+    {
+      "id": "2f54636a-acc2-4125-99fd-c8f0f241df78",
+      "name": "Khung đề minh họa Toán 12 · Cấu trúc BGD 2025",
+      "kind": "text",
+      "version": 1,
+      "sample": true,
+      "text": "CẤU TRÚC ĐỀ THI TỐT NGHIỆP THPT TỪ 2025 — MÔN TOÁN 12\n\n[Chuyên đề 1] Ứng dụng đạo hàm để khảo sát và vẽ đồ thị hàm số.\n[Chuyên đề 2] Vectơ và hệ tọa độ trong không gian Oxyz.\n[Chuyên đề 3] Nguyên hàm, tích phân và ứng dụng hình học.\n[Chuyên đề 4] Các số đặc trưng đo mức độ phân tán của mẫu số liệu ghép nhóm & Xác suất có điều kiện.",
+      "pages": [
+        {
+          "number": 1,
+          "text": "CẤU TRÚC ĐỀ THI TỐT NGHIỆP THPT TỪ 2025 — MÔN TOÁN 12\n\n[Chuyên đề 1] Ứng dụng đạo hàm để khảo sát và vẽ đồ thị hàm số.\n[Chuyên đề 2] Vectơ và hệ tọa độ trong không gian Oxyz.\n[Chuyên đề 3] Nguyên hàm, tích phân và ứng dụng hình học.\n[Chuyên đề 4] Các số đặc trưng đo mức độ phân tán của mẫu số liệu ghép nhóm & Xác suất có điều kiện."
+        }
+      ]
+    }
+  ],
+  "data": [],
+  "matrix": [
+    {
+      "topic": "Hàm số & Đạo hàm",
+      "type": "mcq",
+      "targets": [
+        2,
+        2,
+        0,
+        0
+      ],
+      "points": 0.25
+    },
+    {
+      "topic": "Nguyên hàm & Tích phân",
+      "type": "mcq",
+      "targets": [
+        1,
+        2,
+        0,
+        0
+      ],
+      "points": 0.25
+    },
+    {
+      "topic": "Hình học Oxyz",
+      "type": "mcq",
+      "targets": [
+        2,
+        1,
+        0,
+        0
+      ],
+      "points": 0.25
+    },
+    {
+      "topic": "Thống kê & Xác suất",
+      "type": "mcq",
+      "targets": [
+        1,
+        1,
+        0,
+        0
+      ],
+      "points": 0.25
+    },
+    {
+      "topic": "Hàm số & Đạo hàm",
+      "type": "truefalse",
+      "targets": [
+        0,
+        1,
+        0,
+        0
+      ],
+      "points": 1
+    },
+    {
+      "topic": "Nguyên hàm & Tích phân",
+      "type": "truefalse",
+      "targets": [
+        0,
+        0,
+        1,
+        0
+      ],
+      "points": 1
+    },
+    {
+      "topic": "Hình học Oxyz",
+      "type": "truefalse",
+      "targets": [
+        0,
+        0,
+        1,
+        0
+      ],
+      "points": 1
+    },
+    {
+      "topic": "Thống kê & Xác suất",
+      "type": "truefalse",
+      "targets": [
+        0,
+        1,
+        0,
+        0
+      ],
+      "points": 1
+    },
+    {
+      "topic": "Ứng dụng thực tiễn Toán 12",
+      "type": "short",
+      "targets": [
+        0,
+        2,
+        3,
+        1
+      ],
+      "points": 0.25
+    },
+    {
+      "topic": "Tối ưu hóa & Biện luận tham số",
+      "type": "essay",
+      "targets": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "points": 1.5
+    }
+  ],
+  "matrixConfirmed": false,
+  "quote": {
+    "text": "",
+    "chosen": null,
+    "versions": []
+  },
+  "appliedPrefs": [],
+  "chat": [],
+  "history": [],
+  "undo": [],
+  "redo": [],
+  "revision": 2,
+  "updated": 1797522433761
+}

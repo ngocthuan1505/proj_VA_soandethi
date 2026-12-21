@@ -9,7 +9,7 @@ Các dòng dưới đây chỉ rõ phần đã quan sát khi lập báo cáo. V�
 UC01 & search.py, tim.log và test\_\allowbreak{}be03\_\allowbreak{}page\_\allowbreak{}lock\_\allowbreak{}and\_\allowbreak{}curriculum.py. Đúng trang đầu 12/\allowbreak{}12. & Thử cách diễn đạt xa nguồn và trang OCR có ký hiệu sai.\\\addlinespace[2pt]
 UC02 & BE09 lưu và đọc lại 108 ô. Có trường hợp 34 đơn vị đếm cho 22 câu. & Tách phần chép tay trong fixture khỏi độ chính xác đọc ảnh thực.\\\addlinespace[2pt]
 UC03 & Ảnh thư viện và ảnh mẫu định kỳ 21 câu. Mẫu bốn phần được kiểm độc lập qua JSON. & Không tự suy ra 23 câu là cấu trúc chính thức.\\\addlinespace[2pt]
-UC04 & Biên bản BE07 ghi cả lô dừng và lô sinh đủ, có số giây và nguồn câu. & Chạy lại với dịch vụ được cấp quyền để đo bản main 0d33bf6.\\\addlinespace[2pt]
+UC04 & Biên bản BE07 ghi cả lô dừng và lô sinh đủ, có số giây và nguồn câu. & Chạy lại với dịch vụ được cấp quyền để đo bản main 93db779.\\\addlinespace[2pt]
 UC05 & BE02, BE06 và mẫu đối chứng hai chiều. Có kiểm riêng cho trường hợp chưa chắc chắn. & Giáo viên phân xử bất đồng về nội dung.\\\addlinespace[2pt]
 UC06 & test\_\allowbreak{}poc\_\allowbreak{}scoped\_\allowbreak{}patch.py kiểm thay đổi công thức, ô bảng và vùng chọn. & Rà trên tài liệu lớn, nhiều ảnh và bảng lồng nhau.\\\addlinespace[2pt]
 UC07 & Kiểm từ chối khi thay đổi bản nguồn, kiểm quyền và phiên trong test\_\allowbreak{}security\_\allowbreak{}and\_\allowbreak{}contracts.py. & Thử xung đột dài qua hai máy và mất mạng.\\\addlinespace[2pt]
@@ -19,4 +19,4 @@ UC10 & OMR từ 08d1c7d gồm 40 câu lựa chọn, 4 đúng/\allowbreak{}sai v�
 \bottomrule\end{tabular}\par\endgroup
 \tieude{Cách đọc bằng chứng}
 Các ca UC01–UC10 kiểm những phần khác nhau của quy trình. Để tái lập, chạy search.py cho UC01, demo.py cho UC08–09 và doi-chieu.py cho UC06 từ thư mục backend. Mẫu định kỳ 21 câu trong thư viện, đề thực nghiệm 23 câu, bộ kiểm in 25 câu và phiếu OMR 50 câu dùng bốn bộ dữ liệu riêng.\par
-Trong lượt đối chiếu đề xuất, bộ giải chọn B trong khi bản nháp chọn A. Dịch vụ trả HTTP 409 và giữ nguyên đề. Phép kiểm nội dung thông báo vẫn thất bại. Phụ lục C phân tách lỗi này với lỗi giao diện và lỗi môi trường thử.\par
+Trong lượt đối chiếu đề xuất, bộ giải chọn B trong khi bản nháp chọn A. Dịch vụ trả HTTP 409 và giữ nguyên đề. Thông báo nêu cả hai nhãn để giáo viên xác định câu cần rà. Phụ lục C trình bày cách kiểm tra bản sửa.\par

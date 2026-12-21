@@ -24,9 +24,6 @@ Trong phép đo chương 7, nhóm dùng sáu đoạn tự viết về Toán, m�
 \muc{Lập chỉ mục và xếp hạng}
 Trong hybrid\_\allowbreak{}retrieval.py, văn bản được xử lý theo trang. Kích thước đoạn mặc định là 420 ký tự, hai đoạn kế tiếp chồng lấp 80 ký tự và điểm cắt ưu tiên khoảng trắng. Khi cụm “vectơ pháp tuyến” rơi sát ranh giới, vùng chồng lấp giúp giữ cụm từ trong một đoạn. Đổi lại, một truy vấn có thể nhận hai đoạn gần giống nhau.\par
 Sau khi giới hạn phạm vi, bộ tìm kiếm tính BM25 bằng Python và dùng điểm SQLite FTS5 khi có đủ tín hiệu. Ngoài điểm từ khóa, mã còn xét tỷ lệ từ truy vấn xuất hiện trong đoạn, khớp cụm và mức tương đồng giữa các nhóm ba ký tự. Cách kết hợp hỗ trợ truy vấn tiếng Việt có khác biệt về dấu và cách viết [9]. Hình~\ref{fig:truy-xuat-hoc-lieu} mô tả đường đi từ lập chỉ mục đến trả đoạn nguồn.\par
-\anh[fig:truy-xuat-hoc-lieu]{0.99}{03-truy-xuat-hoc-lieu.pdf}{Luồng tạo chỉ mục, lọc phạm vi và xếp hạng học liệu.}
-\clearpage
-\cochu
 \begin{thuattoan}{1}{Tìm $k$ đoạn trong đúng phạm vi}
 \buoc{0em}{$A\leftarrow$ các đoạn đúng chủ sở hữu, tài liệu, phiên bản và trang}
 \buoc{0em}{$V\leftarrow$ các biến thể truy vấn đã chuẩn hóa}

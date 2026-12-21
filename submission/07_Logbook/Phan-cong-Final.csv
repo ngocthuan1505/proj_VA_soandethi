@@ -1,0 +1,57 @@
+Mã,Việc cần làm,Trạng thái,Người nhận (@GitHub),Reviewer,Đợt,Commit trích từ liên kết
+QA01,Phân loại từng lỗi PC trước khi sửa,Hoàn thành,@ngocthuan1505,@fiiwk21,0,ae229a8
+BE01,Sửa và kiểm xuất PDF đơn và gói mã đề,Hoàn thành,@fiiwk21,@ngocthuan1505,0,c216397
+BE02,Sửa kết luận giải độc lập gây hiểu sai,Hoàn thành,@fiiwk21,@ngocthuan1505,0,bb1a26e
+QA02,Truy vết góp ý và bằng chứng Workshop đã có,Hoàn thành,@fiiwk21,@ngocthuan1505,0,7e510f0
+UI01,Đọc hai lời giải và duyệt một câu,Hoàn thành,@ngocthuan1505,@fiiwk21,1,bd3501e
+UI02,"Khung trợ lý, nguồn và toolbar trên PC",Hoàn thành,@ngocthuan1505,@fiiwk21,1,330071e
+UI03,"Chia sẻ, gọn nút và đồng bộ ba màn hình",Hoàn thành,@ngocthuan1505,@fiiwk21,1,fdc1c4e
+UI04,Điều hướng và Undo ở biên câu,Hoàn thành,@ngocthuan1505,@fiiwk21,1,bd3501e
+BE03,Nguồn theo trang và phạm vi chương trình,Hoàn thành,cyan-cpu,@ngocthuan1505,1,
+UI05,Mở đúng đoạn nguồn từ từng câu,Hoàn thành,@ngocthuan1505,@fiiwk21,1,c188836
+BE04,Rubric nhận thức và barem tự luận mở,Hoàn thành,@ngocthuan1505,@fiiwk21,1,211fb14
+BE05,Định tuyến theo vai trò và bốn tầng,Hoàn thành,@ngocthuan1505,@fiiwk21,1,8f39607
+BE06,Kiểm chéo hai chiều trên dịch vụ thật,Hoàn thành,@ngocthuan1505,@fiiwk21,2,e663bb6
+BE07,Rút thời gian sinh đề và chặn vòng lặp,Hoàn thành,@ngocthuan1505,@fiiwk21,2,50569a7
+UI06,Tiến trình sống và gợi ý theo câu đang chọn,Hoàn thành,@ngocthuan1505,@fiiwk21,2,c35168c
+BE08,"Đối chiếu Word, PDF, TEX và sửa L06",Hoàn thành,@ngocthuan1505,@fiiwk21,1,0df449f
+QA03,Chặn rò đáp án mọi đầu ra học sinh,Hoàn thành,@ngocthuan1505,@fiiwk21,2,caa6c98
+BE09,Nhập ma trận ảnh/PDF và giữ điểm duyệt,Hoàn thành,@ngocthuan1505,@fiiwk21,2,ba6f2fc
+BE10,Cảnh báo trùng và kiểm đề Toán khó,Hoàn thành,@ngocthuan1505,@fiiwk21,2,86e91b2
+BE11,Xuất Moodle XML cho giáo viên,Hoàn thành,@ngocthuan1505,@fiiwk21,3,d8af7e5
+QA04,Tải đồng thời và máy chủ lớp học,Hoàn thành,@ngocthuan1505,@fiiwk21,2,59abf0a
+BE12,Bật app sạch và rà phụ thuộc,Hoàn thành,@ngocthuan1505,@fiiwk21,0,73a1e01
+QA05,Đối chiếu CT-01 đến CT-06 và chốt báo cáo,Hoàn thành,@ngocthuan1505,@fiiwk21,3,a23fcaf
+INT,Ghép hai nhánh và phát bản PC cho tester,Hoàn thành,@ngocthuan1505,@fiiwk21,3,7f7c4f0
+LOP01,Học liệu và nghiệm thu tất cả môn lớp 1,Hoàn thành,@ngocthuan1505,@fiiwk21,2,9ec8ed5
+LOP02,Học liệu và nghiệm thu tất cả môn lớp 2,Hoàn thành,@ngocthuan1505,@fiiwk21,2,9ec8ed5
+LOP03,Học liệu và nghiệm thu tất cả môn lớp 3,Hoàn thành,@ngocthuan1505,@fiiwk21,2,9ec8ed5
+LOP04,Học liệu và nghiệm thu tất cả môn lớp 4,Hoàn thành,@ngocthuan1505,@fiiwk21,2,9ec8ed5
+LOP05,Học liệu và nghiệm thu tất cả môn lớp 5,Hoàn thành,@ngocthuan1505,@fiiwk21,2,9ec8ed5
+LOP06,Học liệu và nghiệm thu tất cả môn lớp 6,Hoàn thành,@ngocthuan1505,@fiiwk21,2,9ec8ed5
+LOP07,Học liệu và nghiệm thu tất cả môn lớp 7,Hoàn thành,@ngocthuan1505,@fiiwk21,2,9ec8ed5
+LOP08,Học liệu và nghiệm thu tất cả môn lớp 8,Hoàn thành,@ngocthuan1505,@fiiwk21,2,9ec8ed5
+LOP09,Học liệu và nghiệm thu tất cả môn lớp 9,Hoàn thành,@ngocthuan1505,@fiiwk21,2,9ec8ed5
+LOP10,Học liệu và nghiệm thu tất cả môn lớp 10,Hoàn thành,@ngocthuan1505,@fiiwk21,2,9ec8ed5
+LOP11,Học liệu và nghiệm thu tất cả môn lớp 11,Hoàn thành,@ngocthuan1505,@fiiwk21,2,9ec8ed5
+LOP12,Học liệu và nghiệm thu tất cả môn lớp 12,Hoàn thành,@ngocthuan1505,@fiiwk21,2,9ec8ed5
+QA06,Giáo viên dùng bản sửa theo công việc thực,Hoàn thành,@ngocthuan1505,@fiiwk21,3,78da554
+BE13,Chat trả lời theo bộ nguồn của từng lượt,Hoàn thành,@2512716757-source,@fiiwk21,2,0f3a041
+UI07,Chọn nhiều nguồn và hỏi ngay trong bàn soạn,Hoàn thành,@2512716757-source,@fiiwk21,2,0f3a041
+BE14,Tạo và lưu học liệu từ bộ nguồn đã chọn,Hoàn thành,@ngocthuan1505,@fiiwk21,2,c8a6cf6
+UI08,"Studio của đề: tạo, xem và mở lại học liệu",Hoàn thành,@ngocthuan1505,@fiiwk21,2,ebc97f6
+F06,Studio đa phương tiện: bản tóm tắt âm thanh và video,Để sau,,,Sau Final,
+F01,Di động và gộp/xóa xuyên nhiều câu,Để sau,,,Sau Final,
+F02,"Cloze nhiều ô, mẫu IELTS và audio TTS",Để sau,,,Sau Final,
+F03,Vẽ hình tương tác và gợi ý mới từ cả ngân hàng,Để sau,,,Sau Final,
+F04,Quét chấm OMR qua camera,Để sau,,,Sau Final,
+F05,Biên dịch TEX trong app và mở rộng định dạng LMS,Để sau,,,Sau Final,
+FINAL01,"AI Readiness, Lỗi sư phạm, Cầu nối Studio-Đề & Lọc trang nguồn Backend",Hoàn thành,@ngocthuan1505,@fiiwk21,,720f087
+FINAL02,"Kiểm toán sư phạm, Preflight Sửa Câu X & Moodle XML hoàn chỉnh",Hoàn thành,@ngocthuan1505,@fiiwk21,,641ece1
+FINAL03,Cô lập phạm vi trang nguồn UI07 & Studio chọn câu đưa vào đề không ghi đè,Hoàn thành,@ngocthuan1505,@fiiwk21,,2bb22d4
+FINAL04,"Chống nhảy v1->v23 khi gõ, Duyệt nhanh hàng loạt, Preflight Sửa Câu X & BE04 Rubric",Hoàn thành,@ngocthuan1505,@fiiwk21,,00b8e34
+FINAL05,"Cold-start 1 chạm trung thực, sạch jargon kỹ thuật, 4 mẫu hình học & WCAG AA Sáng/Tối",Hoàn thành,@ngocthuan1505,@fiiwk21,,67cf725
+UNSLOP01,"Tích hợp chọn lọc Unslop UI, khám phá nguồn NotebookLM/LangSearch và giải chi tiết có cấu trúc lên main",Hoàn thành,@ngocthuan1505,@fiiwk21,FINAL+,0b11fdf
+REL01,"Đóng gói Bản thử 69 từ main hợp nhất, kiểm 12 lớp SGK và xác nhận CI GitHub",Hoàn thành,@ngocthuan1505,@fiiwk21,FINAL+,8851578
+QA07,"Kiểm hồi quy luồng Tìm nguồn LangSearch, Giải chi tiết & Chốt đề trên app :4182 sau hợp nhất",Hoàn thành,@ngocthuan1505,@fiiwk21,FINAL+,1b342ae
+CT06-GV,"Khảo sát & kiểm thử thực địa >= 3 giáo viên thật cho CT-01, QA06 và CT-06",Có thể nhận,,@ngocthuan1505,FINAL+,

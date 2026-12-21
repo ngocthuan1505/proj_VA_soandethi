@@ -1,0 +1,25 @@
+Mốc,Task,Vai trò dự kiến,Đầu việc,Issue
+M1,UI-1-001,UI-1,Chốt sơ đồ màn hình và luồng kho đề/tài khoản,https://github.com/ngocthuan1505/proj_VA_soandethi/issues/1
+M1,UI-2-001,UI-2,Đặc tả editor và baseline công thức/undo/lưu,https://github.com/ngocthuan1505/proj_VA_soandethi/issues/2
+M1,UI-3-001,UI-3,"Chốt UX trợ lý, trạng thái streaming và hợp đồng mock",https://github.com/ngocthuan1505/proj_VA_soandethi/issues/3
+M1,BE-1-001,BE-1,chốt hợp đồng AI Python và quy trình GreenNode riêng,https://github.com/ngocthuan1505/proj_VA_soandethi/issues/4
+M1,BE-2-001,BE-2,Chốt API FastAPI/OpenAPI và ma trận quyền tài khoản,https://github.com/ngocthuan1505/proj_VA_soandethi/issues/5
+M1,BE-3-001,BE-3,"Thiết kế ERD, Python repository và kế hoạch migration",https://github.com/ngocthuan1505/proj_VA_soandethi/issues/6
+M1,BE-4-001,BE-4,Chốt bộ mẫu và kế hoạch import/export bằng Python,https://github.com/ngocthuan1505/proj_VA_soandethi/issues/7
+M1,BE-5-001,BE-5,Xác nhận CI Python + UI baseline và kế hoạch tích hợp,https://github.com/ngocthuan1505/proj_VA_soandethi/issues/8
+M2,UI-1-002,UI-1,"Hoàn thiện shell, kho đề và tài khoản theo hợp đồng",https://github.com/ngocthuan1505/proj_VA_soandethi/issues/9
+M2,UI-2-002,UI-2,"Hoàn thiện editor, công thức trực quan và xung đột lưu",https://github.com/ngocthuan1505/proj_VA_soandethi/issues/10
+M2,UI-3-002,UI-3,"Tích hợp trợ lý thật với preview, hủy và retry an toàn",https://github.com/ngocthuan1505/proj_VA_soandethi/issues/11
+M2,BE-1-002,BE-1,triển khai AI orchestration/validation bằng Python,https://github.com/ngocthuan1505/proj_VA_soandethi/issues/12
+M2,BE-2-002,BE-2,Triển khai API/auth/ownership và validation FastAPI,https://github.com/ngocthuan1505/proj_VA_soandethi/issues/13
+M2,BE-3-002,BE-3,Triển khai Python persistence/version và migration theo ADR,https://github.com/ngocthuan1505/proj_VA_soandethi/issues/14
+M2,BE-4-002,BE-4,Triển khai import/OCR/export do Python xử lý,https://github.com/ngocthuan1505/proj_VA_soandethi/issues/15
+M2,BE-5-002,BE-5,Triển khai job/SSE/cancel và kiểm thử tích hợp Python,https://github.com/ngocthuan1505/proj_VA_soandethi/issues/16
+M3,UI-1-003,UI-1,Nghiệm thu kho đề/tài khoản và accessibility,https://github.com/ngocthuan1505/proj_VA_soandethi/issues/17
+M3,UI-2-003,UI-2,Nghiệm thu editor đa môn và đối chiếu bản in,https://github.com/ngocthuan1505/proj_VA_soandethi/issues/18
+M3,UI-3-003,UI-3,Nghiệm thu chat/sửa vùng với lỗi và kết quả cũ,https://github.com/ngocthuan1505/proj_VA_soandethi/issues/19
+M3,BE-1-003,BE-1,Thuận nghiệm thu AI Python thật và diễn tập GreenNode,https://github.com/ngocthuan1505/proj_VA_soandethi/issues/20
+M3,BE-2-003,BE-2,Nghiệm thu auth/API và rà soát ranh giới truy cập,https://github.com/ngocthuan1505/proj_VA_soandethi/issues/21
+M3,BE-3-003,BE-3,Diễn tập khôi phục dữ liệu và kiểm migration release,https://github.com/ngocthuan1505/proj_VA_soandethi/issues/22
+M3,BE-4-003,BE-4,Nghiệm thu tài liệu và bản xuất đa môn,https://github.com/ngocthuan1505/proj_VA_soandethi/issues/23
+M3,BE-5-003,BE-5,Nghiệm thu candidate Python và báo cáo đồ án,https://github.com/ngocthuan1505/proj_VA_soandethi/issues/24

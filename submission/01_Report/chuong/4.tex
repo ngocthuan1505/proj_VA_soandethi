@@ -49,9 +49,6 @@ Với $k$ mã, $n$ câu và tổng cộng $u$ phương án, một lượt trộn
 \cochu
 \muc{Kiểm tra độc lập, sửa có giới hạn và xác nhận}
 Một câu do mô hình tạo thường đã có đáp án và lời giải. Nếu đưa nguyên văn cả hai cho bộ kiểm, phản hồi sau có thể bị dẫn dắt bởi kết quả trước. Nhóm tách nhiệm vụ giải khỏi nhiệm vụ đối chiếu. Mức độc lập được đánh giá thêm qua họ mô hình và dữ liệu đã gửi. Nghiên cứu về khả năng tự hiệu chỉnh của mô hình cho thấy cần xét cụ thể nguồn phản hồi và điều kiện đánh giá [5]. Luồng đối chiếu được tóm tắt ở Hình~\ref{fig:giai-doc-lap}.\par
-\anh[fig:giai-doc-lap]{0.98}{02-sinh-va-giai-doc-lap.pdf}{Luồng sinh ứng viên, giải độc lập và phân loại kết quả đối chiếu.}
-\clearpage
-\cochu
 \begin{thuattoan}{4}{Đối chiếu một ứng viên (rút gọn)}
 \buoc{0em}{Giữ ID, phiên bản câu và nguồn được phép dùng}
 \buoc{0em}{Gửi đề bài, phương án nếu có và nguồn cho bộ giải M06}
@@ -76,14 +73,4 @@ Với trả lời ngắn, hai biểu thức khác hình thức có thể cùng g
 \muc{Lựa chọn công nghệ}
 Python quản lý hợp đồng dữ liệu, bộ kiểm và phép trộn. FastAPI tách yêu cầu ngắn khỏi tác vụ cần theo dõi. SQLite phù hợp với phép thử dùng kho tạm và phiên bản cục bộ. JavaScript xử lý vùng chọn, công thức và xem trước trên trình duyệt. Cách phân công này giúp nhóm kiểm một thay đổi bằng dữ liệu nhỏ trước khi thử lại qua giao diện và bộ xuất.\par
 \muc{Từ phản hồi workshop đến năm đợt tích hợp}
-Bảng Nhận việc Final ghi nhận 49 trong 56 việc hoàn thành, sáu việc để sau và CT06-GV còn mở. Bảng dưới tóm tắt năm đợt sửa trước khi tích hợp tại 7f7c4f0. Trạng thái công việc và kết quả kiểm thử độc lập được theo dõi riêng.\par
-\par\begingroup\fontsize{9.8}{11.5}\selectfont\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
-\refstepcounter{table}\textbf{Bảng \thetable.} Những điểm thay đổi trong đợt Final\par\nobreak
-\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.19\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.18\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.63\linewidth-8pt\relax}}\toprule
-\bfseries Đợt & \bfseries Commit & \bfseries Thay đổi\\\midrule
-FINAL01 & 720f087 & Kiểm tra kết nối AI, lỗi sư phạm và lọc trang phía máy chủ.\\\addlinespace[2pt]
-FINAL02 & 641ece1 & Kiểm toán sư phạm, mở câu cần sửa, xuất Moodle XML.\\\addlinespace[2pt]
-FINAL03 & 2bb22d4 & Tách nguồn và thêm câu từ Studio mà vẫn giữ đề cũ.\\\addlinespace[2pt]
-FINAL04 & 00b8e34 & Hạn chế sinh phiên bản thừa, duyệt nhanh và rà barem.\\\addlinespace[2pt]
-FINAL05 & 67cf725 & Khởi động khi thiếu AI, thuật ngữ, mẫu hình và màu sắc.\\\addlinespace[2pt]
-\bottomrule\end{tabular}\par\endgroup
+Bảng Nhận việc Final ghi nhận 49 trong 56 việc hoàn thành, sáu việc để sau và CT06-GV còn mở. Bảng D.1 tóm tắt năm đợt sửa trước khi tích hợp tại 7f7c4f0. Trạng thái công việc và kết quả kiểm thử độc lập được theo dõi riêng.\par
