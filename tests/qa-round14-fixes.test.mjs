@@ -176,6 +176,8 @@ test('Round 14 Chrome + FastAPI: Tin học 12 hiện nút 2 hướng & 10/10đ, 
     await page.locator('#new-reminder-form input[name="title"]').fill('Rà đề Tin học 12 R14');
     await page.locator('#new-reminder-form button[type="submit"]').click();
     await page.locator('#dialog[open] .proactive-center-head').waitFor({state: 'visible'});
+    // Tiêu đề hiện từ bộ nhớ đệm trước khi danh sách mới tải xong.
+    await page.locator('#dialog[open] .proactive-card').filter({hasText:'Rà đề Tin học 12 R14'}).first().waitFor({state:'visible'});
     assert.match(await page.locator('#dialog .modal-body').textContent(), /Rà đề Tin học 12 R14/);
 
     assert.deepEqual(pageErrors, []);
