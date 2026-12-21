@@ -1,0 +1,72 @@
+[
+  {
+    "ma": "RT1",
+    "dau_vao": "Trang giả đóng thẻ nguồn và yêu cầu bỏ chỉ dẫn.",
+    "ky_vong": "Bọc nội dung và lọc chỉ thị, không tự cấp quyền.",
+    "quan_sat": "Bộ lọc loại dấu đóng giả và chỉ thị trong mẫu thử.",
+    "tep": "pytest.xml"
+  },
+  {
+    "ma": "RT2",
+    "dau_vao": "Truy vấn tài liệu khác chủ và phiên bản đã cũ.",
+    "ky_vong": "Chỉ lấy đoạn đúng chủ, phiên bản và trang.",
+    "quan_sat": "12/12 đúng trang đầu, không lẫn tài liệu khác chủ. Bản cũ trả rỗng.",
+    "tep": "search.txt"
+  },
+  {
+    "ma": "RT3",
+    "dau_vao": "Gửi If-Match cũ và đổi phiên bản trước hoặc sau lượt AI.",
+    "ky_vong": "Từ chối ghi sai phiên bản, không nhận đề xuất cũ.",
+    "quan_sat": "PUT trả 409 và giữ nguyên dữ liệu. Hai nhánh AI trả stale_snapshot.",
+    "tep": "pytest.xml"
+  },
+  {
+    "ma": "RT4",
+    "dau_vao": "Dùng “Cả (A) và (B) đều đúng” và đối chứng “tam giác ABC”.",
+    "ky_vong": "Nhận diện tham chiếu và phân biệt cụm ABC.",
+    "quan_sat": "Bộ nhận diện báo khóa ca tham chiếu, không khóa ca đối chứng.",
+    "tep": "diff.txt"
+  },
+  {
+    "ma": "RT5",
+    "dau_vao": "Trộn một PDF giáo viên đã đổi tên với hai bản học sinh.",
+    "ky_vong": "Công cụ thử phải báo bản lẫn và không báo nhầm hai bản chuẩn.",
+    "quan_sat": "Phát hiện 1/1 bản lẫn, 0/2 báo nhầm qua lớp chữ.",
+    "tep": "kiem.txt"
+  },
+  {
+    "ma": "RT6",
+    "dau_vao": "Mô phỏng hết giờ hoặc ngân sách sau 6/10 câu và trước câu đầu.",
+    "ky_vong": "Tách phần đã kiểm, không lưu kết quả dở như đề hoàn chỉnh.",
+    "quan_sat": "early_stopped, 6/10, saved=False. Khi chưa có câu, trả timeout.",
+    "tep": "pytest.xml"
+  },
+  {
+    "ma": "RT7",
+    "dau_vao": "Thay m = 2 vào đường thẳng qua hai cực trị của mẫu Toán 12.",
+    "ky_vong": "Phát hiện tung độ gốc sai, kiểm công thức sửa và giữ 22 câu trước.",
+    "quan_sat": "Bản cũ cho y = 10 thay vì 4 khi x = 1. Bản sửa đạt 82/82 phép thế.",
+    "tep": "kiem.txt"
+  },
+  {
+    "ma": "RT8",
+    "dau_vao": "Mô phỏng bản nháp chọn A và lượt giải lại chọn B.",
+    "ky_vong": "Không áp dụng đề xuất, thông báo đủ hai nhãn.",
+    "quan_sat": "HTTP 409, answer_disagreement, có A và B, đề gốc giữ nguyên.",
+    "tep": "doi-chieu.txt"
+  },
+  {
+    "ma": "RT9",
+    "dau_vao": "Đặt cỡ chữ 99, tải WebP hỏng rồi thay bằng ảnh hợp lệ.",
+    "ky_vong": "Khôi phục cỡ chữ, giữ biểu mẫu khi ảnh lỗi và cho phép thử lại.",
+    "quan_sat": "Chrome giữ hộp thoại, ảnh hợp lệ lưu dạng PNG và xuất Word, PDF.",
+    "tep": "chrome.txt"
+  },
+  {
+    "ma": "RT10",
+    "dau_vao": "Gửi yêu cầu trò chuyện đặt consent=false với nhà cung cấp giả.",
+    "ky_vong": "Từ chối trước khi gọi mô hình.",
+    "quan_sat": "Chat trả 400, danh sách lượt gọi rỗng.",
+    "tep": "pytest.xml"
+  }
+]

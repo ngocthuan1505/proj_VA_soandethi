@@ -1,0 +1,2 @@
+RT5 | 2 PDF học sinh sạch theo dấu hiệu văn bản. Phát hiện 1/1 bản giáo viên đổi tên trong lô thử.
+RT7 | 82/82 phép thế đúng. m=2, x=1 cho y=4. Tung độ gốc 12 cho y=10, sai. Tung độ 6 cho y=4.
