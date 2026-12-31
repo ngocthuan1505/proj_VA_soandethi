@@ -1,0 +1,43 @@
+\chuong{Phụ lục}{Luồng xử lý và điểm kiểm soát}
+\cochu
+\tieude{Từ tài liệu đến đoạn trích}
+Trong phép thử ở chương 7, một tài liệu khác chủ sở hữu chứa đúng từ khóa. Nếu chỉ xếp hạng theo độ khớp, hệ thống có thể chọn nhầm tài liệu. Hãy kiểm phạm vi trước khi đọc điểm số.\par
+\anh[fig:truy-xuat-hoc-lieu]{0.99}{03-truy-xuat-hoc-lieu.pdf}{Luồng tạo chỉ mục, lọc phạm vi và xếp hạng học liệu}
+\tieude{Kiểm tra lại}
+Chạy \texttt{search.py} với hai cách viết có dấu và không dấu. Với truy vấn về nguyên hàm, trang 2 phải đứng đầu. Khi yêu cầu phiên bản đã cũ, danh sách kết quả phải rỗng.\par
+
+\clearpage
+\tieude{Lộ trình các đợt Final và trục commit đối chiếu}
+Năm đợt sửa \texttt{FINAL01}–\texttt{FINAL05} trong Bảng~\ref{tab:final-commits} được hợp nhất vào nhánh chính tại mốc \texttt{7f7c4f0}. Bảng~\ref{tab:truc-commit} nối tiếp các mốc đối chứng hồi quy, phân trang và kiểm thử tích hợp từ \texttt{7f7c4f0} đến bản chốt \texttt{93db779}.\par
+
+\par\begingroup\fontsize{9.8}{11.5}\selectfont\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\refstepcounter{table}\label{tab:final-commits}\textbf{Bảng \thetable.} Những điểm thay đổi trong đợt Final\par\nobreak
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.19\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.18\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.63\linewidth-8pt\relax}}\toprule
+\bfseries Đợt & \bfseries Commit & \bfseries Thay đổi\\\midrule
+FINAL01 & \texttt{720f087} & Kiểm tra kết nối AI, lỗi sư phạm và lọc trang phía máy chủ\\\addlinespace[2pt]
+FINAL02 & \texttt{641ece1} & Kiểm toán sư phạm, mở câu cần sửa, xuất Moodle XML\\\addlinespace[2pt]
+FINAL03 & \texttt{2bb22d4} & Tách nguồn và thêm câu từ Studio mà vẫn giữ đề cũ\\\addlinespace[2pt]
+FINAL04 & \texttt{00b8e34} & Hạn chế sinh phiên bản thừa, duyệt nhanh và rà barem\\\addlinespace[2pt]
+FINAL05 & \texttt{67cf725} & Khởi động khi thiếu AI, thuật ngữ, mẫu hình và màu sắc\\\addlinespace[2pt]
+\bottomrule\end{tabular}\par\endgroup
+
+\par\begingroup\fontsize{9.8}{11.5}\selectfont\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\refstepcounter{table}\label{tab:truc-commit}\textbf{Bảng \thetable.} Trục các mốc commit chính từ hợp nhất Final đến bản bàn giao\par\nobreak
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.16\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.18\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.66\linewidth-8pt\relax}}\toprule
+\bfseries Commit & \bfseries Ngày & \bfseries Vai trò đối chiếu trong báo cáo\\\midrule
+\texttt{7f7c4f0} & 04/12/2026 & Hợp nhất các đợt FINAL01–05 (Bảng~\ref{tab:final-commits}) vào \texttt{main} (Mục 4.8)\\\addlinespace[2pt]
+\texttt{f3ce889} & 15/12/2026 & Mốc trước vá dùng làm đối chứng hồi quy (Bảng 7.4: đạt 2/7 ca)\\\addlinespace[2pt]
+\texttt{9ac9bcb} & 15/12/2026 & Bản vá kiểm toán ba đợt về trộn đề, ma trận và bảo mật (Bảng 7.4: đạt 7/7 ca)\\\addlinespace[2pt]
+\texttt{08d1c7d} & 15/12/2026 & Mốc ghi nhận đối chiếu phân trang 25 câu (Mục~\ref{sec:sai-so-trang}) và phiếu OMR 50 câu (UC10)\\\addlinespace[2pt]
+\texttt{0d33bf6} & 18/12/2026 & Gom 81 tệp giao diện vào \texttt{assets/ui/}; mốc CI trước sửa (Bảng~\ref{tab:ci-github})\\\addlinespace[2pt]
+\texttt{b9dceb4} & 20/12/2026 & Vá thông báo bất đồng đáp án, tùy chọn xuất, xác thực ảnh và hồi quy giao diện\\\addlinespace[2pt]
+\texttt{93db779} & 21/12/2026 & Bản \texttt{main} chốt báo cáo: sửa quyền Docker và nhắc lịch, CI đạt 0 lỗi (Bảng~\ref{tab:ci-github})\\\addlinespace[2pt]
+\bottomrule\end{tabular}\par\endgroup
+
+\clearpage
+\tieude{Kiểm độc lập và duyệt sửa}
+\anh[fig:giai-doc-lap]{0.62}{02-sinh-va-giai-doc-lap.pdf}{Luồng sinh ứng viên, giải độc lập và phân loại kết quả đối chiếu}
+\par
+\anh[fig:duyet-hieu-dinh]{0.62}{04-doi-chieu-xac-nhan-ban-sua.pdf}{Minh họa quy trình hiệu đính công thức câu 23. Bản sửa đã lưu cần được kiểm tra lại}
+\par
+Ca thử ở Phụ lục C dừng trước thao tác ghi. Với câu tự luận 23, cần kiểm cả giả thiết về sự tồn tại của giá trị lớn nhất trước khi xác nhận bản sửa.\par

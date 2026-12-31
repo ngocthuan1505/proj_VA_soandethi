@@ -519,6 +519,7 @@ test('Round 4.2 E2E (Chrome + FastAPI): Ctrl+Z 1 bước, Trang 1 Đáp án GV k
     await openWorkspaceLibrary(page);
     await page.locator('.library-page [data-action="library-tab"][data-tab="trash"]').click();
     await page.locator('.wb-library.is-trash .wb-exam-preview').first().waitFor();
+    await page.locator('.wb-library.is-trash .wb-exam-paper').first().waitFor({state:'visible'});
     const trashCheck = await page.evaluate(() => {
       const preview = document.querySelector('.wb-library.is-trash .wb-exam-preview');
       const paper = document.querySelector('.wb-library.is-trash .wb-exam-paper');

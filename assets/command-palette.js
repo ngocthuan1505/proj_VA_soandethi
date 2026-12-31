@@ -257,6 +257,7 @@ function ensureCommandPaletteStyles() {
       #${PALETTE_ID} .cmd-palette-panel { width: calc(100vw - 16px); }
       #${PALETTE_ID} .cmd-palette-head { gap: 8px; padding: 10px 10px; }
       #${INPUT_ID} { font-size: 13px; }
+      #mach-command-palette .cmd-palette-esc { display: none; }
     }
   `;
   document.head.appendChild(style);

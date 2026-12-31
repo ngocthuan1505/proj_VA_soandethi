@@ -372,11 +372,11 @@ html .proactive-due-pill.is-overdue {
 
 /* ===== Ghi chú (08/12): thẻ trắng gọn ở góc phải dưới, cùng kiểu với các khung khác ===== */
 html .workspace .notebook-note {
-  top: auto;
-  bottom: 48px;
+  top: calc(var(--workspace-top, var(--header-h)) + 8px);
+  bottom: 8px;
   right: 16px;
   width: min(392px, calc(100vw - 32px));
-  height: min(460px, calc(100dvh - var(--workspace-top, var(--header-h)) - 56px));
+  height: auto;
   margin: 0;
   gap: 0;
   padding: 0;
@@ -1320,7 +1320,14 @@ header.top .ai-button .ai-bot { display: none; }
   html.ui-sua .workspace .notebook-note { right: 96px; }
 }
 @media screen and (min-width:1280px) {
-  html.ui-sua .workspace > .notebook-note { right: auto; margin: 12px 12px 12px 0; }
+  html.ui-sua .workspace > .notebook-note {
+    position: relative;
+    inset: auto;
+    width: auto;
+    height: auto;
+    min-height: 0;
+    margin: 12px 12px 12px 0;
+  }
   html.ui-sua:has(.workspace > .notebook-note) header.top .header-actions .ai-button {
     right: calc(var(--workspace-panel-width) + 18px);
   }

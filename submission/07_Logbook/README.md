@@ -1,7 +1,8 @@
-# Nhật ký và minh chứng đóng góp
+# Nhật ký và đóng góp
 
-Dùng mã A–H như trong [bảng thành viên](../01_Report/thanhvien.tex). Giữ thông tin cá nhân trong bản nộp riêng.
+- [Nhật ký theo tuần, ghi chú tiến độ và cách kiểm chứng AI](Nhat-ky.md)
+- [Kế hoạch M1–M3 và issue](phan-cong.csv)
+- [Phân công vòng cuối](Phan-cong-Final.csv)
+- [Minh chứng theo tài khoản](Thanh-vien.csv)
 
-- [ ] Tổng hợp phân công theo tuần, biên bản họp và ghi chú tiến độ.
-- [ ] Liên kết issue, PR hoặc commit với phần việc của từng người và ghi rõ mục chờ xác nhận.
-- [ ] Ghi công cụ AI đã dùng, nội dung hỗ trợ và cách nhóm kiểm chứng kết quả.
+Các mốc kế hoạch không chứng minh khối lượng thực hiện. Chỉ ghi nhận đóng góp có dấu vết. Tài khoản H còn thiếu minh chứng. Đối chiếu danh tính với nhóm trước khi điền tên và MSSV vào bản nộp riêng.
