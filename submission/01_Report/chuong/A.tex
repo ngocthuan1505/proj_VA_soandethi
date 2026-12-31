@@ -1,10 +1,9 @@
-\chuong{Phụ lục}{Nghiệm thu mười tình huống}
-% Trang 19
-\cochu
+\section{Nghiệm thu mười tình huống}
+
+
 Các dòng dưới đây chỉ rõ phần đã quan sát khi lập báo cáo. Với các ca dùng mô hình giả, kết quả cho biết chương trình xử lý đầu vào như thế nào. Với ảnh chụp, kết luận giới hạn ở trạng thái hiển thị. Khi chạy lại trên máy khác, cần ghi phiên bản, công cụ và mọi khác biệt.\par
-\par\begingroup\fontsize{9.8}{11.5}\selectfont\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
-\refstepcounter{table}\textbf{Bảng \thetable.} Đường kiểm và giới hạn kết luận\par\nobreak
-\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.11\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.46\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.43\linewidth-8pt\relax}}\toprule
+\begin{table}[!tb]\centering\caption{Đường kiểm và giới hạn kết luận}\footnotesize\setlength{\tabcolsep}{2pt}
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.11\linewidth-4pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.46\linewidth-4pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.43\linewidth-4pt\relax}}\toprule
 \bfseries Mã & \bfseries Bằng chứng đã có & \bfseries Điểm còn phải kiểm khi triển khai\\\midrule
 UC01 & search.py, tim.log và test\_\allowbreak{}be03\_\allowbreak{}page\_\allowbreak{}lock\_\allowbreak{}and\_\allowbreak{}curriculum.py; đúng trang đầu 12/\allowbreak{}12 & Thử cách diễn đạt xa nguồn và trang OCR có ký hiệu sai\\\addlinespace[2pt]
 UC02 & BE09 lưu và đọc lại 108 ô; có trường hợp 34 đơn vị đếm cho 22 câu & Tách phần chép tay trong fixture khỏi độ chính xác đọc ảnh thực\\\addlinespace[2pt]
@@ -16,7 +15,7 @@ UC07 & Kiểm từ chối khi thay đổi bản nguồn, kiểm quyền và phi�
 UC08 & anh-xa.csv có 230 dòng đối chiếu; xuất mười mã HTML, hai mã PDF và Word & Kiểm cảnh báo khi không đủ hoán vị phân biệt\\\addlinespace[2pt]
 UC09 & Mã 101 và 102 đều có PDF học sinh 4 trang và giáo viên 6 trang & So thủ công trang cuối, chất lượng máy in và thông tin ẩn\\\addlinespace[2pt]
 UC10 & OMR từ 08d1c7d gồm 40 câu lựa chọn, 4 đúng/\allowbreak{}sai và 6 câu ngắn; mỗi vai trò một trang A4 & Chưa có lượt quét phiếu giấy do học sinh tô\\\addlinespace[2pt]
-\bottomrule\end{tabular}\par\endgroup
-\tieude{Cách đọc bằng chứng}
+\bottomrule\end{tabular}\end{table}
+\subsection{Cách đọc bằng chứng}
 Các ca UC01–UC10 kiểm những phần khác nhau của quy trình. Để tái lập từ thư mục \texttt{backend}, chạy các kịch bản trong \texttt{04\_\allowbreak{}Evaluation}: \texttt{search.py} cho UC01, \texttt{demo.py} cho UC08–09 và \texttt{doi-chieu.py} cho giao điểm giữa UC05 và UC06 (dùng lại môi trường sửa theo vùng của \texttt{test\_\allowbreak{}poc\_\allowbreak{}scoped\_\allowbreak{}patch.py} để kiểm cơ chế phát hiện bất đồng giải độc lập và chặn ghi đề). Mẫu định kỳ 21 câu trong thư viện, đề thực nghiệm 23 câu, bộ kiểm in 25 câu và phiếu OMR 50 câu dùng bốn bộ dữ liệu riêng.\par
-Trong lượt đối chiếu đề xuất, bộ giải chọn B trong khi bản nháp chọn A. Dịch vụ trả HTTP 409 và giữ nguyên đề. Thông báo nêu cả hai nhãn để giáo viên xác định câu cần rà. Phụ lục C trình bày cách kiểm tra bản sửa.\par
+Trong lượt đối chiếu đề xuất, bộ giải chọn B trong khi bản nháp chọn A. Dịch vụ trả HTTP 409 và giữ nguyên đề. Thông báo nêu cả hai nhãn để giáo viên xác định câu cần rà. Phụ lục B trình bày cách kiểm tra bản sửa.\par

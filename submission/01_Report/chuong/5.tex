@@ -1,45 +1,53 @@
-\chuong{Chương}{Hiện thực MVP và tích hợp}
-% Trang 11
-\cochu
+\section{PoC và hiện thực MVP}
+
+
 Bản main gom 81 tệp giao diện vào \texttt{assets/ui/}. Trình duyệt nạp bootstrap.js, sau đó tải mô-đun app.js. FastAPI gắn mã băm nội dung vào URL để các thẻ đang mở không dùng lẫn hai phiên bản [9].\par
-\muc{Từ lựa chọn cấu trúc đến bàn soạn}
+\subsection{PoC: Soạn đề theo ma trận có sẵn}
+\textbf{Câu hỏi khả thi.} Khi giáo viên đã xác định ma trận, ExaMaker có thể tạo một đề đáp ứng đúng số câu, dạng câu, mức nhận thức và điểm của từng ô hay không? Hai đề cùng có 23 câu và 10 điểm vẫn có thể khác nhau nếu một câu Vận dụng bị chuyển sang ô Thông hiểu.
+
+\textbf{Cách kiểm tra.} Nhóm dùng ma trận Toán 12 gồm 10 hàng của mẫu workshop. Mỗi hàng quy định chủ đề, dạng câu, số lượng theo mức nhận thức và điểm. Nhóm lấy các yêu cầu này làm chuẩn, sau đó đếm lại câu trong đề theo cùng các tiêu chí. Với câu đúng/sai, bốn ý thuộc một câu. Một ô thiếu hoặc thừa câu, một câu sai mức hoặc một phần sai điểm đều khiến đề không đạt. Thuật toán 2 mô tả cách đối chiếu bảng đếm và kiểm tra định danh khi tạo mã đề.
+
+\textbf{Kết quả và giới hạn.} Mẫu có 12 câu nhiều lựa chọn, 4 câu đúng/sai, 6 câu trả lời ngắn và 1 câu tự luận. Bốn mức nhận thức lần lượt có 6, 10, 5 và 2 câu. Tổng điểm là 10. Cả 10 mã đề đều giữ phân bố và điểm của mẫu. Phép thử dùng bộ câu hỏi có sẵn nên chỉ xác nhận tính khả thi của việc lắp ráp và bảo toàn cấu trúc. Để đánh giá khả năng tự sinh đề mới, cần đối chiếu từng ô với câu do mô hình tạo và nhờ giáo viên xác nhận mức nhận thức.
+
+\textbf{Chuyển sang MVP.} Giáo viên có thể xem ma trận, kiểm tra đề trên bàn soạn rồi tạo mã và xuất bản in. Khi mô hình trả thiếu câu, giao diện cần chỉ rõ vị trí còn thiếu để giáo viên quyết định cách bổ sung.
+\subsection{Từ lựa chọn cấu trúc đến bàn soạn}
 Giả sử tổ Toán cần một đề 90 phút gồm các câu có thể chấm theo khóa và một bài tự luận yêu cầu lập luận. Giáo viên muốn tạo mười mã cho cùng một khối lớp, kèm bản giải dùng trong buổi chữa bài. Tình huống này kiểm được đồng thời việc giữ điểm, biến đổi thứ tự và phân quyền bản xuất.\par
-\anh{0.82}{matran.png}{Các mẫu ma trận trên bản 0d33bf6. Ảnh chụp Chrome với kho thử riêng}
-Màn hình trên có các lựa chọn riêng cho đề định kỳ và cấu trúc thi tốt nghiệp. Theo Quyết định 764/\allowbreak{}QĐ-BGDĐT, cấu trúc môn Toán tham chiếu gồm 12 câu lựa chọn, 4 câu đúng/\allowbreak{}sai và 6 câu trả lời ngắn trong 90 phút [6]. Mẫu workshop mà nhóm dùng để thử kết xuất có thêm tự luận. Vì thế, báo cáo gọi đây là đề thực nghiệm bốn phần và không gắn cho nó nhãn đề thi tốt nghiệp chuẩn.\par
-\par\begingroup\fontsize{9.8}{11.5}\selectfont\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
-\refstepcounter{table}\textbf{Bảng \thetable.} Phân bố thực đọc từ mẫu ws-toan-12-bgd2025 trong ứng dụng\par\nobreak
-\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.38\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.15\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.22\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.25\linewidth-8pt\relax}}\toprule
+Hình~\ref{fig:matran} minh họa các lựa chọn riêng cho đề định kỳ và cấu trúc thi tốt nghiệp. Theo Quyết định 764/\allowbreak{}QĐ-BGDĐT, cấu trúc môn Toán tham chiếu gồm 12 câu lựa chọn, 4 câu đúng/\allowbreak{}sai và 6 câu trả lời ngắn trong 90 phút [6]. Mẫu workshop mà nhóm dùng để thử kết xuất có thêm tự luận. Vì thế, báo cáo gọi đây là đề thực nghiệm bốn phần và không gắn cho nó nhãn đề thi tốt nghiệp chuẩn.\par
+\anhcot[fig:matran]{1}{matran.png}{Chọn mẫu ma trận cho đề định kỳ hoặc đề thi tốt nghiệp}
+\begin{table}[!tb]\centering\caption{Phân bố thực đọc từ mẫu ws-toan-12-bgd2025 trong ứng dụng}\footnotesize\setlength{\tabcolsep}{2pt}
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.38\linewidth-4pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.15\linewidth-4pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.22\linewidth-4pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.25\linewidth-4pt\relax}}\toprule
 \bfseries Phần & \bfseries Số câu & \bfseries Điểm mỗi câu & \bfseries Tổng điểm\\\midrule
 I. Nhiều lựa chọn & 12 & 0,25 & 3,00\\\addlinespace[2pt]
 II. Đúng/\allowbreak{}sai & 4 & 1,00 & 4,00\\\addlinespace[2pt]
 III. Trả lời ngắn & 6 & 0,25 & 1,50\\\addlinespace[2pt]
 IV. Tự luận mở rộng & 1 & 1,50 & 1,50\\\addlinespace[2pt]
 Toàn đề & 23 &  & 10,00\\\addlinespace[2pt]
-\bottomrule\end{tabular}\par\endgroup
+\bottomrule\end{tabular}\end{table}
 Mẫu có mười hàng ma trận. Tổng số câu theo bốn mức độ nhận thức lần lượt là 6 câu Nhận biết, 10 câu Thông hiểu, 5 câu Vận dụng và 2 câu Vận dụng cao. Chương trình dùng dữ liệu xuất từ hàm \texttt{buildWorkshopExam} của ứng dụng. Không có lời gọi mô hình để sinh 23 câu trong phép thử này.\par
-\clearpage
-% Trang 12
-\cochu
-\muc{Soạn, xem đáp án và truy ngược một phép trộn}
-\anh{0.85}{soan4.png}{Bàn soạn Toán 12 với công thức, mẫu đầu đề và khung trợ lý}
-Trên bàn soạn, giáo viên có thể chuyển giữa đề và lời giải. Khi trộn, giao diện gửi bản đề và cấu hình tới POST /\allowbreak{}api/\allowbreak{}variants/\allowbreak{}shuffle. Phản hồi chứa danh sách variants và bảng answerKeyMatrix. Đầu ra sau đó được đưa đến POST /\allowbreak{}api/\allowbreak{}variants/\allowbreak{}export-pack với định dạng và lựa chọn bản giáo viên.\par
+
+
+
+\subsection{Soạn, xem đáp án và truy ngược một phép trộn}
+Trên bàn soạn (Hình~\ref{fig:soan}), giáo viên có thể chuyển giữa đề và lời giải. Khi trộn, giao diện gửi bản đề và cấu hình tới POST /\allowbreak{}api/\allowbreak{}variants/\allowbreak{}shuffle. Phản hồi chứa danh sách variants và bảng answerKeyMatrix. Đầu ra sau đó được đưa đến POST /\allowbreak{}api/\allowbreak{}variants/\allowbreak{}export-pack với định dạng và lựa chọn bản giáo viên.\par
+\anhcot[fig:soan]{1}{soan4.png}{Bàn soạn Toán 12 với công thức, mẫu đầu đề và khung trợ lý}
+
+\subsection{Ánh xạ câu hỏi và đáp án trong mã đề 101}
 Trong mã 101, câu $\displaystyle\int_{0}^{2}(2x+1)\,dx$ chuyển từ vị trí 6 sang 2. Nguyên hàm là $x^{2}+x$ nên giá trị bằng 6. Ở đề gốc, thứ tự phương án là 4, 5, 6, 8. Bản in mã 101 sắp thành 5, 6, 8, 4. Do đó đáp án mới là B. Nếu chỉ so chữ cái với khóa cũ C, một bản trộn đúng lại bị báo lỗi. Hình~\ref{fig:anh-xa-tron} trình bày ánh xạ này.\par
-\anh[fig:anh-xa-tron]{0.91}{01-anh-xa-truoc-sau-tron.pdf}{Ánh xạ câu 6 thành câu 2 (mã 101). Mỗi hàng nối cùng một giá trị. Hai ô cuối ghi thứ tự in}
-\clearpage
-\cochu
-\anh{0.78}{trinh-tu.pdf}{Luồng trộn mã 101–110 và xuất gói đề theo vai trò. Ca PDF dùng mã 101, 102}
-\muc{Kiểm chứng bản xuất theo người nhận}
+\anhcot[fig:anh-xa-tron]{0.99}{01-anh-xa-truoc-sau-tron.pdf}{Ánh xạ câu 6 thành câu 2 (mã 101). Đáp án đúng chuyển từ C sang B}
+
+
+\anhcot{0.78}{trinh-tu.pdf}{Luồng trộn mã 101–110 và xuất gói đề theo vai trò. Ca PDF dùng mã 101, 102}
+\subsection{Kiểm chứng bản xuất theo người nhận}
 \anh[fig:ban-xuat]{0.92}{copies.png}{Cùng mã 101, trích trang đầu của bản học sinh (trái) và bản giáo viên (phải)}
 Hình~\ref{fig:ban-xuat} cho thấy dòng chuyển nhãn dưới câu 1 của bản giáo viên. Với câu tích phân, Hình~\ref{fig:anh-xa-tron} cho biết chữ C cũ chỉ phương án B mới. Bản học sinh chỉ cần thấy đề bài và các lựa chọn. Hai bản cùng mã phải có cùng thứ tự câu dù số trang có thể khác nhau.\par
-\par\begingroup\fontsize{9.8}{11.5}\selectfont\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
-\refstepcounter{table}\textbf{Bảng \thetable.} Hiện vật lấy từ gói trả về qua FastAPI\par\nobreak
-\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.25\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.2\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.2\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.35\linewidth-8pt\relax}}\toprule
+\begin{table}[!tb]\centering\caption{Hiện vật lấy từ gói trả về qua FastAPI}\footnotesize\setlength{\tabcolsep}{2pt}
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.25\linewidth-4pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.2\linewidth-4pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.2\linewidth-4pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.35\linewidth-4pt\relax}}\toprule
 \bfseries Định dạng & \bfseries Số mã & \bfseries Số mục ZIP & \bfseries Nội dung đối chiếu\\\midrule
 HTML & 10 & 23 & Bản theo vai trò và tệp đi kèm\\\addlinespace[2pt]
 Word & 2 & 7 & Các bản 101, 102 để rà và chỉnh sửa\\\addlinespace[2pt]
 PDF & 2 & 7 & Bản học sinh và giáo viên cùng mã, kiểm được số trang\\\addlinespace[2pt]
-\bottomrule\end{tabular}\par\endgroup
+\bottomrule\end{tabular}\end{table}
 Mỗi bản học sinh 101 và 102 dài bốn trang; mỗi bản giáo viên dài sáu trang. Khi trích lớp chữ hai PDF học sinh, không thấy cụm “Đáp án” hay “Lời giải”; mỗi bản giáo viên có 22 cụm “Đáp án” và một “Lời giải”. Phép kiểm này lặp lại được nhưng chưa loại trừ khả năng lộ thông tin trong ảnh hoặc dữ liệu ẩn.\par
-\muc{Phạm vi của buổi trình diễn}
+\subsection{Phạm vi của buổi trình diễn}
 Dữ liệu nạp qua API cục bộ; ảnh chụp chứng minh bàn soạn và thư viện ma trận hiển thị trên Chrome. Luồng trộn và xuất chạy bằng FastAPI TestClient, cho phép xuất bản nháp để rà soát và chưa ghi nhận lượt phê duyệt của giáo viên thật.\par
-Người kiểm có thể mở cùng lúc hai bản PDF tại \texttt{06\_\allowbreak{}Demo}\footnote{\texttt{06\_Demo}: thư mục slide, kịch bản trình diễn và bản xuất mẫu của gói nộp}, tra dòng tương ứng trong \texttt{anh-xa.csv} và tính lại giá trị tích phân, độc lập với số liệu chương 7.\par
+Người kiểm có thể mở cùng lúc hai bản PDF tại \texttt{06\_\allowbreak{}Demo}\footnote{\texttt{06\_Demo}: thư mục slide, kịch bản trình diễn và bản xuất mẫu của gói nộp}, tra dòng tương ứng trong \texttt{anh-xa.csv} và tính lại giá trị tích phân, độc lập với số liệu Mục VII.\par

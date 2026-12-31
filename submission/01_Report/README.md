@@ -1,12 +1,10 @@
-# ExaMaker · CSC10014
+# ExaMaker | GROUP 02 | CSC10014
 
-Tệp gốc là main.tex. Biên dịch bằng XeLaTeX hai lần để cập nhật số trang và mục lục.
+Báo cáo IEEE hai cột. Tệp chính duy nhất là main.tex. Chọn XeLaTeX trên Overleaf hoặc chạy hai lần từ thư mục này.
 
-    xelatex -no-shell-escape main.tex
-    xelatex -no-shell-escape main.tex
+    xelatex -halt-on-error main.tex
+    xelatex -halt-on-error main.tex
 
-Trên Overleaf, tải ZIP mã nguồn bằng Upload Project rồi chọn XeLaTeX và main.tex. Bản PDF bàn giao biên dịch với Times New Roman trên Windows. Khi thiếu phông này, dự án dùng TeX Gyre Termes nên có thể thay đổi ngắt dòng.
+Giữ nguyên thư mục chuong và hinh khi tải lên GitHub. bia.tex chứa tiêu đề, thanhvien.tex chứa danh sách tác giả. Phần PoC nằm trong chuong/5.tex và vai trò AI trong chuong/6.tex. Phụ lục A, B, C lần lượt lấy từ A.tex, C.tex, D.tex. Tệp B.tex cũ lưu bảng phân công riêng, ngoài bản nộp.
 
-Điền tên và MSSV tại thanhvien.tex theo mã A–H của Phụ lục B. Bìa ở bia.tex. Thư mục chuong chứa tóm tắt, tám chương, bốn phụ lục và tài liệu tham khảo. Các lệnh clearpage giữ bố cục từng trang. Nếu thêm nội dung dài, rà lại các lệnh ngắt trang. Hình và bảng được đánh số tự động. Các dẫn chiếu viết trong đoạn văn cần rà lại khi đổi thứ tự.
-
-Nguồn ứng dụng là main 93db779. Tệp PDF trong hinh là sơ đồ và biểu đồ, không chứa trang báo cáo dựng sẵn.
+Bản Windows dùng Times New Roman. Nếu thiếu phông này, XeLaTeX dùng TeX Gyre Termes. Kiểm tra lại số trang sau khi đổi môi trường.

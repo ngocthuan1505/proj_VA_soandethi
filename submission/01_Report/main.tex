@@ -1,69 +1,38 @@
-% !TeX program = xelatex
-\documentclass[12pt,a4paper]{article}
-\usepackage{fontspec,amsmath,graphicx,booktabs,array,xcolor,fancyhdr}
-\usepackage[left=24mm,right=20mm,top=23mm,bottom=22mm,headheight=16pt]{geometry}
-\usepackage[bottom,hang]{footmisc}
-\setlength{\footnotemargin}{1.1em}
+% IEEEtran selects ptm before fontspec loads. Supply its Unicode faces for XeLaTeX.
+\DeclareFontFamily{TU}{ptm}{}
+\DeclareFontShape{TU}{ptm}{m}{n}{<->"[texgyretermes-regular.otf]"}{}
+\DeclareFontShape{TU}{ptm}{bx}{n}{<->"[texgyretermes-bold.otf]"}{}
+\DeclareFontShape{TU}{ptm}{m}{it}{<->"[texgyretermes-italic.otf]"}{}
+\DeclareFontShape{TU}{ptm}{bx}{it}{<->"[texgyretermes-bolditalic.otf]"}{}
+\documentclass[conference,a4paper]{IEEEtran}
+\usepackage{fontspec,amsmath,graphicx,booktabs,array,xcolor}
 \IfFontExistsTF{Times New Roman}{\setmainfont{Times New Roman}}{\setmainfont{TeX Gyre Termes}}
-\definecolor{muc}{HTML}{16396F}
-\definecolor{nen}{HTML}{EEF4FA}
-\usepackage[unicode,colorlinks,linkcolor=muc,urlcolor=muc,pdftitle={ExaMaker – Trợ lý ảo hỗ trợ giáo viên soạn đề thi}]{hyperref}
-\renewcommand{\contentsname}{Mục lục}
+
+\usepackage[unicode,hidelinks]{hyperref}
 \renewcommand{\figurename}{Hình}
 \renewcommand{\tablename}{Bảng}
-\counterwithin{figure}{section}
-\counterwithin{table}{section}
-\newcommand{\cochu}{\fontsize{11.8}{15.25}\selectfont}
-\setlength{\parindent}{0pt}
-\setlength{\parskip}{5pt}
-\setlength{\emergencystretch}{3em}
-\pagestyle{fancy}\fancyhf{}
-\fancyhead[L]{\small\color{muc}\textbf{ExaMaker}\quad Trợ lý ảo hỗ trợ giáo viên soạn đề thi}
-\fancyhead[R]{\small CSC10014}
-\fancyfoot[C]{\small\thepage}
-\setcounter{tocdepth}{2}
-\makeatletter
-\renewcommand*\l@section[2]{\addvspace{2pt}\noindent{\bfseries #1\hfill #2}\par}
-\makeatother
-\newcommand{\tieude}[1]{\par\addvspace{7pt}{\color{muc}\bfseries\fontsize{13}{15}\selectfont #1\par}\nopagebreak}
-\newcommand{\muc}[1]{\refstepcounter{subsection}\addcontentsline{toc}{subsection}{\protect\numberline{\thesubsection}#1}\tieude{\thesubsection\quad #1}}
-\newcommand{\chuong}[2]{\clearpage\refstepcounter{section}\addcontentsline{toc}{section}{#1\ \thesection.\space #2}{\color{muc}\bfseries #1 \thesection\par\fontsize{20}{23}\selectfont #2\par}\cochu}
-\newcommand{\tua}[1]{\clearpage\phantomsection\addcontentsline{toc}{section}{#1}{\LARGE\bfseries\color{muc}#1\par}\cochu}
-\newcommand{\anh}[4][]{\par\noindent\begin{minipage}{\linewidth}\centering
-\includegraphics[width=#2\linewidth]{hinh/#3}\par
-\refstepcounter{figure}\if\relax\detokenize{#1}\relax\else\label{#1}\fi
-\small\itshape Hình \thefigure.\enspace #4\end{minipage}\par}
+\renewcommand{\abstractname}{Tóm tắt}
+\renewcommand{\IEEEkeywordsname}{Từ khóa}
+\renewcommand{\refname}{Tài liệu tham khảo}
 
-% Khung giả mã thống nhất: số bước, thụt cấp lồng nhau, tiêu đề và từ khóa.
-\DeclareMathSizes{11}{11}{8}{6}
-\newsavebox{\hopthuattoan}
+\newcommand{\anh}[4][]{\begin{figure*}[!t]\centering
+\includegraphics[width=#2\linewidth,height=.21\textheight,keepaspectratio]{hinh/#3}
+\caption{#4}\if\relax\detokenize{#1}\relax\else\label{#1}\fi\end{figure*}}
+\newcommand{\anhcot}[4][]{\begin{figure}[!tb]\centering
+\includegraphics[width=\linewidth,height=.32\textheight,keepaspectratio]{hinh/#3}
+\caption{#4}\if\relax\detokenize{#1}\relax\else\label{#1}\fi\end{figure}}
 \newcounter{buocthuattoan}
-\newenvironment{thuattoan}[2]{%
-  \par\addvspace{5pt}\begingroup
-  \setlength{\fboxsep}{8pt}\setcounter{buocthuattoan}{0}%
-  \begin{lrbox}{\hopthuattoan}%
-  \begin{minipage}{\dimexpr\linewidth-2\fboxsep\relax}%
-    \fontsize{11}{13.5}\selectfont\setlength{\parskip}{0pt}%
-    {\color{muc}\bfseries Thuật toán #1\quad #2\par}%
-    \vspace{3pt}{\color{muc!45}\hrule height 0.4pt}\vspace{3pt}%
-}{%
-  \end{minipage}\end{lrbox}%
-  \noindent\colorbox{nen}{\usebox{\hopthuattoan}}\par\endgroup\addvspace{3pt}%
-}
-\newcommand{\buoc}[2]{%
-  \par\stepcounter{buocthuattoan}%
-  \hangindent=\dimexpr2em+#1\relax\hangafter=1%
-  \noindent\makebox[2em][l]{\color{muc!85}\scriptsize\arabic{buocthuattoan}}%
-  \hspace*{#1}#2\par
-}
+\newenvironment{thuattoan}[2]{\par\smallskip\noindent\begin{minipage}{\linewidth}\small
+\setcounter{buocthuattoan}{0}\textbf{Thuật toán #1. #2}\par\smallskip\hrule\smallskip}{\smallskip\hrule\end{minipage}\par\smallskip}
+\newcommand{\buoc}[2]{\par\stepcounter{buocthuattoan}\hangindent=\dimexpr1.7em+#1\relax
+\noindent\makebox[1.7em][l]{\arabic{buocthuattoan}}\hspace*{#1}#2\par}
+
 \begin{document}
-\hypersetup{pageanchor=false}
+\renewcommand{\scshape}{\upshape}
+\normalfont
+\raggedbottom
 \input{bia}
-\clearpage\hypersetup{pageanchor=true}\pagenumbering{roman}
 \input{chuong/tomtat}
-\clearpage
-\begingroup\setlength{\parskip}{0pt}\fontsize{10.3}{11.8}\selectfont\tableofcontents\endgroup
-\clearpage\pagenumbering{arabic}
 \input{chuong/1}
 \input{chuong/2}
 \input{chuong/3}
@@ -72,9 +41,9 @@
 \input{chuong/6}
 \input{chuong/7}
 \input{chuong/8}
-\appendix
+\renewcommand{\appendixname}{Phụ lục}
+\appendices
 \input{chuong/A}
-\input{chuong/B}
 \input{chuong/C}
 \input{chuong/D}
 \input{chuong/tailieu}
