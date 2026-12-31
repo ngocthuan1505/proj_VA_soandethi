@@ -2,7 +2,7 @@
 % Trang 8
 \cochu
 \muc{Khôi phục cấu trúc từ ma trận}
-Một bảng ma trận có thể đếm theo câu, theo ý đúng/\allowbreak{}sai hoặc theo điểm. Ba đại lượng này có đơn vị khác nhau. Nếu cộng số ý như số câu, bộ lập kế hoạch sẽ yêu cầu nhiều vị trí hơn số giáo viên cần. Bộ kiểm BE09 của nhóm có trường hợp 34 đơn vị đếm được quy về 22 câu. Một ca khác kiểm việc lưu và mở lại 108 ô kèm thông tin mức từng ý [10].\par
+Một bảng ma trận có thể đếm theo câu, theo ý đúng/\allowbreak{}sai hoặc theo điểm. Ba đại lượng này có đơn vị khác nhau. Nếu cộng số ý như số câu, bộ lập kế hoạch sẽ yêu cầu nhiều vị trí hơn số giáo viên cần. Bộ kiểm BE09\footnote{BE09: mã nhiệm vụ backend về nhập ma trận từ ảnh/PDF và giữ điểm duyệt} của nhóm có trường hợp 34 đơn vị đếm được quy về 22 câu. Một ca khác kiểm việc lưu và mở lại 108 ô kèm thông tin mức từng ý [10].\par
 Trong phép đối chiếu của báo cáo, đầu vào đã được chuẩn hóa thành các hàng có chủ đề, loại câu, số lượng theo mức và điểm. Thuật toán 2 là bộ kiểm độc lập dùng cho thí nghiệm, giúp phát hiện lỗi do một bước xử lý về sau làm thay đổi phân bố.\par
 \begin{thuattoan}{2}{Kiểm tra một mã đề so với kế hoạch}
 \buoc{0em}{$M\leftarrow$ bảng đếm kỳ vọng từ các hàng ma trận}
@@ -61,7 +61,7 @@ Một câu do mô hình tạo thường đã có đáp án và lời giải. N�
 \buoc{0em}{Gắn báo cáo với đúng ứng viên và chuyển giáo viên rà soát}
 \buoc{0em}{\textbf{Nếu} ứng viên thay đổi: yêu cầu đối chiếu lại}
 \end{thuattoan}
-Với trả lời ngắn, hai biểu thức khác hình thức có thể cùng giá trị. Ngược lại, tách nhầm dấu chấm phẩy trong tọa độ hay bỏ dấu giá trị tuyệt đối có thể biến một mảnh đáp án thành kết quả được chấp nhận. Bộ BE02 có ca kiểm riêng cho số, phần trăm, LaTeX, tọa độ và khoảng. Với tự luận, một kết quả chưa xác định được cần được chuyển cho giáo viên [10].\par
+Với trả lời ngắn, hai biểu thức khác hình thức có thể cùng giá trị. Ngược lại, tách nhầm dấu chấm phẩy trong tọa độ hay bỏ dấu giá trị tuyệt đối có thể biến một mảnh đáp án thành kết quả được chấp nhận. Bộ BE02\footnote{BE02: mã nhiệm vụ backend chuẩn hóa kết luận giải độc lập} có ca kiểm riêng cho số, phần trăm, LaTeX, tọa độ và khoảng. Với tự luận, một kết quả chưa xác định được cần được chuyển cho giáo viên [10].\par
 \begin{thuattoan}{5}{Duyệt thay đổi trên đề nhiều phiên bản}
 \buoc{0em}{Đọc lại phiên bản đề, nguồn và phạm vi được phép sửa}
 \buoc{0em}{\textbf{Nếu} đề, nguồn hoặc vùng chọn đã đổi: từ chối, yêu cầu rà lại}
@@ -73,4 +73,4 @@ Với trả lời ngắn, hai biểu thức khác hình thức có thể cùng g
 \muc{Lựa chọn công nghệ}
 Python quản lý hợp đồng dữ liệu, bộ kiểm và phép trộn. FastAPI tách yêu cầu ngắn khỏi tác vụ cần theo dõi. SQLite phù hợp với phép thử dùng kho tạm và phiên bản cục bộ. JavaScript xử lý vùng chọn, công thức và xem trước trên trình duyệt. Cách phân công này giúp nhóm kiểm một thay đổi bằng dữ liệu nhỏ trước khi thử lại qua giao diện và bộ xuất.\par
 \muc{Từ phản hồi workshop đến năm đợt tích hợp}
-Bảng Nhận việc Final ghi nhận 49 trong 56 việc hoàn thành, sáu việc để sau và CT06-GV còn mở. Bảng D.1 tóm tắt năm đợt sửa trước khi tích hợp tại 7f7c4f0. Trạng thái công việc và kết quả kiểm thử độc lập được theo dõi riêng.\par
+Bảng Nhận việc Final ghi nhận 49 trong 56 việc hoàn thành, sáu việc để sau và CT06-GV\footnote{CT06-GV: mã nhiệm vụ khảo sát và kiểm thử thực địa với ít nhất ba giáo viên thật} còn mở. Bảng~\ref{tab:final-commits} tóm tắt năm đợt sửa trước khi tích hợp tại \texttt{7f7c4f0}, còn Bảng~\ref{tab:truc-commit} nối tiếp các mốc đối chứng cho tới bản bàn giao \texttt{93db779}. Trạng thái công việc và kết quả kiểm thử độc lập được theo dõi riêng.\par

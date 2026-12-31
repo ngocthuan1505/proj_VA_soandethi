@@ -1,18 +1,17 @@
 \chuong{Phụ lục}{Kiểm thử tích hợp trên GitHub}
 \cochu
 \tieude{Từ lỗi quan sát được đến bản sửa}
-Ở \href{https://github.com/ngocthuan1505/proj_VA_soandethi/actions/runs/50326956162}{lượt 50326956162}, bộ kiểm ghi nhận một lỗi Python và mười lỗi JavaScript. Nhóm giữ nguyên hai công việc của quy trình CI và đối chiếu lại cùng các bộ kiểm ở \href{https://github.com/ngocthuan1505/proj_VA_soandethi/actions/runs/50726744547}{lượt 50726744547}. Các ca bỏ qua được tách khỏi số đạt.\par
-\begin{center}
-\small\renewcommand{\arraystretch}{1.18}
-\begin{tabular}{llrrrr}
+Ở \href{https://github.com/ngocthuan1505/proj_VA_soandethi/actions/runs/50326956162}{lượt 50326956162}, bộ kiểm ghi nhận một lỗi Python và mười lỗi JavaScript. Nhóm giữ nguyên hai công việc của quy trình CI và đối chiếu lại cùng các bộ kiểm ở \href{https://github.com/ngocthuan1505/proj_VA_soandethi/actions/runs/50726744547}{lượt 50726744547} (Bảng~\ref{tab:ci-github}). Các ca bỏ qua được tách khỏi số đạt.\par
+\par\begingroup\fontsize{9.8}{11.5}\selectfont\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.15}
+\refstepcounter{table}\label{tab:ci-github}\textbf{Bảng \thetable.} Kết quả kiểm thử tích hợp trên GitHub Actions giữa hai mốc \texttt{0d33bf6} và \texttt{93db779}\par\nobreak
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.16\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.36\linewidth-8pt\relax}>{\raggedleft\arraybackslash}p{\dimexpr0.12\linewidth-8pt\relax}>{\raggedleft\arraybackslash}p{\dimexpr0.12\linewidth-8pt\relax}>{\raggedleft\arraybackslash}p{\dimexpr0.12\linewidth-8pt\relax}>{\raggedleft\arraybackslash}p{\dimexpr0.12\linewidth-8pt\relax}}
 \toprule
 \textbf{Phiên bản} & \textbf{Bộ kiểm} & \textbf{Tổng} & \textbf{Đạt} & \textbf{Lỗi} & \textbf{Bỏ qua}\\\midrule
-0d33bf6 & Python & 2.304 & 2.288 & 1 & 15\\
-93db779 & Python & 2.304 & 2.289 & 0 & 15\\\midrule
-0d33bf6 & JavaScript và Chrome & 761 & 746 & 10 & 5\\
-93db779 & JavaScript và Chrome & 761 & 756 & 0 & 5\\\bottomrule
-\end{tabular}
-\end{center}
+\texttt{0d33bf6} & Python & 2.304 & 2.288 & 1 & 15\\
+\texttt{93db779} & Python & 2.304 & 2.289 & 0 & 15\\\midrule
+\texttt{0d33bf6} & JavaScript và Chrome & 761 & 746 & 10 & 5\\
+\texttt{93db779} & JavaScript và Chrome & 761 & 756 & 0 & 5\\\bottomrule
+\end{tabular}\par\endgroup
 \tieude{Khi hai lượt giải chọn khác nhau}
 Trong phép thử mô phỏng, câu đầu của bản nháp chọn A, lượt giải độc lập chọn B. Trước khi sửa, máy chủ đã trả HTTP 409 nhưng thông báo thiếu hai nhãn. Bản sửa b9dceb4 chỉ ra số câu cùng hai lựa chọn khi có đủ dữ liệu. Kịch bản doi-chieu.py kiểm tra cả nội dung trả về và việc đề gốc không thay đổi. Phép thử kiểm cách ứng dụng xử lý bất đồng, chưa xác định được đáp án nào đúng về chuyên môn.\par
 \tieude{Tùy chọn xuất và dữ liệu ảnh}
