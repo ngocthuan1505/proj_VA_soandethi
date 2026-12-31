@@ -1,0 +1,26 @@
+\chuong{Phụ lục}{Luồng xử lý và điểm kiểm soát}
+\cochu
+\tieude{Từ tài liệu đến đoạn trích}
+Trong phép thử ở chương 7, một tài liệu khác chủ sở hữu chứa đúng từ khóa. Nếu chỉ xếp hạng theo độ khớp, hệ thống có thể chọn nhầm tài liệu. Hãy kiểm phạm vi trước khi đọc điểm số.\par
+\anh[fig:truy-xuat-hoc-lieu]{0.99}{03-truy-xuat-hoc-lieu.pdf}{Luồng tạo chỉ mục, lọc phạm vi và xếp hạng học liệu.}
+\tieude{Kiểm tra lại}
+Chạy search.py với hai cách viết có dấu và không dấu. Với truy vấn về nguyên hàm, trang 2 phải đứng đầu. Khi yêu cầu phiên bản đã cũ, danh sách kết quả phải rỗng.\par
+
+\par\begingroup\fontsize{9.8}{11.5}\selectfont\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}
+\refstepcounter{table}\textbf{Bảng \thetable.} Những điểm thay đổi trong đợt Final\par\nobreak
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.19\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.18\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.63\linewidth-8pt\relax}}\toprule
+\bfseries Đợt & \bfseries Commit & \bfseries Thay đổi\\\midrule
+FINAL01 & 720f087 & Kiểm tra kết nối AI, lỗi sư phạm và lọc trang phía máy chủ.\\\addlinespace[2pt]
+FINAL02 & 641ece1 & Kiểm toán sư phạm, mở câu cần sửa, xuất Moodle XML.\\\addlinespace[2pt]
+FINAL03 & 2bb22d4 & Tách nguồn và thêm câu từ Studio mà vẫn giữ đề cũ.\\\addlinespace[2pt]
+FINAL04 & 00b8e34 & Hạn chế sinh phiên bản thừa, duyệt nhanh và rà barem.\\\addlinespace[2pt]
+FINAL05 & 67cf725 & Khởi động khi thiếu AI, thuật ngữ, mẫu hình và màu sắc.\\\addlinespace[2pt]
+\bottomrule\end{tabular}\par\endgroup
+
+\clearpage
+\tieude{Kiểm độc lập và duyệt sửa}
+\anh[fig:giai-doc-lap]{0.62}{02-sinh-va-giai-doc-lap.pdf}{Luồng sinh ứng viên, giải độc lập và phân loại kết quả đối chiếu.}
+\par
+\anh[fig:duyet-hieu-dinh]{0.62}{04-doi-chieu-xac-nhan-ban-sua.pdf}{Minh họa quy trình hiệu đính công thức câu 23. Bản sửa đã lưu cần được kiểm tra lại.}
+\par
+Ca thử ở Phụ lục C dừng trước thao tác ghi. Với câu tự luận 23, cần kiểm cả giả thiết về sự tồn tại của giá trị lớn nhất trước khi xác nhận bản sửa.\par

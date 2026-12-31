@@ -1,0 +1,3 @@
+409 {'error': 'Lượt giải độc lập chưa khớp hoặc phương án chưa có duy nhất một đáp án. Câu 1: bản nháp chọn A, lượt giải lại chọn B. Chưa sửa đề.', 'code': 'answer_disagreement'}
+Đề gốc giữ nguyên True
+Chi tiết A/B True

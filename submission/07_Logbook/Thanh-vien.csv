@@ -1,0 +1,9 @@
+Mã,Họ tên,MSSV,GitHub,Nhóm,Đóng góp có dấu vết,Nguồn
+A,,,lamngoc25032007-netizen,UI,Báo lỗi khi thử bản 13 và lớp thành phần giao diện dùng chung,https://github.com/ngocthuan1505/proj_VA_soandethi/pull/50 | https://github.com/ngocthuan1505/proj_VA_soandethi/pull/52
+B,,,Mysthaps,UI,"Sửa menu con trong mục Chèn, studio.js và studio.css. Commit nhánh phụ ngày 08/12.",https://github.com/ngocthuan1505/proj_VA_soandethi/commit/d075b51f59befc1a9ff09d2fda39c2a73cf671e2
+C,,,PhuQuang0307,UI,Mô hình trạng thái trợ lý và vòng đời tác vụ,https://github.com/ngocthuan1505/proj_VA_soandethi/pull/45
+D,,,ngocthuan1505,Backend,"Điều phối, AI cục bộ, đối chiếu PoC và tích hợp bản thử",https://github.com/ngocthuan1505/proj_VA_soandethi/pull/33 | https://github.com/ngocthuan1505/proj_VA_soandethi/pull/39 | https://github.com/ngocthuan1505/proj_VA_soandethi/pull/43 | https://github.com/ngocthuan1505/proj_VA_soandethi/pull/46 | https://github.com/ngocthuan1505/proj_VA_soandethi/pull/55 | https://github.com/ngocthuan1505/proj_VA_soandethi/pull/56
+E,,,fiiwk21,Backend,"ERD, hợp đồng lưu trữ, đặc tả editor, hồi quy và cải tiến sau workshop",https://github.com/ngocthuan1505/proj_VA_soandethi/pull/38 | https://github.com/ngocthuan1505/proj_VA_soandethi/pull/44 | https://github.com/ngocthuan1505/proj_VA_soandethi/pull/51
+F,,,2512716757-source,Backend,"Nhánh tích hợp NotebookLM, học liệu và cải tiến thao tác",https://github.com/ngocthuan1505/proj_VA_soandethi/pull/58
+G,,,cyan-cpu,Backend,Giới hạn phạm vi nguồn và quy tắc dẫn chứng,https://github.com/ngocthuan1505/proj_VA_soandethi/pull/57
+H,,,shin-hybrid,Backend,Chờ thành viên cung cấp đầu việc và minh chứng,
