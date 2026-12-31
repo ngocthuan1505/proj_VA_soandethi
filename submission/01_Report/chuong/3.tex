@@ -2,27 +2,27 @@
 
 
 \subsection{Giữ quan hệ giữa các phiên bản}
-Một câu đổi từ vị trí 6 thành vị trí 2 vẫn là cùng một câu. Ngược lại, một câu giữ vị trí 6 nhưng đã đổi dữ kiện có thể cần giải lại. Thiết kế phải tách định danh nội dung, phiên bản chỉnh sửa và số hiển thị. Hình 3 biểu diễn các quan hệ nghiệp vụ cần theo dõi qua một lần nhân bản đề.\par
-\anhcot{0.93}{du-lieu.pdf}{Mô hình logic dùng để truy vết câu. Các ô không tương ứng một-một với bảng SQL}
-\begin{table}[!tb]\centering\caption{Trường dữ liệu ảnh hưởng trực tiếp đến độ đúng}\footnotesize\setlength{\tabcolsep}{2pt}
+Một câu đổi từ vị trí 6 thành vị trí 2 vẫn là cùng một câu. Ngược lại, một câu giữ vị trí 6 nhưng đã đổi dữ kiện có thể cần giải lại. Thiết kế phải tách định danh nội dung, phiên bản chỉnh sửa và số hiển thị. Hình~\ref{fig:du-lieu} và Bảng~\ref{tab:truong-du-lieu} biểu diễn các quan hệ nghiệp vụ và các trường dữ liệu cần theo dõi qua một lần nhân bản đề.\par
+\anhcot[fig:du-lieu]{0.93}{du-lieu.pdf}{Mô hình logic dùng để truy vết câu. Các ô không tương ứng một-một với bảng SQL}
+\begin{table}[!tb]\centering\caption{Trường dữ liệu ảnh hưởng trực tiếp đến độ đúng}\label{tab:truong-du-lieu}\footnotesize\setlength{\tabcolsep}{2pt}
 \begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.20\linewidth-4pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.40\linewidth-4pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.40\linewidth-4pt\relax}}\toprule
 \bfseries Đối tượng & \bfseries Biểu diễn & \bfseries Điều kiện cần giữ\\\midrule
-Đề & \texttt{\small id}, \texttt{\small revision}, \texttt{\small subject}, \texttt{\small grade}, \texttt{\small minutes} & Đúng bản gốc, đúng môn và thời lượng\\\addlinespace[2pt]
-Ô ma trận & \texttt{\small topic}, \texttt{\small type}, \texttt{\small targets}, \texttt{\small points} & Số câu theo từng mức và đơn vị điểm rõ ràng\\\addlinespace[2pt]
-Câu & \texttt{\small id}, \texttt{\small v}, \texttt{\small stem}, \texttt{\small options}, \texttt{\small rubric} & Nội dung và thang điểm cùng phiên bản\\\addlinespace[2pt]
-Nguồn & \texttt{\small docId}, \texttt{\small version}, \texttt{\small pageNumber}, \texttt{\small chunkIndex} & Đoạn thuộc tài liệu và trang được phép dùng\\\addlinespace[2pt]
-Phương án & \texttt{\small answer}, \texttt{\small answers}, \texttt{\small truthValues} & Phân biệt một đáp án, nhiều đáp án và đúng/\allowbreak{}sai theo từng ý\\\addlinespace[2pt]
-Bản trộn & \texttt{\small code}, \texttt{\small questionId}, \texttt{\small originalNumber}, \texttt{\small questionNumber} & Có thể quay lại câu gốc từ mã và vị trí mới\\\addlinespace[2pt]
+Đề & \texttt{id}, \texttt{revision}, \texttt{subject}, \texttt{grade}, \texttt{minutes} & Đúng bản gốc, đúng môn và thời lượng\\\addlinespace[2pt]
+Ô ma trận & \texttt{topic}, \texttt{type}, \texttt{targets}, \texttt{points} & Số câu theo từng mức và đơn vị điểm rõ ràng\\\addlinespace[2pt]
+Câu & \texttt{id}, \texttt{v}, \texttt{stem}, \texttt{options}, \texttt{rubric} & Nội dung và thang điểm cùng phiên bản\\\addlinespace[2pt]
+Nguồn & \texttt{docId}, \texttt{version}, \texttt{pageNumber}, \texttt{chunkIndex} & Đoạn thuộc tài liệu và trang được phép dùng\\\addlinespace[2pt]
+Phương án & \texttt{answer}, \texttt{answers}, \texttt{truthValues} & Phân biệt một đáp án, nhiều đáp án và đúng/\allowbreak{}sai theo từng ý\\\addlinespace[2pt]
+Bản trộn & \texttt{code}, \texttt{questionId}, \texttt{originalNumber}, \texttt{questionNumber} & Có thể quay lại câu gốc từ mã và vị trí mới\\\addlinespace[2pt]
 \bottomrule\end{tabular}\end{table}
 \subsection{Nguồn và quyền trích dẫn}
 Danh mục bài học giúp tìm đúng phạm vi dạy. Trang học liệu mới cung cấp đoạn văn để đối chiếu một khẳng định cụ thể. Khi giáo viên chọn một số trang, bộ đọc phải lọc theo cả tài liệu, phiên bản và trang. Nếu thay tài liệu mà giữ cùng tên tệp, dẫn chiếu cũ không còn đủ căn cứ.\par
-Trong phép đo ở Mục VII, nhóm dùng sáu đoạn tự viết về Toán, một tài liệu gây nhiễu của chủ sở hữu khác và một yêu cầu phiên bản cũ. Tách riêng nguồn kiểm thử tránh đưa học liệu riêng của giáo viên vào gói nộp.\par
+Trong phép đo ở Mục~\ref{sec:thuc-nghiem}, nhóm dùng sáu đoạn tự viết về Toán, một tài liệu gây nhiễu của chủ sở hữu khác và một yêu cầu phiên bản cũ. Tách riêng nguồn kiểm thử tránh đưa học liệu riêng của giáo viên vào gói nộp.\par
 
 
 
 \subsection{Lập chỉ mục và xếp hạng}
 Trong hybrid\_\allowbreak{}retrieval.py, văn bản được xử lý theo trang. Kích thước đoạn mặc định là 420 ký tự, hai đoạn kế tiếp chồng lấp 80 ký tự và điểm cắt ưu tiên khoảng trắng. Khi cụm “vectơ pháp tuyến” rơi sát ranh giới, vùng chồng lấp giúp giữ cụm từ trong một đoạn. Đổi lại, một truy vấn có thể nhận hai đoạn gần giống nhau.\par
-Sau khi giới hạn phạm vi, bộ tìm kiếm tính BM25 bằng Python và dùng điểm SQLite FTS5 khi có đủ tín hiệu. Ngoài điểm từ khóa, mã còn xét tỷ lệ từ truy vấn xuất hiện trong đoạn, khớp cụm và mức tương đồng giữa các nhóm ba ký tự. Cách kết hợp hỗ trợ truy vấn tiếng Việt có khác biệt về dấu và cách viết [9]. Hình~\ref{fig:truy-xuat-hoc-lieu} mô tả đường đi từ lập chỉ mục đến trả đoạn nguồn.\par
+Sau khi giới hạn phạm vi, bộ tìm kiếm tính BM25 bằng Python và dùng điểm SQLite FTS5 khi có đủ tín hiệu. Ngoài điểm từ khóa, mã còn xét tỷ lệ từ truy vấn xuất hiện trong đoạn, khớp cụm và mức tương đồng giữa các nhóm ba ký tự. Cách kết hợp hỗ trợ truy vấn tiếng Việt có khác biệt về dấu và cách viết \cite{ref9}. Hình~\ref{fig:truy-xuat-hoc-lieu} mô tả đường đi từ lập chỉ mục đến trả đoạn nguồn.\par
 \begin{thuattoan}{1}{Tìm $k$ đoạn trong đúng phạm vi}
 \buoc{0em}{$A\leftarrow$ các đoạn đúng chủ sở hữu, tài liệu, phiên bản và trang}
 \buoc{0em}{$V\leftarrow$ các biến thể truy vấn đã chuẩn hóa}

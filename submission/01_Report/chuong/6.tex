@@ -2,7 +2,7 @@
 
 
 \subsection{Ranh giới tin cậy}
-Một tài liệu có thể chứa cả kiến thức cần dùng và câu lệnh không thuộc ý định của giáo viên. Nhóm coi nội dung trích xuất là dữ liệu tham khảo. Quyền đọc trang, quyền gửi mô hình và quyền lưu đề là ba quyết định tách biệt. Hướng dẫn của UNESCO nhấn mạnh vai trò chủ động của con người và bảo vệ dữ liệu trong sử dụng AI giáo dục [7].\par
+Một tài liệu có thể chứa cả kiến thức cần dùng và câu lệnh không thuộc ý định của giáo viên. Nhóm coi nội dung trích xuất là dữ liệu tham khảo. Quyền đọc trang, quyền gửi mô hình và quyền lưu đề là ba quyết định tách biệt. Hướng dẫn của UNESCO nhấn mạnh vai trò chủ động của con người và bảo vệ dữ liệu trong sử dụng AI giáo dục \cite{ref7}.\par
 Bảng~\ref{tab:risks} nêu các tình huống cần dừng hoặc yêu cầu giáo viên kiểm tra lại.\par
 \begin{table*}[!t]\centering\caption{Tình huống đối kháng và điều kiện dừng}\label{tab:risks}\footnotesize\setlength{\tabcolsep}{4pt}
 \begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.24\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.36\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.4\linewidth-8pt\relax}}\toprule
@@ -19,6 +19,6 @@ Dịch vụ & Hết thời gian giữa một lô hoặc thiếu nhà cung cấp 
 Bản main dừng cả hai API phòng thi và chiến dịch trước khi mở kho cũ. HTTP 410 ngăn sử dụng chức năng nhưng chưa giải quyết thời hạn lưu dữ liệu lịch sử. Chủ kho cần rà quyền đọc bản sao lưu và xác định thời điểm xóa theo quy định của đơn vị.\par
 Khi nghi lộ đáp án, người phụ trách cần ngắt luồng chia sẻ, xác định mã bị ảnh hưởng, thay tệp và rà lại quyền truy cập. Thu hồi liên kết không xóa được bản đã tải xuống. Khi báo lỗi, nhóm dùng mã công việc, phiên bản và dữ liệu giả lập để tái hiện. Không đưa khóa hay đề chưa công bố vào nhật ký công khai.\par
 \subsection{Quyền quyết định của giáo viên}
-Kết quả matched nghĩa là hai đường xử lý cho kết quả tương đương theo bộ so hiện tại. Một đề xuất vẫn có thể dựa trên giả định sai. Ở chiều ngược lại, một câu tự luận có nhiều cách giải đúng có thể nhận inconclusive. Chính vì vậy, người dạy cần xem đề bài, dữ kiện và lập luận, thay vì chỉ dựa vào màu trạng thái. Câu 23 ở mục VII-D cho thấy đề bài có thể chứa giả thiết sai dù hệ thống đã bảo toàn nguyên vẹn nội dung khi trộn đề.\par
+Kết quả matched nghĩa là hai đường xử lý cho kết quả tương đương theo bộ so hiện tại. Một đề xuất vẫn có thể dựa trên giả định sai. Ở chiều ngược lại, một câu tự luận có nhiều cách giải đúng có thể nhận inconclusive. Chính vì vậy, người dạy cần xem đề bài, dữ kiện và lập luận, thay vì chỉ dựa vào màu trạng thái. Câu 23 ở Mục~\ref{sec:cau-23} cho thấy đề bài có thể chứa giả thiết sai dù hệ thống đã bảo toàn nguyên vẹn nội dung khi trộn đề.\par
 \subsection{Vai trò của AI trong công việc của nhóm}
 Codex\footnote{Codex: tác nhân AI hỗ trợ lập trình, kiểm thử, đối chiếu CI và soạn thảo tài liệu của OpenAI} và Antigravity\footnote{Antigravity: nền tảng tác nhân AI hỗ trợ chỉnh sửa, kiểm thử giao diện trên trình duyệt và cung cấp kênh dòng lệnh AGY} hỗ trợ lập trình, rà lỗi, thử và viết tài liệu (tách biệt với mô hình ngôn ngữ chạy trong sản phẩm). Phân tích trong báo cáo đối chiếu với Git, đầu vào và kết quả chạy. Các thành viên chịu trách nhiệm giải thích phần đã sử dụng và rà lại nội dung trước khi nộp.\par
