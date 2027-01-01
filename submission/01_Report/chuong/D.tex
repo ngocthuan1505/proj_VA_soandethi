@@ -34,7 +34,7 @@ FINAL05 & \texttt{67cf725} & Khởi động khi thiếu AI, thuật ngữ, mẫu
 
 
 \subsection{Kiểm độc lập và duyệt sửa}
-Hình~\ref{fig:giai-doc-lap} mô tả luồng tách riêng đáp án ứng viên, gửi đề bài kèm nguồn cho bộ giải độc lập M06 và phân loại ba trạng thái đối chiếu trước khi chuyển giáo viên rà soát.\par
+Hình~\ref{fig:giai-doc-lap} tách bước sinh (M04/\allowbreak{}M05) khỏi giải mù (M06): bộ giải chỉ nhận đề, phương án và nguồn hợp lệ, sau đó Python chuẩn hóa và gắn nhãn \texttt{matched}, \texttt{mismatch} hoặc \texttt{inconclusive} để giáo viên duyệt.\par
 
 \subsection{Xác nhận đề xuất sửa lời giải}
 Hình~\ref{fig:duyet-hieu-dinh} minh họa các bước đối chiếu công thức và xác nhận theo phiên bản. Phép thử bất đồng A/B ở Phụ lục~\ref{app:ci} dừng trước khi ghi; trong lần hiệu đính câu 23 ở Mục~\ref{sec:cau-23}, nhóm đã cập nhật đề và xuất lại các mã.\par
