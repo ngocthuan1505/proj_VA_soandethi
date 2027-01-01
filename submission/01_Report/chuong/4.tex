@@ -48,7 +48,7 @@ Với $k$ mã, $n$ câu và tổng cộng $u$ phương án, một lượt trộn
 
 
 \subsection{Kiểm tra độc lập, sửa có giới hạn và xác nhận}
-Một câu do mô hình tạo thường đã có đáp án và lời giải. Nếu đưa nguyên văn cả hai cho bộ kiểm, phản hồi sau có thể bị dẫn dắt bởi kết quả trước. Nhóm tách nhiệm vụ giải khỏi nhiệm vụ đối chiếu. Mức độc lập được đánh giá thêm qua họ mô hình và dữ liệu đã gửi. Nghiên cứu về khả năng tự hiệu chỉnh của mô hình cho thấy cần xét cụ thể nguồn phản hồi và điều kiện đánh giá \cite{ref5}. Luồng đối chiếu được tóm tắt ở Hình~\ref{fig:giai-doc-lap}.\par
+Một câu do mô hình tạo thường đã có đáp án và lời giải. Nếu đưa nguyên văn cả hai cho bộ kiểm, phản hồi sau có thể bị dẫn dắt bởi kết quả trước. Nhóm tách nhiệm vụ giải khỏi nhiệm vụ đối chiếu. Mức độc lập được đánh giá thêm qua họ mô hình và dữ liệu đã gửi. Nghiên cứu về khả năng tự hiệu chỉnh của mô hình cho thấy cần xét cụ thể nguồn phản hồi và điều kiện đánh giá \cite{ref5}. Luồng đối chiếu được tóm tắt ở Hình~\ref{fig:giai-doc-lap} (Phụ lục C).\par
 \begin{thuattoan}{4}{Đối chiếu một ứng viên (rút gọn)}
 \buoc{0em}{Giữ ID, phiên bản câu và nguồn được phép dùng}
 \buoc{0em}{Gửi đề bài, phương án nếu có và nguồn cho bộ giải M06}
@@ -74,5 +74,4 @@ Với trả lời ngắn, hai biểu thức khác hình thức có thể cùng g
 \subsection{Lựa chọn công nghệ}
 Python quản lý hợp đồng dữ liệu, bộ kiểm và phép trộn. FastAPI tách yêu cầu ngắn khỏi tác vụ cần theo dõi. SQLite phù hợp với phép thử dùng kho tạm và phiên bản cục bộ. JavaScript xử lý vùng chọn, công thức và xem trước trên trình duyệt. Cách phân công này giúp nhóm kiểm một thay đổi bằng dữ liệu nhỏ trước khi thử lại qua giao diện và bộ xuất.\par
 \subsection{Từ phản hồi workshop đến năm đợt tích hợp}
-Bảng Nhận việc Final [13] ghi nhận 49 trong 56 việc hoàn thành, sáu việc để sau và CT06-GV\footnote{CT06-GV: mã nhiệm vụ khảo sát và kiểm thử thực địa với ít nhất ba giáo viên thật} còn mở. Bảng~\ref{tab:final-commits} tóm tắt năm đợt sửa trước khi tích hợp tại \texttt{7f7c4f0}, còn Bảng~\ref{tab:truc-commit} nối tiếp các mốc đối chứng cho tới bản bàn giao \texttt{93db779}. Trạng thái công việc và kết quả kiểm thử độc lập được theo dõi riêng.\par
-\clearpage
+Bảng Nhận việc Final [13] ghi nhận 49 trong 56 việc hoàn thành, sáu việc để sau và CT06-GV\footnote{CT06-GV: mã nhiệm vụ khảo sát và kiểm thử thực địa với ít nhất ba giáo viên thật} còn mở. Bảng~\ref{tab:final-commits} (Phụ lục C) tóm tắt năm đợt sửa trước khi tích hợp tại \texttt{7f7c4f0}, còn Bảng~\ref{tab:truc-commit} (Phụ lục C) nối tiếp các mốc đối chứng cho tới bản bàn giao \texttt{93db779}. Trạng thái công việc và kết quả kiểm thử độc lập được theo dõi riêng.\par

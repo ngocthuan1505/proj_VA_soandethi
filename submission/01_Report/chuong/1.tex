@@ -16,7 +16,7 @@ Học sinh & Nhận đúng mã đề và dữ kiện làm bài & Không nhận k
 Hệ thống & Ghi nhận ràng buộc, tạo đề xuất, đối chiếu và xuất tệp & Dừng hoặc yêu cầu làm rõ khi dữ liệu chưa đủ\\\addlinespace[2pt]
 \bottomrule\end{tabular}\end{table}
 \subsection{Giới hạn phạm vi}
-Nhóm lấy việc bàn giao một bộ đề có thể rà và in làm điểm kết thúc. Bản main đã gỡ phòng thi và chiến dịch. Yêu cầu API cũ nhận HTTP 410, còn đường dẫn giao diện phòng thi chuyển về trang chủ với HTTP 303. Dữ liệu phòng thi cũ vẫn được giữ trên đĩa [9]. Phạm vi kiểm sâu là chuỗi từ nguồn, ma trận, bản đề, bản giải đến từng mã và bản xuất.\par
+Nhóm lấy việc bàn giao một bộ đề có thể rà và in làm điểm kết thúc. Bản \texttt{main} đã ngắt tuyến phục vụ phòng thi và chiến dịch qua \texttt{retired\_\allowbreak{}features.py}: yêu cầu API cũ nhận HTTP 410, còn đường dẫn giao diện phòng thi chuyển về trang chủ với HTTP 303. Mã lưu trữ và dữ liệu phòng thi cũ vẫn được giữ trên đĩa để bảo toàn kho hiện hữu [9]. Phạm vi kiểm sâu là chuỗi từ nguồn, ma trận, bản đề, bản giải đến từng mã và bản xuất.\par
 Việc công nhận một đề đáp ứng quy định chuyên môn hoặc phản ánh năng lực học sinh cần đánh giá ngoài hệ thống. Bản mẫu do nhóm biên soạn không có giá trị như một đề thi được cơ quan quản lý phê duyệt.\par
 
 
