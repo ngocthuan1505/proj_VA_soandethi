@@ -1,7 +1,7 @@
-\section{Luồng xử lý và điểm kiểm soát}
+\section{Luồng xử lý và điểm kiểm soát}\label{app:luong}
 
 \subsection{Từ tài liệu đến đoạn trích}
-Trong phép thử ở Mục VII, một tài liệu khác chủ sở hữu chứa đúng từ khóa. Nếu chỉ xếp hạng theo độ khớp, hệ thống có thể chọn nhầm tài liệu. Hình~\ref{fig:truy-xuat-hoc-lieu} minh họa bước lọc phạm vi trước khi xếp hạng.\par
+Trong phép thử ở Mục~\ref{sec:thuc-nghiem}, một tài liệu khác chủ sở hữu chứa đúng từ khóa. Nếu chỉ xếp hạng theo độ khớp, hệ thống có thể chọn nhầm tài liệu. Hình~\ref{fig:truy-xuat-hoc-lieu} minh họa bước lọc phạm vi trước khi xếp hạng.\par
 \anhcot[fig:truy-xuat-hoc-lieu]{0.99}{03-truy-xuat-hoc-lieu.pdf}{Luồng tạo chỉ mục, lọc phạm vi và xếp hạng học liệu}
 \subsection{Kiểm tra lại}
 Chạy \texttt{search.py} với hai cách viết có dấu và không dấu. Với truy vấn về nguyên hàm, trang 2 phải đứng đầu. Khi yêu cầu phiên bản đã cũ, danh sách kết quả phải rỗng.\par
@@ -23,10 +23,10 @@ FINAL05 & \texttt{67cf725} & Khởi động khi thiếu AI, thuật ngữ, mẫu
 \begin{table}[!tb]\centering\caption{Trục các mốc commit chính từ hợp nhất Final đến bản bàn giao}\label{tab:truc-commit}\footnotesize\setlength{\tabcolsep}{2pt}
 \begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.22\linewidth-4pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.23\linewidth-4pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.55\linewidth-4pt\relax}}\toprule
 \bfseries Commit & \bfseries Ngày & \bfseries Vai trò đối chiếu trong báo cáo\\\midrule
-\texttt{7f7c4f0} & 04/12/2026 & Hợp nhất các đợt FINAL01–05 (Bảng~\ref{tab:final-commits}) vào \texttt{main} (Mục IV-H)\\\addlinespace[2pt]
-\texttt{f3ce889} & 15/12/2026 & Mốc trước vá dùng làm đối chứng hồi quy (Bảng XII: đạt 2/7 ca)\\\addlinespace[2pt]
-\texttt{9ac9bcb} & 15/12/2026 & Bản vá kiểm toán ba đợt về trộn đề, ma trận và bảo mật (Bảng XII: đạt 7/7 ca)\\\addlinespace[2pt]
-\texttt{08d1c7d} & 15/12/2026 & Mốc ghi nhận đối chiếu phân trang 25 câu (Mục VII-G) và phiếu OMR 50 câu (UC10)\\\addlinespace[2pt]
+\texttt{7f7c4f0} & 04/12/2026 & Hợp nhất các đợt FINAL01–05 (Bảng~\ref{tab:final-commits}) vào \texttt{main} (Mục~\ref{sec:tich-hop-final})\\\addlinespace[2pt]
+\texttt{f3ce889} & 15/12/2026 & Mốc trước vá dùng làm đối chứng hồi quy (Bảng~\ref{tab:hoi-quy}: đạt 2/7 ca)\\\addlinespace[2pt]
+\texttt{9ac9bcb} & 15/12/2026 & Bản vá kiểm toán ba đợt về trộn đề, ma trận và bảo mật (Bảng~\ref{tab:hoi-quy}: đạt 7/7 ca)\\\addlinespace[2pt]
+\texttt{08d1c7d} & 15/12/2026 & Mốc ghi nhận đối chiếu phân trang 25 câu (Mục~\ref{sec:sai-so-trang}) và phiếu OMR 50 câu (UC10)\\\addlinespace[2pt]
 \texttt{0d33bf6} & 18/12/2026 & Gom 81 tệp giao diện vào \texttt{assets/ui/}; mốc CI trước sửa (Bảng~\ref{tab:ci-github})\\\addlinespace[2pt]
 \texttt{b9dceb4} & 20/12/2026 & Vá thông báo bất đồng đáp án, tùy chọn xuất, xác thực ảnh và hồi quy giao diện\\\addlinespace[2pt]
 \texttt{93db779} & 21/12/2026 & Bản \texttt{main} chốt báo cáo: sửa quyền Docker và nhắc lịch, CI đạt 0 lỗi (Bảng~\ref{tab:ci-github})\\\addlinespace[2pt]
@@ -34,10 +34,9 @@ FINAL05 & \texttt{67cf725} & Khởi động khi thiếu AI, thuật ngữ, mẫu
 
 
 \subsection{Kiểm độc lập và duyệt sửa}
-\anhcot[fig:giai-doc-lap]{0.9}{02-sinh-va-giai-doc-lap.pdf}{Luồng sinh ứng viên, giải độc lập và phân loại kết quả đối chiếu}
 Hình~\ref{fig:giai-doc-lap} tách bước sinh (M04/\allowbreak{}M05) khỏi giải mù (M06): bộ giải chỉ nhận đề, phương án và nguồn hợp lệ, sau đó Python chuẩn hóa và gắn nhãn \texttt{matched}, \texttt{mismatch} hoặc \texttt{inconclusive} để giáo viên duyệt.\par
+\anhcot[fig:giai-doc-lap]{0.9}{02-sinh-va-giai-doc-lap.pdf}{Luồng sinh ứng viên, giải độc lập và phân loại kết quả đối chiếu}
 
 \subsection{Xác nhận đề xuất sửa lời giải}
 \anhcot[fig:duyet-hieu-dinh]{0.93}{04-doi-chieu-xac-nhan-ban-sua.pdf}{Minh họa quy trình hiệu đính công thức câu 23. Bản sửa đã lưu cần được kiểm tra lại}
-\par
-Phép thử bất đồng A/B ở Phụ lục B dừng trước khi ghi. Trong lần hiệu đính câu 23 ở mục VII-D, nhóm đã cập nhật đề và xuất lại các mã.\par
+Hình~\ref{fig:duyet-hieu-dinh} minh họa các bước đối chiếu công thức và xác nhận theo phiên bản. Phép thử bất đồng A/B ở Phụ lục~\ref{app:ci} dừng trước khi ghi; trong lần hiệu đính câu 23 ở Mục~\ref{sec:cau-23}, nhóm đã cập nhật đề và xuất lại các mã.\par

@@ -15,7 +15,7 @@ Trong phép đối chiếu của báo cáo, đầu vào đã được chuẩn h�
 \buoc{0em}{\textbf{Đạt} khi $C=M$, $S$ đủ ID và $p$ bằng điểm mục tiêu}
 \end{thuattoan}
 \subsection{Đơn vị điểm và giới hạn của phép cộng}
-Trường pointsQ4 của dữ liệu cũ đếm số phần tư điểm. Với dữ liệu có bước điểm khác, hợp đồng ExamSlot cho phép nhận points. Hàm points\_\allowbreak{}p100 quy đổi phần tư bằng phép nhân 25 hoặc nhân giá trị thập phân với 100 và kiểm sai số làm tròn. Khi cả hai trường cùng có mặt, hàm đối chiếu hai cách biểu diễn [9].\par
+Trường pointsQ4 của dữ liệu cũ đếm số phần tư điểm. Với dữ liệu có bước điểm khác, hợp đồng ExamSlot cho phép nhận points. Hàm points\_\allowbreak{}p100 quy đổi phần tư bằng phép nhân 25 hoặc nhân giá trị thập phân với 100 và kiểm sai số làm tròn. Khi cả hai trường cùng có mặt, hàm đối chiếu hai cách biểu diễn \cite{ref9}.\par
 Bộ Toán dùng ba giá trị 0,25, 1 và 1,5. Các số này biểu diễn chính xác trong hệ nhị phân nên script đối chứng có thể so tổng trực tiếp. Không nên áp dụng cách so số thực đó cho mọi đề. Với dữ liệu như 0,1, cách phù hợp hơn là dùng đơn vị nguyên đã chuẩn hóa.\par
 \subsection{Chi phí kiểm}
 Nếu có $n$ câu và $m$ ô khác rỗng, việc lập bảng đếm và tra định danh bằng bảng băm tốn thời gian kỳ vọng $O(n+m)$. Bộ nhớ phụ $O(n+m)$ giữ định danh và số đếm. Chỉ giữ tổng điểm sẽ tiết kiệm bộ nhớ nhưng không chỉ ra được câu nào bị thay thế.\par
@@ -73,5 +73,6 @@ Với trả lời ngắn, hai biểu thức khác hình thức có thể cùng g
 \end{thuattoan}
 \subsection{Lựa chọn công nghệ}
 Python quản lý hợp đồng dữ liệu, bộ kiểm và phép trộn. FastAPI tách yêu cầu ngắn khỏi tác vụ cần theo dõi. SQLite phù hợp với phép thử dùng kho tạm và phiên bản cục bộ. JavaScript xử lý vùng chọn, công thức và xem trước trên trình duyệt. Cách phân công này giúp nhóm kiểm một thay đổi bằng dữ liệu nhỏ trước khi thử lại qua giao diện và bộ xuất.\par
-\subsection{Từ phản hồi workshop đến năm đợt tích hợp}
-Bảng Nhận việc Final [13] ghi nhận 49 trong 56 việc hoàn thành, sáu việc để sau và CT06-GV\footnote{CT06-GV: mã nhiệm vụ khảo sát và kiểm thử thực địa với ít nhất ba giáo viên thật} còn mở. Bảng~\ref{tab:final-commits} (Phụ lục C) tóm tắt năm đợt sửa trước khi tích hợp tại \texttt{7f7c4f0}, còn Bảng~\ref{tab:truc-commit} (Phụ lục C) nối tiếp các mốc đối chứng cho tới bản bàn giao \texttt{93db779}. Trạng thái công việc và kết quả kiểm thử độc lập được theo dõi riêng.\par
+\subsection{Từ phản hồi workshop đến năm đợt tích hợp}\label{sec:tich-hop-final}
+Bảng Nhận việc Final \cite{ref13} ghi nhận 49 trong 56 việc hoàn thành, sáu việc để sau và CT06-GV\footnote{CT06-GV: mã nhiệm vụ khảo sát và kiểm thử thực địa với ít nhất ba giáo viên thật} còn mở. Bảng~\ref{tab:final-commits} (Phụ lục C) tóm tắt năm đợt sửa trước khi tích hợp tại \texttt{7f7c4f0}, còn Bảng~\ref{tab:truc-commit} (Phụ lục C) nối tiếp các mốc đối chứng cho tới bản bàn giao \texttt{93db779}. Trạng thái công việc và kết quả kiểm thử độc lập được theo dõi riêng.\par
+\clearpage

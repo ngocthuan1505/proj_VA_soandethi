@@ -4,10 +4,10 @@
 \subsection{Bối cảnh và vấn đề nghiên cứu}
 Khi soạn đề theo ma trận, giáo viên phải chọn câu hỏi phù hợp với nội dung đã dạy, phân bổ đúng số câu ở từng mức nhận thức và kiểm tra tổng điểm. Nếu thay một câu, giáo viên cần rà lại cả ô ma trận tương ứng và lời giải. Khi tạo nhiều mã đề, đáp án còn phải khớp với thứ tự phương án trên từng bản in.\par
 Kurdi và cộng sự \cite{ref3} đánh giá chất lượng các nghiên cứu về sinh câu hỏi tự động dựa trên nhiều tiêu chí, trong đó có việc định nghĩa rõ thước đo và báo cáo mức độ nhất trí giữa những người chấm. Với câu trắc nghiệm, hiệu quả đánh giá phụ thuộc một phần vào chất lượng của các phương án nhiễu \cite{ref4}. Vì vậy, giáo viên cần xem lại nội dung câu hỏi và căn cứ để loại từng phương án.\par
-Trong khuôn khổ đề bài thiết kế trợ lý ảo thông minh của học phần CSC10014 [1], nhóm triển khai ExaMaker hướng đến chuỗi kiểm chứng khép kín từ học liệu đến bản phát hành. Trong buổi workshop, giảng viên đặt vấn đề về cách xem kết quả giải độc lập, lỗi ma trận, tiến độ khi chờ mô hình và sự khác biệt giữa bản gốc với tệp xuất [8]. Các phản hồi này được dùng để xây dựng tình huống nghiệm thu. Chúng phản ánh trải nghiệm trong buổi trình diễn, chưa đại diện cho khảo sát giáo viên phổ thông.\par
+Trong khuôn khổ đề bài thiết kế trợ lý ảo thông minh của học phần CSC10014 \cite{ref1}, nhóm triển khai ExaMaker hướng đến chuỗi kiểm chứng khép kín từ học liệu đến bản phát hành. Trong buổi workshop, giảng viên đặt vấn đề về cách xem kết quả giải độc lập, lỗi ma trận, tiến độ khi chờ mô hình và sự khác biệt giữa bản gốc với tệp xuất \cite{ref8}. Các phản hồi này được dùng để xây dựng tình huống nghiệm thu. Chúng phản ánh trải nghiệm trong buổi trình diễn, chưa đại diện cho khảo sát giáo viên phổ thông.\par
 \subsection{Người sử dụng và ranh giới trách nhiệm}
-Giáo viên quyết định nội dung và thang điểm. Người rà đề đối chiếu từng câu với học liệu và đề nghị sửa khi phát hiện bất đồng. Bảng I trình bày trách nhiệm của từng bên.\par
-\begin{table}[!tb]\centering\caption{Quyết định của từng bên trong quy trình ra đề}\footnotesize\setlength{\tabcolsep}{2pt}
+Giáo viên quyết định nội dung và thang điểm. Người rà đề đối chiếu từng câu với học liệu và đề nghị sửa khi phát hiện bất đồng. Bảng~\ref{tab:vai-tro} trình bày trách nhiệm của từng bên.\par
+\begin{table}[!tb]\centering\caption{Quyết định của từng bên trong quy trình ra đề}\label{tab:vai-tro}\footnotesize\setlength{\tabcolsep}{2pt}
 \begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.23\linewidth-4pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.4\linewidth-4pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.37\linewidth-4pt\relax}}\toprule
 \bfseries Chủ thể & \bfseries Mục tiêu & \bfseries Quyết định hoặc giới hạn\\\midrule
 Giáo viên bộ môn & Chọn phạm vi, xác định mức độ và duyệt nội dung & Chịu trách nhiệm về kiến thức, thang điểm và bản phát hành\\\addlinespace[2pt]
@@ -16,14 +16,14 @@ Học sinh & Nhận đúng mã đề và dữ kiện làm bài & Không nhận k
 Hệ thống & Ghi nhận ràng buộc, tạo đề xuất, đối chiếu và xuất tệp & Dừng hoặc yêu cầu làm rõ khi dữ liệu chưa đủ\\\addlinespace[2pt]
 \bottomrule\end{tabular}\end{table}
 \subsection{Giới hạn phạm vi}
-Nhóm lấy việc bàn giao một bộ đề có thể rà và in làm điểm kết thúc. Bản \texttt{main} đã ngắt tuyến phục vụ phòng thi và chiến dịch qua \texttt{retired\_\allowbreak{}features.py}: yêu cầu API cũ nhận HTTP 410, còn đường dẫn giao diện phòng thi chuyển về trang chủ với HTTP 303. Mã lưu trữ và dữ liệu phòng thi cũ vẫn được giữ trên đĩa để bảo toàn kho hiện hữu [9]. Phạm vi kiểm sâu là chuỗi từ nguồn, ma trận, bản đề, bản giải đến từng mã và bản xuất.\par
+Nhóm lấy việc bàn giao một bộ đề có thể rà và in làm điểm kết thúc. Bản \texttt{main} đã ngắt tuyến phục vụ phòng thi và chiến dịch qua \texttt{retired\_\allowbreak{}features.py}: yêu cầu API cũ nhận HTTP 410, còn đường dẫn giao diện phòng thi chuyển về trang chủ với HTTP 303. Mã lưu trữ và dữ liệu phòng thi cũ vẫn được giữ trên đĩa để bảo toàn kho hiện hữu \cite{ref9}. Phạm vi kiểm sâu là chuỗi từ nguồn, ma trận, bản đề, bản giải đến từng mã và bản xuất.\par
 Việc công nhận một đề đáp ứng quy định chuyên môn hoặc phản ánh năng lực học sinh cần đánh giá ngoài hệ thống. Bản mẫu do nhóm biên soạn không có giá trị như một đề thi được cơ quan quản lý phê duyệt.\par
 
 
 
 \subsection{Mười tình huống sử dụng đại diện}
-Một yêu cầu có thể bắt đầu từ tài liệu, một đề cũ hoặc một ma trận trống. Dù bắt đầu ở đâu, người soạn vẫn cần biết mình đang chỉnh phiên bản nào và thao tác tiếp theo sẽ ảnh hưởng đến phần nào. Bảng II ghi mục tiêu dưới dạng kết quả người dùng có thể kiểm tra. Phụ lục A phân biệt phần đã chạy và phần còn thiếu bằng chứng.\par
-\begin{table*}[!t]\centering\caption{Vòng đời của một đề kiểm tra}\footnotesize\setlength{\tabcolsep}{4pt}
+Một yêu cầu có thể bắt đầu từ tài liệu, một đề cũ hoặc một ma trận trống. Dù bắt đầu ở đâu, người soạn vẫn cần biết mình đang chỉnh phiên bản nào và thao tác tiếp theo sẽ ảnh hưởng đến phần nào. Bảng~\ref{tab:tinh-huong} ghi mục tiêu dưới dạng kết quả người dùng có thể kiểm tra. Phụ lục~\ref{app:uc} phân biệt phần đã chạy và phần còn thiếu bằng chứng.\par
+\begin{table*}[!t]\centering\caption{Vòng đời của một đề kiểm tra}\label{tab:tinh-huong}\footnotesize\setlength{\tabcolsep}{4pt}
 \begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.12\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.38\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.5\linewidth-8pt\relax}}\toprule
 \bfseries Mã & \bfseries Nhu cầu của giáo viên & \bfseries Hành vi mong đợi\\\midrule
 UC01 & Chỉ dùng chương đã dạy trong tài liệu nhiều trang & Tìm đoạn liên quan trong đúng phạm vi và mở lại được vị trí gốc\\\addlinespace[2pt]
@@ -44,8 +44,8 @@ Các ràng buộc bảo toàn được kiểm theo nguyên tắc không chấp n
 
 
 \subsection{Phân rã và nhận diện mẫu}
-Theo cách tiếp cận tư duy tính toán của Wing [2], một lựa chọn biểu diễn phù hợp giúp chuyển yêu cầu khó kiểm trực tiếp thành các thao tác có thể quan sát. Nhóm phân rã quy trình theo chức năng, thời gian, dữ liệu và vai trò [8, 9]. Chẳng hạn, khi AI đề xuất sửa một câu, người soạn cần biết tác vụ nào đã xong, câu thuộc phiên bản nào và ai có quyền ghi thay đổi.\par
-\begin{table*}[!t]\centering\caption{Phân rã ba cấp từ mục tiêu đến phép kiểm}\footnotesize\setlength{\tabcolsep}{4pt}
+Theo cách tiếp cận tư duy tính toán của Wing \cite{ref2}, một lựa chọn biểu diễn phù hợp giúp chuyển yêu cầu khó kiểm trực tiếp thành các thao tác có thể quan sát. Nhóm phân rã quy trình theo chức năng, thời gian, dữ liệu và vai trò \cite{ref8,ref9} (tóm tắt ở Bảng~\ref{tab:phan-ra}). Chẳng hạn, khi AI đề xuất sửa một câu, người soạn cần biết tác vụ nào đã xong, câu thuộc phiên bản nào và ai có quyền ghi thay đổi.\par
+\begin{table*}[!t]\centering\caption{Phân rã ba cấp từ mục tiêu đến phép kiểm}\label{tab:phan-ra}\footnotesize\setlength{\tabcolsep}{4pt}
 \begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.24\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.4\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.36\linewidth-8pt\relax}}\toprule
 \bfseries Nhánh nghiệp vụ & \bfseries Công việc ở cấp lá & \bfseries Đầu ra có thể kiểm\\\midrule
 Chuẩn bị nguồn & Đọc trang, đánh dấu phần cần rà, chọn phiên bản, lập chỉ mục & Đoạn có tài liệu và số trang xác định\\\addlinespace[2pt]
