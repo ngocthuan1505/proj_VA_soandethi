@@ -4,7 +4,7 @@
 \subsection{Bối cảnh và vấn đề nghiên cứu}
 Khi soạn đề theo ma trận, giáo viên phải chọn câu hỏi phù hợp với nội dung đã dạy, phân bổ đúng số câu ở từng mức nhận thức và kiểm tra tổng điểm. Nếu thay một câu, giáo viên cần rà lại cả ô ma trận tương ứng và lời giải. Khi tạo nhiều mã đề, đáp án còn phải khớp với thứ tự phương án trên từng bản in.\par
 Kurdi và cộng sự \cite{ref3} đánh giá chất lượng các nghiên cứu về sinh câu hỏi tự động dựa trên nhiều tiêu chí, trong đó có việc định nghĩa rõ thước đo và báo cáo mức độ nhất trí giữa những người chấm. Với câu trắc nghiệm, hiệu quả đánh giá phụ thuộc một phần vào chất lượng của các phương án nhiễu \cite{ref4}. Vì vậy, giáo viên cần xem lại nội dung câu hỏi và căn cứ để loại từng phương án.\par
-Trong khuôn khổ đề bài thiết kế trợ lý ảo thông minh của học phần CSC10014 \cite{ref1}, nhóm triển khai ExaMaker hướng đến chuỗi kiểm chứng khép kín từ học liệu đến bản phát hành. Trong buổi workshop, giảng viên đặt vấn đề về cách xem kết quả giải độc lập, lỗi ma trận, tiến độ khi chờ mô hình và sự khác biệt giữa bản gốc với tệp xuất \cite{ref8}. Các phản hồi này được dùng để xây dựng tình huống nghiệm thu. Chúng phản ánh trải nghiệm trong buổi trình diễn, chưa đại diện cho khảo sát giáo viên phổ thông.\par
+Trong khuôn khổ đề bài thiết kế trợ lý ảo thông minh của học phần CSC10014 \cite{ref1}, nhóm triển khai ExaMaker hướng đến chuỗi kiểm chứng khép kín từ học liệu đến bản phát hành. Trong buổi workshop, giảng viên đặt vấn đề về cách xem kết quả giải độc lập, lỗi ma trận, tiến độ khi chờ mô hình và sự khác biệt giữa bản gốc với tệp xuất \cite{ref9}. Các phản hồi này được dùng để xây dựng tình huống nghiệm thu. Chúng phản ánh trải nghiệm trong buổi trình diễn, chưa đại diện cho khảo sát giáo viên phổ thông.\par
 \subsection{Người sử dụng và ranh giới trách nhiệm}
 Giáo viên quyết định nội dung và thang điểm. Người rà đề đối chiếu từng câu với học liệu và đề nghị sửa khi phát hiện bất đồng. Bảng~\ref{tab:vai-tro} trình bày trách nhiệm của từng bên.\par
 \begin{table}[!tb]\centering\caption{Quyết định của từng bên trong quy trình ra đề}\label{tab:vai-tro}\footnotesize\setlength{\tabcolsep}{2pt}
@@ -16,7 +16,7 @@ Học sinh & Nhận đúng mã đề và dữ kiện làm bài & Không nhận k
 Hệ thống & Ghi nhận ràng buộc, tạo đề xuất, đối chiếu và xuất tệp & Dừng hoặc yêu cầu làm rõ khi dữ liệu chưa đủ\\\addlinespace[2pt]
 \bottomrule\end{tabular}\end{table}
 \subsection{Giới hạn phạm vi}
-Nhóm lấy việc bàn giao một bộ đề có thể rà và in làm điểm kết thúc. Bản main đã gỡ phòng thi và chiến dịch. Yêu cầu API cũ nhận HTTP 410, còn đường dẫn giao diện phòng thi chuyển về trang chủ với HTTP 303. Dữ liệu phòng thi cũ vẫn được giữ trên đĩa \cite{ref9}. Phạm vi kiểm sâu là chuỗi từ nguồn, ma trận, bản đề, bản giải đến từng mã và bản xuất.\par
+Nhóm lấy việc bàn giao một bộ đề có thể rà và in làm điểm kết thúc. Bản main đã gỡ phòng thi và chiến dịch. Yêu cầu API cũ nhận HTTP 410, còn đường dẫn giao diện phòng thi chuyển về trang chủ với HTTP 303. Dữ liệu phòng thi cũ vẫn được giữ trên đĩa \cite{ref8}. Phạm vi kiểm sâu là chuỗi từ nguồn, ma trận, bản đề, bản giải đến từng mã và bản xuất.\par
 Việc công nhận một đề đáp ứng quy định chuyên môn hoặc phản ánh năng lực học sinh cần đánh giá ngoài hệ thống. Bản mẫu do nhóm biên soạn không có giá trị như một đề thi được cơ quan quản lý phê duyệt.\par
 
 
@@ -55,7 +55,12 @@ Biên tập & Chọn đoạn, so bản, áp dụng hoặc bỏ thay đổi & M�
 Tạo mã & Chia nhóm, giữ khóa, trộn và ánh xạ đáp án & Bảng đối chiếu vị trí cũ và mới\\\addlinespace[2pt]
 Phát hành & Kết xuất theo vai trò, rà bản in và khóa chấm & Bộ tệp phân biệt mã và người nhận\\\addlinespace[2pt]
 \bottomrule\end{tabular}\end{table*}
-Ba mẫu xử lý lặp lại trong các nhánh này. Thứ nhất, khi đọc ma trận hoặc sửa câu, hệ thống đều cần một bước xem trước để người dùng có thể từ chối. Thứ hai, một thay đổi phụ thuộc nguồn phải mang theo phiên bản đã đọc. Thứ ba, khi đổi thứ tự, các thuộc tính liên quan phải di chuyển cùng nhau. Câu theo đoạn văn và mệnh đề đúng/\allowbreak{}sai là hai trường hợp của mẫu thứ ba.\par
+\textbf{Nhận diện mẫu (Pattern Recognition).} Qua sáu nhánh nghiệp vụ ở Bảng~\ref{tab:phan-ra}, ba mẫu xử lý lặp lại xuyên suốt hệ thống:
+\begin{enumerate}
+\item \textbf{Xem trước trước khi ghi:} Khi đọc ma trận từ tệp hoặc nhận đề xuất sửa câu hỏi, hệ thống luôn tách bước xem trước để giáo viên kiểm tra và có quyền từ chối trước khi ghi đè dữ liệu.
+\item \textbf{Gắn phiên bản nguồn vào thao tác phụ thuộc:} Mọi đề xuất sinh hoặc sửa dựa trên học liệu đều mang theo định danh tài liệu, phiên bản và số trang đã đọc để chặn áp dụng trên ngữ cảnh đã cũ.
+\item \textbf{Di chuyển đồng bộ đơn vị ràng buộc:} Khi hoán vị thứ tự, các thành phần phụ thuộc lẫn nhau (như chùm câu dùng chung đoạn đọc hay cặp mệnh đề và giá trị chân lý của câu đúng/\allowbreak{}sai) phải di chuyển cùng nhau.
+\end{enumerate}
 \subsection{Trừu tượng hóa và phản ví dụ}
 Gọi $M(t,d,l)$ là số vị trí được duyệt cho chủ đề $t$, dạng câu $d$ và mức $l$. Với bộ câu $Q$, hàm đếm $C$ trả số câu có cùng bộ ba thuộc tính. Điều kiện cần để bộ đề khớp kế hoạch là $C(t,d,l)=M(t,d,l)$ ở mọi ô, đồng thời tổng điểm từng phần phải đúng.\par
 Xét hai câu cùng 0,25 điểm, một câu thuộc hình học ở mức nhận biết và một câu thuộc tích phân ở mức thông hiểu. Nếu tráo mức của hai câu, tổng điểm, số câu theo chủ đề và số câu theo từng mức riêng lẻ đều không đổi. Chỉ phép đếm kết hợp mới chỉ ra hai ô đã mất câu và hai ô phát sinh ngoài kế hoạch.\par

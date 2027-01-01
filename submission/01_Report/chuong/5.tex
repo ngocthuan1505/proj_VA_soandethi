@@ -1,7 +1,7 @@
 \section{PoC và hiện thực MVP}
 
 
-Bản main gom 81 tệp giao diện vào \texttt{assets/ui/}. Trình duyệt nạp bootstrap.js, sau đó tải mô-đun app.js. FastAPI gắn mã băm nội dung vào URL để các thẻ đang mở không dùng lẫn hai phiên bản \cite{ref9}.\par
+Bản main gom 81 tệp giao diện vào \texttt{assets/ui/}. Trình duyệt nạp bootstrap.js, sau đó tải mô-đun app.js. FastAPI gắn mã băm nội dung vào URL để các thẻ đang mở không dùng lẫn hai phiên bản \cite{ref8}.\par
 \subsection{PoC: Soạn đề theo ma trận có sẵn}
 \textbf{Câu hỏi khả thi.} Khi giáo viên đã xác định ma trận, ExaMaker có thể tạo một đề đáp ứng đúng số câu, dạng câu, mức nhận thức và điểm của từng ô hay không? Hai đề cùng có 23 câu và 10 điểm vẫn có thể khác nhau nếu một câu Vận dụng bị chuyển sang ô Thông hiểu.
 
@@ -50,4 +50,4 @@ PDF & 2 & 7 & Bản học sinh và giáo viên cùng mã, kiểm được số t
 Mỗi bản học sinh 101 và 102 dài bốn trang; mỗi bản giáo viên dài sáu trang. Khi trích lớp chữ hai PDF học sinh, không thấy cụm “Đáp án” hay “Lời giải”; mỗi bản giáo viên có 22 cụm “Đáp án” và một “Lời giải”. Phép kiểm này lặp lại được nhưng chưa loại trừ khả năng lộ thông tin trong ảnh hoặc dữ liệu ẩn.\par
 \subsection{Phạm vi của buổi trình diễn}
 Dữ liệu nạp qua API cục bộ; ảnh chụp chứng minh bàn soạn và thư viện ma trận hiển thị trên Chrome. Luồng trộn và xuất chạy bằng FastAPI TestClient, cho phép xuất bản nháp để rà soát và chưa ghi nhận lượt phê duyệt của giáo viên thật.\par
-Người kiểm có thể mở cùng lúc hai bản PDF tại \texttt{06\_\allowbreak{}Demo}\footnote{\texttt{06\_Demo}: thư mục slide, kịch bản trình diễn và bản xuất mẫu của gói nộp}, tra dòng tương ứng trong \texttt{anh-xa.csv} và tính lại giá trị tích phân, độc lập với số liệu Mục~\ref{sec:thuc-nghiem}.\par
+Người kiểm có thể mở cùng lúc hai bản PDF (học sinh và giáo viên của mã 101) cùng bảng ánh xạ đi kèm trong gói đánh giá (đường dẫn chi tiết ở Phụ lục~\ref{app:doi-chieu}) và tự tính lại giá trị tích phân, độc lập với số liệu Mục~\ref{sec:thuc-nghiem}.\par

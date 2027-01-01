@@ -2,7 +2,7 @@
 
 
 \subsection{Khôi phục cấu trúc từ ma trận}
-Một bảng ma trận có thể đếm theo câu, theo ý đúng/\allowbreak{}sai hoặc theo điểm. Ba đại lượng này có đơn vị khác nhau. Nếu cộng số ý như số câu, bộ lập kế hoạch sẽ yêu cầu nhiều vị trí hơn số giáo viên cần. Bộ kiểm BE09\footnote{BE09: mã nhiệm vụ backend về nhập ma trận từ ảnh/PDF và giữ điểm duyệt} của nhóm có trường hợp 34 đơn vị đếm được quy về 22 câu. Một ca khác kiểm việc lưu và mở lại 108 ô kèm thông tin mức từng ý \cite{ref10}.\par
+Một bảng ma trận có thể đếm theo câu, theo ý đúng/\allowbreak{}sai hoặc theo điểm. Ba đại lượng này có đơn vị khác nhau. Nếu cộng số ý như số câu, bộ lập kế hoạch sẽ yêu cầu nhiều vị trí hơn số giáo viên cần. Bộ kiểm nhập ma trận từ ảnh/PDF của nhóm có trường hợp 34 đơn vị đếm được quy về 22 câu; một ca khác kiểm việc lưu và mở lại 108 ô kèm thông tin mức từng ý \cite{ref8} (xem đối chiếu mã kiểm thử ở Phụ lục~\ref{app:doi-chieu}).\par
 Trong phép đối chiếu của báo cáo, đầu vào đã được chuẩn hóa thành các hàng có chủ đề, loại câu, số lượng theo mức và điểm. Thuật toán 2 là bộ kiểm độc lập dùng cho thí nghiệm, giúp phát hiện lỗi do một bước xử lý về sau làm thay đổi phân bố.\par
 \begin{thuattoan}{2}{Kiểm tra một mã đề so với kế hoạch}
 \buoc{0em}{$M\leftarrow$ bảng đếm kỳ vọng từ các hàng ma trận}
@@ -15,7 +15,7 @@ Trong phép đối chiếu của báo cáo, đầu vào đã được chuẩn h�
 \buoc{0em}{\textbf{Đạt} khi $C=M$, $S$ đủ ID và $p$ bằng điểm mục tiêu}
 \end{thuattoan}
 \subsection{Đơn vị điểm và giới hạn của phép cộng}
-Trường pointsQ4 của dữ liệu cũ đếm số phần tư điểm. Với dữ liệu có bước điểm khác, hợp đồng ExamSlot cho phép nhận points. Hàm points\_\allowbreak{}p100 quy đổi phần tư bằng phép nhân 25 hoặc nhân giá trị thập phân với 100 và kiểm sai số làm tròn. Khi cả hai trường cùng có mặt, hàm đối chiếu hai cách biểu diễn \cite{ref9}.\par
+Trường pointsQ4 của dữ liệu cũ đếm số phần tư điểm. Với dữ liệu có bước điểm khác, hợp đồng ExamSlot cho phép nhận points. Hàm points\_\allowbreak{}p100 quy đổi phần tư bằng phép nhân 25 hoặc nhân giá trị thập phân với 100 và kiểm sai số làm tròn. Khi cả hai trường cùng có mặt, hàm đối chiếu hai cách biểu diễn \cite{ref8}.\par
 Bộ Toán dùng ba giá trị 0,25, 1 và 1,5. Các số này biểu diễn chính xác trong hệ nhị phân nên script đối chứng có thể so tổng trực tiếp. Không nên áp dụng cách so số thực đó cho mọi đề. Với dữ liệu như 0,1, cách phù hợp hơn là dùng đơn vị nguyên đã chuẩn hóa.\par
 \subsection{Chi phí kiểm}
 Nếu có $n$ câu và $m$ ô khác rỗng, việc lập bảng đếm và tra định danh bằng bảng băm tốn thời gian kỳ vọng $O(n+m)$. Bộ nhớ phụ $O(n+m)$ giữ định danh và số đếm. Chỉ giữ tổng điểm sẽ tiết kiệm bộ nhớ nhưng không chỉ ra được câu nào bị thay thế.\par
@@ -48,7 +48,7 @@ Với $k$ mã, $n$ câu và tổng cộng $u$ phương án, một lượt trộn
 
 
 \subsection{Kiểm tra độc lập, sửa có giới hạn và xác nhận}
-Một câu do mô hình tạo thường đã có đáp án và lời giải. Nếu đưa nguyên văn cả hai cho bộ kiểm, phản hồi sau có thể bị dẫn dắt bởi kết quả trước. Nhóm tách nhiệm vụ giải khỏi nhiệm vụ đối chiếu. Mức độc lập được đánh giá thêm qua họ mô hình và dữ liệu đã gửi. Nghiên cứu về khả năng tự hiệu chỉnh của mô hình cho thấy cần xét cụ thể nguồn phản hồi và điều kiện đánh giá \cite{ref5}. Luồng đối chiếu được tóm tắt ở Hình~\ref{fig:giai-doc-lap}.\par
+Một câu do mô hình tạo thường đã có đáp án và lời giải. Nếu đưa nguyên văn cả hai cho bộ kiểm, phản hồi sau có thể bị dẫn dắt bởi kết quả trước. Nhóm tách nhiệm vụ giải khỏi nhiệm vụ đối chiếu. Mức độc lập được đánh giá thêm qua họ mô hình và dữ liệu đã gửi. Nghiên cứu về khả năng tự hiệu chỉnh của mô hình cho thấy cần xét cụ thể nguồn phản hồi và điều kiện đánh giá \cite{ref5}. Luồng đối chiếu được tóm tắt tách biệt (xem Hình~\ref{fig:giai-doc-lap} ở Phụ lục~\ref{app:luong}).\par
 \begin{thuattoan}{4}{Đối chiếu một ứng viên (rút gọn)}
 \buoc{0em}{Giữ ID, phiên bản câu và nguồn được phép dùng}
 \buoc{0em}{Gửi đề bài, phương án nếu có và nguồn cho bộ giải M06}
@@ -61,7 +61,7 @@ Một câu do mô hình tạo thường đã có đáp án và lời giải. N�
 \buoc{0em}{Gắn báo cáo với đúng ứng viên và chuyển giáo viên rà soát}
 \buoc{0em}{\textbf{Nếu} ứng viên thay đổi: yêu cầu đối chiếu lại}
 \end{thuattoan}
-Với trả lời ngắn, hai biểu thức khác hình thức có thể cùng giá trị. Ngược lại, tách nhầm dấu chấm phẩy trong tọa độ hay bỏ dấu giá trị tuyệt đối có thể biến một mảnh đáp án thành kết quả được chấp nhận. Bộ BE02\footnote{BE02: mã nhiệm vụ backend chuẩn hóa kết luận giải độc lập} có ca kiểm riêng cho số, phần trăm, LaTeX, tọa độ và khoảng. Với tự luận, một kết quả chưa xác định được cần được chuyển cho giáo viên \cite{ref10}.\par
+Với trả lời ngắn, hai biểu thức khác hình thức có thể cùng giá trị. Ngược lại, tách nhầm dấu chấm phẩy trong tọa độ hay bỏ dấu giá trị tuyệt đối có thể biến một mảnh đáp án thành kết quả được chấp nhận. Bộ kiểm chuẩn hóa kết luận giải độc lập có ca kiểm riêng cho số, phần trăm, LaTeX, tọa độ và khoảng (xem mã kiểm thử ở Phụ lục~\ref{app:doi-chieu}). Với tự luận, một kết quả chưa xác định được cần được chuyển cho giáo viên \cite{ref8}.\par
 \begin{thuattoan}{5}{Duyệt thay đổi trên đề nhiều phiên bản}
 \buoc{0em}{Đọc lại phiên bản đề, nguồn và phạm vi được phép sửa}
 \buoc{0em}{\textbf{Nếu} đề, nguồn hoặc vùng chọn đã đổi, yêu cầu rà lại và dừng}
@@ -74,5 +74,4 @@ Với trả lời ngắn, hai biểu thức khác hình thức có thể cùng g
 \subsection{Lựa chọn công nghệ}
 Python quản lý hợp đồng dữ liệu, bộ kiểm và phép trộn. FastAPI tách yêu cầu ngắn khỏi tác vụ cần theo dõi. SQLite phù hợp với phép thử dùng kho tạm và phiên bản cục bộ. JavaScript xử lý vùng chọn, công thức và xem trước trên trình duyệt. Cách phân công này giúp nhóm kiểm một thay đổi bằng dữ liệu nhỏ trước khi thử lại qua giao diện và bộ xuất.\par
 \subsection{Từ phản hồi workshop đến năm đợt tích hợp}\label{sec:tich-hop-final}
-Bảng Nhận việc Final \cite{ref13} ghi nhận 49 trong 56 việc hoàn thành, sáu việc để sau và CT06-GV\footnote{CT06-GV: mã nhiệm vụ khảo sát và kiểm thử thực địa với ít nhất ba giáo viên thật} còn mở. Bảng~\ref{tab:final-commits} tóm tắt năm đợt sửa trước khi tích hợp tại \texttt{7f7c4f0}, còn Bảng~\ref{tab:truc-commit} nối tiếp các mốc đối chứng cho tới bản bàn giao \texttt{93db779}. Trạng thái công việc và kết quả kiểm thử độc lập được theo dõi riêng.\par
-\clearpage
+Bảng theo dõi công việc vòng cuối (trạng thái ngày 07/12/2026) \cite{ref9} ghi nhận 49 trong 56 hạng mục hoàn thành, sáu hạng mục chuyển sang giai đoạn sau và hạng mục khảo sát thực địa với ít nhất ba giáo viên thật còn mở. Bảng~\ref{tab:final-commits} tóm tắt năm đợt hoàn thiện trước khi hợp nhất nhánh chính, còn Bảng~\ref{tab:truc-commit} nối tiếp các mốc đối chứng cho tới bản bàn giao (xem đối chiếu đầy đủ mã nhiệm vụ và mốc mã nguồn tại Phụ lục~\ref{app:doi-chieu}). Trạng thái công việc và kết quả kiểm thử độc lập được theo dõi riêng.\par

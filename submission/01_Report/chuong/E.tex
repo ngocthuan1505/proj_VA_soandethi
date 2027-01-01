@@ -1,0 +1,25 @@
+\section{Bảng đối chiếu thuật ngữ nội bộ, mã nhiệm vụ và mốc mã nguồn}\label{app:doi-chieu}
+
+Để phần thân bài chính giữ văn phong học thuật mạch lạc và tránh mật độ ký hiệu nhật ký kỹ thuật, Bảng~\ref{tab:doi-chieu-ma} đối chiếu đầy đủ các tên gọi chức năng trong báo cáo với mã nhiệm vụ nội bộ, đường dẫn hiện vật trong kho mã nguồn \cite{ref8,ref9} và các mốc commit thực nghiệm.
+
+\begin{table*}[!t]\centering\caption{Đối chiếu mã nhiệm vụ nội bộ, thư mục hiện vật và mốc mã nguồn}\label{tab:doi-chieu-ma}\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.18\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.32\linewidth-8pt\relax}>{\raggedright\arraybackslash}p{\dimexpr0.50\linewidth-8pt\relax}}\toprule
+\bfseries Mã / Nhãn & \bfseries Tên gọi / Vị trí tương ứng & \bfseries Đường dẫn hiện vật và vai trò đối chiếu\\\midrule
+\multicolumn{3}{l}{\textit{Phần 1 — Mã nhiệm vụ nội bộ, biên bản và tệp nguồn chính}}\\\addlinespace[2pt]
+\texttt{BE02} & Bộ kiểm chuẩn hóa giải độc lập (Mục IV-F) & \texttt{backend/tests/test\_\allowbreak{}be02\_\allowbreak{}independent\_\allowbreak{}check.py}\\\addlinespace[1.5pt]
+\texttt{BE06} & Biên bản giải chéo hai chiều (Mục~\ref{sec:sinh-de-that}) & \texttt{docs/testing/BE06\_\allowbreak{}GIAI\_\allowbreak{}CHEO\_\allowbreak{}HAI\_\allowbreak{}CHIEU.json}\\\addlinespace[1.5pt]
+\texttt{BE07} & Biên bản đo sinh đề trên PC (Mục~\ref{sec:sinh-de-that}) & \texttt{docs/testing/evidence/be07/README.md}, \texttt{pc-22-dung-dang-cau.json}, \texttt{backend/tests/test\_\allowbreak{}be07\_\allowbreak{}latency\_\allowbreak{}and\_\allowbreak{}loop\_\allowbreak{}guard.py}\\\addlinespace[1.5pt]
+\texttt{BE09} & Bộ kiểm nhập ma trận ảnh/PDF (Mục IV-A) & \texttt{backend/tests/test\_\allowbreak{}be09\_\allowbreak{}matrix\_\allowbreak{}import\_\allowbreak{}decimal.py}\\\addlinespace[1.5pt]
+\texttt{CT06-GV} & Khảo sát $\ge 3$ giáo viên thật (còn mở) & \texttt{submission/07\_\allowbreak{}Logbook/Phan-cong-Final.csv} (Mục~\ref{sec:tich-hop-final})\\\addlinespace[1.5pt]
+\texttt{FINAL01–05} & Năm đợt hoàn thiện trước hợp nhất & Bảng~\ref{tab:final-commits} (Phụ lục~\ref{app:luong}), \texttt{submission/07\_\allowbreak{}Logbook/Phan-cong-Final.csv}\\\addlinespace[1.5pt]
+Hồ sơ workshop & Phản hồi workshop và ánh xạ CT-01–06 & \texttt{docs/course/HO\_\allowbreak{}SO\_\allowbreak{}DA\_\allowbreak{}CO.md}, \texttt{TRUY\_\allowbreak{}VET\_\allowbreak{}WORKSHOP.md}, \texttt{docs/BAN\_\allowbreak{}GIAO\_\allowbreak{}ASTRA\_\allowbreak{}SAU\_\allowbreak{}WORKSHOP.md}, \texttt{docs/reports/BAO\_\allowbreak{}CAO\_\allowbreak{}UNG\_\allowbreak{}DUNG\_\allowbreak{}CT.md}\\\addlinespace[1.5pt]
+Mô-đun cốt lõi & Các tệp Python/JS chính (Mục II–V) & \texttt{assets/workshop-samples.js}, \texttt{backend/src/mach\_\allowbreak{}backend/} (\texttt{retired\_\allowbreak{}features}, \texttt{ai\_\allowbreak{}router}, \texttt{hybrid\_\allowbreak{}retrieval}, \texttt{exam\_\allowbreak{}shuffle}, \texttt{ai\_\allowbreak{}questions}, \texttt{local\_\allowbreak{}workspace}, \texttt{workspace\_\allowbreak{}store}, \texttt{local\_\allowbreak{}documents})\\\midrule
+\multicolumn{3}{l}{\textit{Phần 2 — Thư mục gói nộp và ánh xạ nhãn mốc mã nguồn trong các bảng}}\\\addlinespace[2pt]
+\texttt{04\_Evaluation} & \texttt{submission/04\_\allowbreak{}Evaluation/} & \texttt{toan.json}, \texttt{toan-hieu-dinh.json}, \texttt{search.py}, \texttt{diff.py}, \texttt{doi-chieu.py}, \texttt{bench.py}, \texttt{demo.py}, bản xuất \texttt{ban-in-sau-sua/} (\texttt{Ma\_\allowbreak{}101.pdf}, \texttt{Ma\_\allowbreak{}101\_\allowbreak{}GV.pdf}, \texttt{anh-xa.csv})\\\addlinespace[1.5pt]
+\texttt{06\_Demo} & \texttt{submission/06\_\allowbreak{}Demo/} & Slide trình bày (\texttt{Trinh-bay.pdf}), kịch bản (\texttt{Kich-ban.md}) và ảnh màn hình\\\addlinespace[1.5pt]
+\texttt{07\_Logbook} & \texttt{submission/07\_\allowbreak{}Logbook/} & Nhật ký tuần (\texttt{Nhat-ky.md}), phân công (\texttt{Phan-cong-Final.csv}), thành viên (\texttt{Thanh-vien.csv}) và nhật ký GitHub \#32\\\addlinespace[1.5pt]
+Trước vá / Bản vá & \texttt{f3ce889}, \texttt{9ac9bcb} (15/12/2026) & Hai mốc đối chứng hồi quy trong Bảng~\ref{tab:hoi-quy} (2/7 $\to$ 7/7 ca khớp nhãn)\\\addlinespace[1.5pt]
+Phân trang / OMR & \texttt{08d1c7d} (15/12/2026) & Mốc đo phân trang 25 câu (Bảng~\ref{tab:sai-so-trang}) và phiếu OMR 50 câu (UC10)\\\addlinespace[1.5pt]
+CI trước / Bản vá 409 & \texttt{0d33bf6} (18/12), \texttt{b9dceb4} (20/12) & Mốc CI trước sửa và bản vá thông báo 409, xuất tệp, ảnh WebP (Phụ lục~\ref{app:ci})\\\addlinespace[1.5pt]
+Bản chốt (\texttt{main}) & \texttt{93db779} (21/12/2026) & Bản bàn giao chốt báo cáo: sửa quyền Docker \texttt{UID 10001} và nhắc lịch, CI 0 lỗi (Bảng~\ref{tab:ci-github}, Bảng~\ref{tab:truc-commit})\\\addlinespace[1.5pt]
+\bottomrule\end{tabular}\end{table*}

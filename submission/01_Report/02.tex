@@ -1,0 +1,53 @@
+% !TeX program = xelatex
+% Tệp nguồn báo cáo chính thức theo quy cách <Group ID>.tex (GROUP 02 - CSC10014).
+% IEEEtran selects ptm before fontspec loads. Supply its Unicode faces for XeLaTeX.
+\DeclareFontFamily{TU}{ptm}{}
+\DeclareFontShape{TU}{ptm}{m}{n}{<->"[texgyretermes-regular.otf]"}{}
+\DeclareFontShape{TU}{ptm}{bx}{n}{<->"[texgyretermes-bold.otf]"}{}
+\DeclareFontShape{TU}{ptm}{m}{it}{<->"[texgyretermes-italic.otf]"}{}
+\DeclareFontShape{TU}{ptm}{bx}{it}{<->"[texgyretermes-bolditalic.otf]"}{}
+\documentclass[conference,a4paper]{IEEEtran}
+\usepackage{fontspec,amsmath,graphicx,booktabs,array,xcolor}
+\IfFontExistsTF{Times New Roman}{\setmainfont{Times New Roman}}{\setmainfont{TeX Gyre Termes}}
+
+\usepackage[unicode,hidelinks]{hyperref}
+\renewcommand{\figurename}{Hình}
+\renewcommand{\tablename}{Bảng}
+\renewcommand{\abstractname}{Tóm tắt}
+\renewcommand{\IEEEkeywordsname}{Từ khóa}
+\renewcommand{\refname}{Tài liệu tham khảo}
+
+\newcommand{\anh}[4][]{\begin{figure*}[!t]\centering
+\includegraphics[width=#2\linewidth,height=.21\textheight,keepaspectratio]{hinh/#3}
+\caption{#4}\if\relax\detokenize{#1}\relax\else\label{#1}\fi\end{figure*}}
+\newcommand{\anhcot}[4][]{\begin{figure}[!tb]\centering
+\includegraphics[width=\linewidth,height=.32\textheight,keepaspectratio]{hinh/#3}
+\caption{#4}\if\relax\detokenize{#1}\relax\else\label{#1}\fi\end{figure}}
+\newcounter{buocthuattoan}
+\newenvironment{thuattoan}[2]{\par\smallskip\noindent\begin{minipage}{\linewidth}\small
+\setcounter{buocthuattoan}{0}\textbf{Thuật toán #1. #2}\par\smallskip\hrule\smallskip}{\smallskip\hrule\end{minipage}\par\smallskip}
+\newcommand{\buoc}[2]{\par\stepcounter{buocthuattoan}\hangindent=\dimexpr1.7em+#1\relax
+\noindent\makebox[1.7em][l]{\arabic{buocthuattoan}}\hspace*{#1}#2\par}
+
+\begin{document}
+\renewcommand{\scshape}{\upshape}
+\normalfont
+\raggedbottom
+\input{bia}
+\input{chuong/tomtat}
+\input{chuong/1}
+\input{chuong/2}
+\input{chuong/3}
+\input{chuong/4}
+\input{chuong/5}
+\input{chuong/6}
+\input{chuong/7}
+\input{chuong/8}
+\renewcommand{\appendixname}{Phụ lục}
+\appendices
+\input{chuong/A}
+\input{chuong/C}
+\input{chuong/D}
+\input{chuong/E}
+\input{chuong/tailieu}
+\end{document}
